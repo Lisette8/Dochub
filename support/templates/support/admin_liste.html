@@ -2,15 +2,36 @@
 {% load static %}
 {% block title %}Gestion des tickets — DocHub{% endblock %}
 {% block nav_support_admin %}active{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'support/css/support.css' %}?v=2">{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'support/css/support.css' %}">
 
 <div class="page-head">
   <div>
     <h1>Gestion des tickets</h1>
-    <p>{{ tickets|length }} ticket{{ tickets|length|pluralize }}</p>
+    <p>{{ paginator.count }} ticket{{ paginator.count|pluralize }}</p>
   </div>
   <a class="btn secondary" href="{% url 'admin:support_ticket_changelist' %}">Ouvrir l'admin Django</a>
+</div>
+
+<div class="grid grid-4" style="margin-bottom:16px">
+  {% for valeur, libelle, icone, fond, texte, aide, n in compteurs %}
+  <a class="card stat{% if request.GET.statut == valeur %} actif{% endif %}" href="?statut={{ valeur }}">
+    <div class="stat-top">
+      {{ libelle }}
+      <span class="stat-icon" style="background:{{ fond }}; color:{{ texte }};">{% include "partials/icon.html" with name=icone %}</span>
+    </div>
+    <div class="stat-value">{{ n }}</div>
+    <div class="stat-hint">{{ aide }}</div>
+  </a>
+  {% endfor %}
+  <a class="card stat{% if request.GET.sans_reponse %} actif{% endif %}" href="?sans_reponse=1">
+    <div class="stat-top">
+      Sans réponse
+      <span class="stat-icon" style="background:#EEF2FF; color:#6366F1;">{% include "partials/icon.html" with name="bell" %}</span>
+    </div>
+    <div class="stat-value">{{ nb_sans_reponse }}</div>
+    <div class="stat-hint">Aucune réponse du support</div>
+  </a>
 </div>
 
 <div class="card" style="margin-bottom:16px; padding:14px 16px">
@@ -20,6 +41,10 @@
     {% include "partials/field.html" with field=filtre.priorite %}
     {% include "partials/field.html" with field=filtre.categorie %}
     {% include "partials/field.html" with field=filtre.assigne %}
+    {% include "partials/field.html" with field=filtre.depuis %}
+    {% include "partials/field.html" with field=filtre.jusqua %}
+    {% include "partials/field.html" with field=filtre.tri %}
+    {% include "partials/field.html" with field=filtre.archives %}
     <div class="form-actions">
       <button type="submit" class="btn">Filtrer</button>
       <a class="btn secondary" href="{% url 'support:gestion' %}">Réinitialiser</a>
@@ -47,7 +72,7 @@
       {% for t in tickets %}
       <tr>
         <td>#{{ t.pk }}</td>
-        <td><a href="{% url 'support:gestion_detail' t.pk %}"><strong>{{ t.titre }}</strong></a></td>
+        <td><a href="{% url 'support:gestion_detail' t.pk %}"><strong>{{ t.titre }}</strong></a>{% if t.archive %} <span class="badge">Archivé</span>{% endif %}</td>
         <td>{{ t.auteur.get_full_name }}</td>
         <td><span class="badge">{{ t.get_categorie_display }}</span></td>
         <td>{{ t.get_priorite_display }}</td>
@@ -61,6 +86,13 @@
       {% endfor %}
     </tbody>
   </table>
+  {% if is_paginated %}
+  <div class="pager">
+    {% if page_obj.has_previous %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">Précédent</a>{% endif %}
+    <span class="cell-hint">Page {{ page_obj.number }} / {{ paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Suivant</a>{% endif %}
+  </div>
+  {% endif %}
   {% else %}
   <p class="empty">Aucun ticket ne correspond à ces critères.</p>
   {% endif %}

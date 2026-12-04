@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% load evenements_extras %}
+{% block title %}Participants — {{ evenement.titre }} — DocHub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page ev-gestion">
+  <div class="ev-crumb">
+    <a href="{% url 'evenements:gestion' %}">Gestion des événements</a> /
+    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:40 }}</a> / Participants
+  </div>
+  <div class="page-head">
+    <div>
+      <div class="ev-title-row">
+        <h1>Participants</h1>
+        <span class="badge vue-admin">{% include "partials/icon.html" with name="shield" %} Vue administrateur</span>
+        <span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>
+      </div>
+      <p>{{ evenement.titre }} · {{ evenement.date_evenement|date:"l j F Y"|default:"Date à définir" }} · {{ evenement|horaire }} · {{ evenement.lieu }}</p>
+    </div>
+    <div class="ev-export">
+      <a class="btn secondary" href="{% url 'evenements:export_participants' evenement.pk 'csv' %}{% if export_query %}?{{ export_query }}{% endif %}" title="Tableau brut, séparateur virgule (import dans un autre outil)">{% include "partials/icon.html" with name="file" %} CSV</a>
+      <a class="btn secondary" href="{% url 'evenements:export_participants' evenement.pk 'xlsx' %}{% if export_query %}?{{ export_query }}{% endif %}" title="Classeur mis en forme (Excel, WPS, LibreOffice), avec la liste d'attente">{% include "partials/icon.html" with name="file" %} Excel</a>
+      <a class="btn" href="{% url 'evenements:export_participants' evenement.pk 'pdf' %}{% if export_query %}?{{ export_query }}{% endif %}" title="Feuille d'émargement à imprimer">{% include "partials/icon.html" with name="file" %} PDF</a>
+    </div>
+  </div>
+
+  {# ================= Indicateurs ================= #}
+  <div class="grid grid-4 ev-stats">
+    <div class="card stat ev-hover">
+      <div class="stat-top">Inscrits <span class="stat-icon">{% include "partials/icon.html" with name="users" %}</span></div>
+      <div class="stat-value">{{ evenement.nombre_participants }}</div>
+      <div class="stat-hint">{% if evenement.capacite is None %}capacité illimitée{% else %}sur {{ evenement.capacite }} places{% endif %}</div>
+    </div>
+    <div class="card stat ev-hover">
+      <div class="stat-top">Remplissage <span class="stat-icon">{% include "partials/icon.html" with name="chart" %}</span></div>
+      <div class="stat-value">{% if evenement.capacite is None %}—{% else %}{{ evenement.taux_remplissage }}%{% endif %}</div>
+      <div class="stat-hint">{% if evenement.capacite is None %}pas de limite{% else %}{{ evenement.places_restantes }} place{{ evenement.places_restantes|pluralize }} libre{{ evenement.places_restantes|pluralize }}{% endif %}</div>
+    </div>
+    <div class="card stat ev-hover">
+      <div class="stat-top">Présents <span class="stat-icon">{% include "partials/icon.html" with name="check" %}</span></div>
+      <div class="stat-value">{{ filtres_presence.1.nombre }}</div>
+      <div class="stat-hint">taux de présence : {{ taux_presence }}%</div>
+    </div>
+    <div class="card stat ev-hover">
+      <div class="stat-top">Liste d'attente <span class="stat-icon">{% include "partials/icon.html" with name="clock" %}</span></div>
+      <div class="stat-value">{{ attente|length }}</div>
+      <div class="stat-hint">{% if evenement.nombre_proposees %}{{ evenement.nombre_proposees }} place{{ evenement.nombre_proposees|pluralize }} proposée{{ evenement.nombre_proposees|pluralize }}{% else %}ordre d'arrivée{% endif %}</div>
+    </div>
+    {# EV-11 : note moyenne des participants #}
+    <div class="card stat ev-hover">
+      <div class="stat-top">Note moyenne <span class="stat-icon">{% include "partials/icon.html" with name="sparkle" %}</span></div>
+      <div class="stat-value">{% if stats_avis.nb %}{{ stats_avis.moyenne|note_fr }} / 5{% else %}—{% endif %}</div>
+      <div class="stat-hint">{{ stats_avis.nb }} avis</div>
+    </div>
+  </div>
+
+  <section class="card ev-hover">
+    <div class="ev-card-head">
+      <div>
+        <h2>Inscrits confirmés</h2>
+      </div>
+    </div>
+    <div class="ev-toolbar">
+      <nav class="ev-seg" aria-label="Filtrer par présence">
+        {% for f in filtres_presence %}
+          <a href="?presence={{ f.code }}{% if recherche %}&amp;q={{ recherche|urlencode }}{% endif %}" class="{% if f.code == presence %}active{% endif %}">{{ f.libelle }} <span class="count">{{ f.nombre }}</span></a>
+        {% endfor %}
+      </nav>
+      <form class="ev-search" method="get" role="search">
+        {% include "partials/icon.html" with name="search" %}
+        <input type="hidden" name="presence" value="{{ presence }}">
+        <input type="search" name="q" value="{{ recherche }}" placeholder="Rechercher un nom ou un e-mail…" aria-label="Rechercher un participant">
+      </form>
+    </div>
+
+    {% if participants %}
+      <div class="ev-table-wrap">
+        <table class="ev-table">
+          <thead>
+            <tr>
+              <th class="num">#</th>
+              <th>Participant</th>
+              <th>E-mail</th>
+              <th>Inscrit le</th>
+              <th>Présence</th>
+              <th>Avis</th>
+              <th class="right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in participants %}
+              <tr>
+                <td class="num" data-label="#">{{ forloop.counter }}</td>
+                <td data-label="Participant">
+                  <span class="ev-person">
+                    <span class="avatar sm">{{ p.utilisateur.first_name|slice:":1"|upper }}{{ p.utilisateur.last_name|slice:":1"|upper }}</span>
+                    <span class="ev-person-name">{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</span>
+                  </span>
+                </td>
+                <td class="muted" data-label="E-mail"><a href="mailto:{{ p.utilisateur.email }}">{{ p.utilisateur.email }}</a></td>
+                <td class="muted" data-label="Inscrit le">{{ p.date_inscription|date:"d/m/Y à H:i" }}</td>
+                <td data-label="Présence">
+                  <form method="post" action="{% url 'evenements:presence' p.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ page_courante }}">
+                    {% if p.present %}
+                      <button type="submit" class="ev-presence oui" title="Cliquer pour marquer absent">{% include "partials/icon.html" with name="check" %} Présent</button>
+                    {% else %}
+                      <button type="submit" class="ev-presence" title="Cliquer pour marquer présent">Non pointé</button>
+                    {% endif %}
+                  </form>
+                </td>
+                <td data-label="Avis">
+                  {% with avis_p=p.avis_existant %}
+                    {% if avis_p %}<span class="ev-etoiles" title="{{ avis_p.commentaire|truncatechars:120 }}" aria-label="{{ avis_p.note }} sur 5">{{ avis_p.note|etoiles }}</span>
+                    {% else %}<span class="muted">—</span>{% endif %}
+                  {% endwith %}
+                </td>
+                <td class="right" data-label="Actions">
+                  <form method="post" action="{% url 'evenements:retirer' p.pk %}"
+                        data-confirm="Le participant sera prévenu et sa place sera proposée à la liste d'attente."
+                        data-confirm-titre="Retirer ce participant ?" data-confirm-cible="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}"
+                        data-confirm-ok="Retirer" data-confirm-icone="👤">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ page_courante }}">
+                    <button type="submit" class="ev-icon-btn danger" title="Retirer ce participant" aria-label="Retirer ce participant">{% include "partials/icon.html" with name="trash" %}</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="ev-empty" style="margin-top:12px">
+        {% if recherche or presence != "tous" %}Aucun participant ne correspond à ces critères.
+        {% else %}Aucun participant inscrit pour le moment.{% endif %}
+      </p>
+    {% endif %}
+  </section>
+
+  {# ================= EV-07 : liste d'attente ================= #}
+  <section class="card ev-hover" id="liste-attente">
+    <div class="ev-card-head">
+      <div>
+        <h2>Liste d'attente</h2>
+      </div>
+    </div>
+    {% if attente %}
+      <div class="ev-table-wrap">
+        <table class="ev-table">
+          <thead>
+            <tr>
+              <th class="num">Ordre</th>
+              <th>Personne</th>
+              <th>E-mail</th>
+              <th>Arrivée</th>
+              <th>État</th>
+              <th class="right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in attente %}
+              <tr>
+                <td class="num" data-label="Ordre"><span class="ev-rang">{{ p.rang }}</span></td>
+                <td data-label="Personne">
+                  <span class="ev-person">
+                    <span class="avatar sm">{{ p.utilisateur.first_name|slice:":1"|upper }}{{ p.utilisateur.last_name|slice:":1"|upper }}</span>
+                    <span class="ev-person-name">{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</span>
+                  </span>
+                </td>
+                <td class="muted" data-label="E-mail"><a href="mailto:{{ p.utilisateur.email }}">{{ p.utilisateur.email }}</a></td>
+                <td class="muted" data-label="Arrivée">{{ p.date_inscription|date:"d/m/Y à H:i" }}</td>
+                <td data-label="État">
+                  {% if p.est_proposee %}
+                    <span class="badge proposee">Place proposée</span>
+                    <div class="ev-help">jusqu'au {{ p.expiration_proposition|date:"d/m à H:i" }} · <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></div>
+                  {% else %}
+                    <span class="badge attente">En attente</span>
+                  {% endif %}
+                </td>
+                <td class="right" data-label="Actions">
+                  <form method="post" action="{% url 'evenements:retirer' p.pk %}"
+                        data-confirm="La personne sera retirée de la liste d'attente et prévenue."
+                        data-confirm-titre="Retirer de la liste d'attente ?" data-confirm-cible="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}"
+                        data-confirm-ok="Retirer" data-confirm-icone="⏳">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ page_courante }}">
+                    <button type="submit" class="ev-icon-btn danger" title="Retirer de la liste d'attente" aria-label="Retirer de la liste d'attente">{% include "partials/icon.html" with name="trash" %}</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="ev-empty">Personne en liste d'attente.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

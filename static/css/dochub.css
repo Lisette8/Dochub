@@ -45,31 +45,99 @@ a { color: var(--indigo); text-decoration: none; }
 /* ---------- Mise en page de l'application ---------- */
 .app { display: flex; min-height: 100vh; }
 
+/* La barre latérale occupe toute la hauteur de l'écran :
+   logo en haut (fixe), menu au milieu (défile si besoin), compte en bas (toujours visible). */
 .sidebar {
   width: var(--sidebar-w); flex-shrink: 0; background: var(--card);
   border-right: 1px solid var(--border); display: flex; flex-direction: column;
-  padding: 20px 14px; position: sticky; top: 0; height: 100vh;
+  padding: 18px 12px 14px; position: sticky; top: 0;
+  height: 100vh; height: 100dvh; overflow: hidden;
 }
-.sidebar .logo { padding: 0 6px 22px; }
-.nav { display: flex; flex-direction: column; gap: 4px; }
-.nav-section { font-size: .72rem; font-weight: 600; letter-spacing: .08em; color: var(--muted); padding: 22px 12px 8px; }
-.nav a {
-  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px;
-  color: var(--text-2); font-weight: 500;
-}
-.nav a:hover { background: var(--bg); }
-.nav a.active { background: var(--indigo-soft); color: var(--indigo); }
-.nav a.disabled { color: #9CA3AF; cursor: default; }
-.nav a.disabled:hover { background: none; }
-.nav a .soon { margin-left: auto; font-size: .68rem; color: #9CA3AF; font-weight: 500; }
+.sidebar .logo { padding: 0 8px 18px; flex-shrink: 0; }
 
-.sidebar-user {
-  margin-top: auto; border-top: 1px solid var(--border); padding: 16px 4px 0;
-  display: flex; align-items: center; gap: 10px;
+.nav {
+  display: flex; flex-direction: column; gap: 2px;
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  margin: 0 -4px; padding: 0 4px 8px;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
 }
+.nav::-webkit-scrollbar { width: 6px; }
+.nav::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.nav::-webkit-scrollbar-thumb:hover { background: var(--brume); }
+
+.nav-section {
+  font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  margin-top: 14px; padding: 14px 12px 6px; border-top: 1px solid var(--border);
+}
+.nav a {
+  display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px;
+  color: var(--text-2); font-weight: 500; font-size: .93rem; flex-shrink: 0;
+  transition: background .12s ease, color .12s ease;
+}
+.nav a:hover { background: var(--bg); color: var(--text); }
+.nav a.active { background: var(--indigo-soft); color: var(--indigo); font-weight: 600; }
+.nav a.disabled { color: #9CA3AF; cursor: default; }
+.nav a.disabled:hover { background: none; color: #9CA3AF; }
+.nav a .soon { margin-left: auto; font-size: .68rem; color: #9CA3AF; font-weight: 500; }
+.nav a:focus-visible, .sidebar-logout:focus-visible { outline: 2px solid var(--lavande); outline-offset: 1px; }
+
+/* Bloc du compte connecté, toujours visible en bas de la barre latérale */
+.sidebar-user {
+  flex-shrink: 0; margin-top: 10px; padding: 12px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.sidebar-user .who-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sidebar-user .who { flex: 1; min-width: 0; }
-.sidebar-user .name { font-weight: 600; font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sidebar-user .role { font-size: .8rem; color: var(--muted); }
+.sidebar-user .name {
+  font-weight: 600; font-size: .9rem; color: var(--text); line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sidebar-user .role {
+  display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px;
+  font-size: .72rem; font-weight: 600; background: #F3F4F6; color: var(--text-2);
+}
+.sidebar-user .role.admin { background: var(--indigo-soft); color: var(--indigo); }
+.sidebar-user form { margin: 0; }
+.sidebar-logout {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--card); color: var(--text-2); font: inherit; font-size: .86rem; font-weight: 600;
+  cursor: pointer; transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.sidebar-logout:hover { background: var(--danger-soft); border-color: #FCA5A5; color: var(--danger); }
+
+/* Écrans peu hauts (portable, zoom Windows 125 % / 150 %) : menu plus compact */
+@media (max-height: 820px) {
+  .sidebar { padding-top: 14px; }
+  .sidebar .logo { padding-bottom: 12px; }
+  .nav a { padding: 7px 12px; }
+  .nav-section { margin-top: 10px; padding-top: 10px; }
+  .sidebar-user { padding: 10px; gap: 8px; }
+}
+
+/* Menu du compte dans la barre du haut (avatar) */
+.user-menu { position: relative; }
+.user-menu > summary { list-style: none; cursor: pointer; border-radius: 50%; display: inline-flex; }
+.user-menu > summary::-webkit-details-marker { display: none; }
+.user-menu > summary:focus-visible { outline: 2px solid var(--lavande); outline-offset: 2px; }
+.user-menu-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: 50; width: 250px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(17, 24, 39, .12); padding: 8px;
+}
+.user-menu-head { padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.user-menu-head .name { font-weight: 600; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.user-menu-head .mail { color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.user-menu-panel form { margin: 0; }
+.user-menu-panel .menu-item {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px;
+  border: 0; background: none; font: inherit; font-size: .88rem; font-weight: 500; color: var(--text-2);
+  cursor: pointer; text-align: left;
+}
+.user-menu-panel .menu-item:hover { background: var(--bg); color: var(--text); }
+.user-menu-panel .menu-item.danger:hover { background: var(--danger-soft); color: var(--danger); }
+
 .icon-btn {
   background: none; border: 0; padding: 6px; border-radius: 8px; color: var(--muted); cursor: pointer;
   display: inline-flex;
@@ -255,6 +323,7 @@ a { color: var(--indigo); text-decoration: none; }
 .danger-zone { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .log { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .88rem; }
 .log:last-child { border-bottom: 0; }
+
 @media (max-width: 560px) { .field-row { grid-template-columns: 1fr; } }
 
 /* ---------- Sprint 2 : photo de profil, menu du compte, paramètres ---------- */
@@ -288,3 +357,6 @@ img.avatar { object-fit: cover; background: var(--indigo-soft); }
 .link-btn.danger { color: var(--danger); }
 .field input[type=file] { width: 100%; padding: 9px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg); font: inherit; font-size: .88rem; }
 .field input.code-input { letter-spacing: .5em; font-size: 1.4rem; font-weight: 700; text-align: center; }
+
+@media (max-width: 560px) { .field-row { grid-template-columns: 1fr; } }
+

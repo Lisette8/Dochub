@@ -1,11 +1,16 @@
-{# Actions d'un événement selon le rôle.                                              #}
-{# - Utilisateur : S'inscrire / ✓ Inscrit + Annuler / Complet / Terminé.             #}
-{# - Administrateur : badge "Organisateur" + "Voir les participants" (pas d'inscription). #}
-{# Variables : evt, inscrits, page_courante ; base_query et selection (page liste).   #}
+{% load evenements_extras %}
+{# Actions d'un événement selon le rôle et l'état de la participation.                       #}
+{# - Utilisateur : S'inscrire / ✓ Inscrit + Annuler / Liste d'attente (position) + Quitter /   #}
+{#                 Place proposée + Confirmer / Refuser / Rejoindre la liste d'attente.        #}
+{# - Administrateur : badge "Organisateur" + "Voir les participants" (pas d'inscription).      #}
+{# Variables : evt, inscrits, mes_participations, page_courante ; base_query et selection.   #}
 <div class="ev-actions">
   {% if user.is_admin %}
-    <span class="badge organisateur">{% include "partials/icon.html" with name="shield" %} Organisateur</span>
+    {% if evt.est_brouillon %}<span class="badge brouillon">Brouillon</span>
+    {% elif evt.est_annule %}<span class="badge annule">Annulé</span>
+    {% else %}<span class="badge organisateur">{% include "partials/icon.html" with name="shield" %} Organisateur</span>{% endif %}
     {% if evt.presque_complet and evt.est_a_venir %}<span class="badge presque">Presque complet</span>{% elif evt.est_complet %}<span class="badge complet">Complet</span>{% endif %}
+    {% if evt.nombre_en_attente %}<span class="badge attente">{{ evt.nombre_en_attente }} en attente</span>{% endif %}
     {% if base_query is not None %}
       {% if selection and selection.pk == evt.pk %}
         <a class="btn ev-btn-sm" href="?{{ base_query }}">{% include "partials/icon.html" with name="users" %} Participants affichés</a>
@@ -14,29 +19,78 @@
       {% endif %}
     {% endif %}
 
-  {% elif evt.pk in inscrits %}
-    <span class="badge inscrit">✓ Inscrit</span>
-    {% if evt.est_a_venir %}
-      <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
-            onsubmit="return confirm('Annuler votre inscription à « {{ evt.titre|escapejs }} » ?');">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ page_courante }}">
-        <button type="submit" class="ev-link-danger">Annuler</button>
-      </form>
-    {% endif %}
-
-  {% elif not evt.est_a_venir %}
-    <span class="badge {% if evt.est_en_cours %}encours{% else %}passe{% endif %}">{% if evt.est_en_cours %}En cours{% else %}Événement terminé{% endif %}</span>
-
-  {% elif evt.est_complet %}
-    <span class="badge complet">Complet</span>
-
   {% else %}
-    {% if evt.presque_complet %}<span class="badge presque">Presque complet</span>{% endif %}
-    <form method="post" action="{% url 'evenements:inscription' evt.pk %}">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ page_courante }}">
-      <button type="submit" class="btn ev-btn-sm">S'inscrire</button>
-    </form>
+    {% with p=mes_participations|cle:evt.pk %}
+      {% if evt.est_annule %}
+        <span class="badge annule">Événement annulé</span>
+        {% if p %}<span class="badge inscrit">✓ Vous étiez {% if p.est_confirmee %}inscrit{% else %}sur la liste d'attente{% endif %}</span>{% endif %}
+
+      {% elif p.est_confirmee or evt.pk in inscrits %}
+        <span class="badge inscrit">✓ Inscrit</span>
+        {% if evt.est_a_venir %}
+          <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
+                data-confirm="Votre place sera libérée et proposée à la première personne de la liste d'attente."
+                data-confirm-titre="Annuler votre inscription ?" data-confirm-cible="{{ evt.titre }}"
+                data-confirm-ok="Oui, me désinscrire" data-confirm-retour="Garder ma place" data-confirm-icone="🗓️">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ page_courante }}">
+            <button type="submit" class="ev-link-danger">Annuler</button>
+          </form>
+        {% endif %}
+
+      {% elif p.est_proposee and evt.est_a_venir %}
+        {# EV-07 : une place s'est libérée pour cette personne #}
+        <div class="ev-proposition">
+          <span class="badge proposee">{% include "partials/icon.html" with name="bell" %} Place disponible pour vous</span>
+          <span class="ev-proposition-delai">À confirmer avant le {{ p.expiration_proposition|date:"d/m à H:i" }}
+            · <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}" aria-live="polite">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></span>
+          <div class="ev-proposition-boutons">
+            <form method="post" action="{% url 'evenements:confirmer_place' evt.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ page_courante }}">
+              <button type="submit" class="btn ev-btn-sm">{% include "partials/icon.html" with name="check" %} Confirmer ma place</button>
+            </form>
+            <form method="post" action="{% url 'evenements:refuser_place' evt.pk %}"
+                  data-confirm="La place sera aussitôt proposée à la personne suivante de la liste d'attente."
+                  data-confirm-titre="Refuser cette place ?" data-confirm-cible="{{ evt.titre }}"
+                  data-confirm-ok="Refuser la place" data-confirm-retour="Retour" data-confirm-icone="🎟️">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ page_courante }}">
+              <button type="submit" class="ev-link-danger">Refuser</button>
+            </form>
+          </div>
+        </div>
+
+      {% elif p.est_en_attente and evt.est_a_venir %}
+        <span class="badge attente">{% include "partials/icon.html" with name="clock" %} Liste d'attente · {{ p.position_attente|ordinal }} sur {{ p.total_attente }}</span>
+        <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
+              data-confirm="Vous perdrez votre position actuelle ({{ p.position_attente|ordinal }}) dans la liste d'attente."
+              data-confirm-titre="Quitter la liste d'attente ?" data-confirm-cible="{{ evt.titre }}"
+              data-confirm-ok="Quitter la liste" data-confirm-retour="Rester inscrit" data-confirm-icone="⏳">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ page_courante }}">
+          <button type="submit" class="ev-link-danger">Quitter</button>
+        </form>
+
+      {% elif not evt.est_a_venir %}
+        <span class="badge {% if evt.est_en_cours %}encours{% else %}passe{% endif %}">{% if evt.est_en_cours %}En cours{% else %}Événement terminé{% endif %}</span>
+
+      {% elif evt.est_complet %}
+        <span class="badge complet">Complet</span>
+        <form method="post" action="{% url 'evenements:inscription' evt.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ page_courante }}">
+          <button type="submit" class="btn secondary ev-btn-sm" title="Une place libérée vous sera proposée (24 h pour confirmer)">{% include "partials/icon.html" with name="clock" %} Rejoindre la liste d'attente</button>
+        </form>
+
+      {% else %}
+        {% if evt.presque_complet %}<span class="badge presque">Presque complet</span>{% endif %}
+        <form method="post" action="{% url 'evenements:inscription' evt.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ page_courante }}">
+          <button type="submit" class="btn ev-btn-sm">S'inscrire</button>
+        </form>
+      {% endif %}
+    {% endwith %}
   {% endif %}
 </div>
