@@ -50,8 +50,8 @@
   {% empty %}
   <p class="empty">Aucune réponse pour le moment.</p>
   {% endfor %}
-  {% if ticket.statut == 'FERME' %}
-  <p class="sub">Ce ticket est fermé, il n'accepte plus de réponses.</p>
+  {% if ticket.statut == 'FERME' or ticket.archive %}
+  <p class="sub">Ce ticket est fermé ou archivé, il n'accepte plus de réponses.</p>
   {% else %}
   <form method="post" action="{% url 'support:repondre' ticket.pk %}" class="reponse" novalidate>
     {% csrf_token %}

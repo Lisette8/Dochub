@@ -98,8 +98,8 @@ class TicketReplyView(LoginRequiredMixin, View):
         # Seul l'auteur du ticket peut y répondre (sinon 404)
         ticket = get_object_or_404(Ticket, pk=pk, auteur=request.user)
 
-        if ticket.statut == Ticket.Statut.FERME:
-            messages.error(request, "Ce ticket est fermé : vous ne pouvez plus y répondre.")
+        if ticket.statut == Ticket.Statut.FERME or ticket.archive:
+            messages.error(request, "Ce ticket est fermé ou archivé : vous ne pouvez plus y répondre.")
             return redirect("support:detail", pk=pk)
 
         form = CommentaireForm(request.POST)
@@ -127,6 +127,10 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
         self.filtre = TicketFiltreForm(self.request.GET)
         if self.filtre.is_valid():
             d = self.filtre.cleaned_data
+            if d["archives"] == "oui":
+                qs = qs.filter(archive=True)
+            elif d["archives"] != "tous":
+                qs = qs.filter(archive=False)
             if d["q"]:
                 qs = qs.filter(
                     Q(titre__icontains=d["q"])
@@ -165,7 +169,7 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
         params = self.request.GET.copy()
         params.pop("page", None)
         context["querystring"] = params.urlencode()  # garde les filtres d'une page à l'autre
-        par_statut = dict(Ticket.objects.order_by().values_list("statut").annotate(Count("id")))
+        par_statut = dict(Ticket.objects.filter(archive=False).order_by().values_list("statut").annotate(Count("id")))
         context["compteurs"] = [(valeur, *carte, par_statut.get(valeur, 0)) for valeur, carte in CARTES.items()]
         context["nb_sans_reponse"] = Ticket.objects.exclude(statut__in=CLOS).filter(SANS_REPONSE).count()
         return context
@@ -190,8 +194,8 @@ class AdminTicketReplyView(AdminRequiredMixin, View):
     def post(self, request, pk):
         ticket = get_object_or_404(Ticket, pk=pk)
 
-        if ticket.statut == Ticket.Statut.FERME:
-            messages.error(request, "Ce ticket est fermé : rouvrez-le avant de répondre.")
+        if ticket.statut == Ticket.Statut.FERME or ticket.archive:
+            messages.error(request, "Ce ticket est fermé ou archivé : rouvrez-le (ou désarchivez-le) avant de répondre.")
             return redirect("support:gestion_detail", pk=pk)
 
         form = AdminCommentaireForm(request.POST)
@@ -258,4 +262,17 @@ class AdminTicketAssignerView(AdminRequiredMixin, View):
             request,
             f"Ticket assigné à {admin.get_full_name()}." if admin else "Le ticket n'est plus assigné.",
         )
+        return redirect("support:gestion_detail", pk=pk)
+
+
+class AdminTicketArchiverView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        archiver = request.POST.get("archive") == "1"
+        if ticket.archiver(archiver):
+            messages.success(request, "Ticket archivé." if archiver else "Ticket désarchivé.")
+        else:
+            messages.error(request, "Seul un ticket résolu ou fermé peut être archivé.")
         return redirect("support:gestion_detail", pk=pk)

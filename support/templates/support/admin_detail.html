@@ -12,10 +12,22 @@
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <a class="btn" href="{% url 'support:gestion_modifier' ticket.pk %}">{% include "partials/icon.html" with name="edit" %} Modifier le ticket</a>
+    {% if ticket.archive %}
+    <form method="post" action="{% url 'support:gestion_archiver' ticket.pk %}">{% csrf_token %}
+      <input type="hidden" name="archive" value="0">
+      <button type="submit" class="btn secondary">Désarchiver</button>
+    </form>
+    {% elif ticket.statut == 'RESOLU' or ticket.statut == 'FERME' %}
+    <form method="post" action="{% url 'support:gestion_archiver' ticket.pk %}">{% csrf_token %}
+      <input type="hidden" name="archive" value="1">
+      <button type="submit" class="btn secondary">Archiver</button>
+    </form>
+    {% endif %}
     <a class="btn secondary" href="{% url 'support:gestion' %}">Retour à la liste</a>
   </div>
 </div>
 
+{% if ticket.actions %}
 <div class="card" style="margin-bottom:16px; padding:14px 16px; display:flex; gap:8px; flex-wrap:wrap; align-items:center">
   <span class="cell-hint">Changer le statut :</span>
   {% for valeur, libelle in ticket.actions %}
@@ -26,6 +38,7 @@
   </form>
   {% endfor %}
 </div>
+{% endif %}
 
 <div class="card" style="margin-bottom:16px; padding:14px 16px; display:flex; gap:8px; flex-wrap:wrap; align-items:center">
   <span class="cell-hint">Assignation :</span>
@@ -57,7 +70,7 @@
   <div class="card">
     <h2>Informations</h2>
     <dl class="info-list">
-      <div><dt>Statut</dt><dd><span class="badge {% if ticket.statut == 'RESOLU' or ticket.statut == 'FERME' %}ok{% endif %}">{{ ticket.get_statut_display }}</span></dd></div>
+      <div><dt>Statut</dt><dd><span class="badge {% if ticket.statut == 'RESOLU' or ticket.statut == 'FERME' %}ok{% endif %}">{{ ticket.get_statut_display }}</span>{% if ticket.archive %} <span class="badge">Archivé</span>{% endif %}</dd></div>
       <div><dt>Catégorie</dt><dd>{{ ticket.get_categorie_display }}</dd></div>
       <div><dt>Priorité</dt><dd>{{ ticket.get_priorite_display }}</dd></div>
       <div><dt>Auteur</dt><dd>{{ ticket.auteur.email }}</dd></div>
@@ -83,8 +96,8 @@
   <p class="empty">Aucun message pour le moment.</p>
   {% endfor %}
 
-  {% if ticket.statut == 'FERME' %}
-  <p class="sub">Ce ticket est fermé. Rouvrez-le pour pouvoir répondre.</p>
+  {% if ticket.statut == 'FERME' or ticket.archive %}
+  <p class="sub">Ce ticket est fermé ou archivé : rouvrez-le (ou désarchivez-le) pour pouvoir répondre.</p>
   {% else %}
   <form method="post" action="{% url 'support:gestion_repondre' ticket.pk %}" class="reponse" novalidate>
     {% csrf_token %}

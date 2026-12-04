@@ -184,6 +184,9 @@ class TicketFiltreForm(forms.Form):
         choices=[("", "Toutes")] + Ticket.Categorie.choices,
     )
 
+    archives = forms.ChoiceField(
+        required=False, label="Archivage",
+        choices=[("", "Actifs"), ("oui", "Archivés"), ("tous", "Tous")])
 
     assigne = forms.ChoiceField(required=False, label="Assigné à")
     depuis = forms.DateField(required=False, label="Du", widget=forms.DateInput(attrs={"type": "date"}))

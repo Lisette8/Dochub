@@ -65,6 +65,8 @@ class Ticket(models.Model):
         related_name="tickets_assignes",
         verbose_name="assigné à",
     )
+
+    archive = models.BooleanField("archivé", default=False)
     created_at = models.DateTimeField("créé le", auto_now_add=True)
     updated_at = models.DateTimeField("modifié le", auto_now=True)
 
@@ -94,6 +96,8 @@ class Ticket(models.Model):
     @property
     def actions(self):
             """Boutons de changement de statut : liste de (valeur, libellé)."""
+            if self.archive:
+                return []
             rouvre = self.statut in (self.Statut.RESOLU, self.Statut.FERME)
             return [
                 (s, "Rouvrir" if rouvre and s == self.Statut.EN_COURS else self.ACTIONS[s])
@@ -102,7 +106,7 @@ class Ticket(models.Model):
 
     def changer_statut(self, nouveau):
         """Applique une transition autorisée. Renvoie False si elle est interdite."""
-        if nouveau not in self.TRANSITIONS[self.statut]:
+        if self.archive or nouveau not in self.TRANSITIONS[self.statut]:
             return False
         self.statut = nouveau
         self.save(update_fields=["statut", "updated_at"])
@@ -114,6 +118,14 @@ class Ticket(models.Model):
         if admin and self.statut == self.Statut.OUVERT:
             self.statut = self.Statut.EN_COURS
         self.save(update_fields=["assigne_a", "statut", "updated_at"])
+
+    def archiver(self, valeur=True):
+            """Archive (ou désarchive) un ticket. Seul un ticket Résolu ou Fermé peut être archivé."""
+            if valeur and self.statut not in (self.Statut.RESOLU, self.Statut.FERME):
+                return False
+            self.archive = valeur
+            self.save(update_fields=["archive", "updated_at"])
+            return True
 
 
 

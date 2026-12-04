@@ -44,6 +44,7 @@
     {% include "partials/field.html" with field=filtre.depuis %}
     {% include "partials/field.html" with field=filtre.jusqua %}
     {% include "partials/field.html" with field=filtre.tri %}
+    {% include "partials/field.html" with field=filtre.archives %}
     <div class="form-actions">
       <button type="submit" class="btn">Filtrer</button>
       <a class="btn secondary" href="{% url 'support:gestion' %}">Réinitialiser</a>
@@ -71,7 +72,7 @@
       {% for t in tickets %}
       <tr>
         <td>#{{ t.pk }}</td>
-        <td><a href="{% url 'support:gestion_detail' t.pk %}"><strong>{{ t.titre }}</strong></a></td>
+        <td><a href="{% url 'support:gestion_detail' t.pk %}"><strong>{{ t.titre }}</strong></a>{% if t.archive %} <span class="badge">Archivé</span>{% endif %}</td>
         <td>{{ t.auteur.get_full_name }}</td>
         <td><span class="badge">{{ t.get_categorie_display }}</span></td>
         <td>{{ t.get_priorite_display }}</td>
@@ -86,12 +87,12 @@
     </tbody>
   </table>
   {% if is_paginated %}
-    <div class="pager">
-      {% if page_obj.has_previous %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">Précédent</a>{% endif %}
-      <span class="cell-hint">Page {{ page_obj.number }} / {{ paginator.num_pages }}</span>
-      {% if page_obj.has_next %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Suivant</a>{% endif %}
-    </div>
-    {% endif %}
+  <div class="pager">
+    {% if page_obj.has_previous %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">Précédent</a>{% endif %}
+    <span class="cell-hint">Page {{ page_obj.number }} / {{ paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Suivant</a>{% endif %}
+  </div>
+  {% endif %}
   {% else %}
   <p class="empty">Aucun ticket ne correspond à ces critères.</p>
   {% endif %}
