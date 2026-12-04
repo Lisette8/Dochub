@@ -27,6 +27,27 @@
   {% endfor %}
 </div>
 
+<div class="card" style="margin-bottom:16px; padding:14px 16px; display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+  <span class="cell-hint">Assignation :</span>
+  {% if ticket.assigne_a_id != user.id %}
+  <form method="post" action="{% url 'support:gestion_assigner' ticket.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="assigne" value="{{ user.id }}">
+    <button type="submit" class="btn">Me prendre en charge</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{% url 'support:gestion_assigner' ticket.pk %}" style="display:flex; gap:8px; align-items:center">
+    {% csrf_token %}
+    <div class="field" style="margin:0; min-width:200px">
+      <select name="assigne" aria-label="Assigner à">
+        <option value="">Non assigné</option>
+        {% for a in admins %}<option value="{{ a.pk }}"{% if a.pk == ticket.assigne_a_id %} selected{% endif %}>{{ a.get_full_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn secondary">Assigner</button>
+  </form>
+</div>
+
 <div class="grid grid-2">
   <div class="card">
     <h2>Description</h2>
@@ -49,9 +70,10 @@
 <div class="card fil">
   <h2>Discussion</h2>
   {% for c in commentaires %}
-  <div class="message {% if c.auteur_id == ticket.auteur_id %}moi{% else %}support{% endif %}">
+  <div class="message {% if c.interne %}note{% elif c.auteur_id == ticket.auteur_id %}moi{% else %}support{% endif %}">
     <div class="message-head">
       <strong>{{ c.auteur.get_full_name }}</strong>
+      {% if c.interne %}<span class="badge warn">Note interne</span>{% endif %}
       <span class="badge {% if c.auteur_id != ticket.auteur_id %}admin{% endif %}">{% if c.auteur_id == ticket.auteur_id %}Client{% else %}Support{% endif %}</span>
       <span class="message-date">{{ c.created_at|date:"d/m/Y à H:i" }}</span>
     </div>
@@ -67,6 +89,7 @@
   <form method="post" action="{% url 'support:gestion_repondre' ticket.pk %}" class="reponse" novalidate>
     {% csrf_token %}
     {% include "partials/field.html" with field=form_reponse.contenu %}
+    <label class="check" style="margin-bottom:12px">{{ form_reponse.interne }} {{ form_reponse.interne.label }}</label>
     <div class="cell-hint" style="margin-top:-8px; margin-bottom:12px; font-size:0.8rem;">
       Votre réponse doit comporter entre 2 et 3000 caractères.
     </div>

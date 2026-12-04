@@ -108,6 +108,12 @@ class Ticket(models.Model):
         self.save(update_fields=["statut", "updated_at"])
         return True
 
+    def assigner(self, admin):
+        """Assigne le ticket (None = désassigner). Un ticket « Ouvert » passe « En cours »."""
+        self.assigne_a = admin
+        if admin and self.statut == self.Statut.OUVERT:
+            self.statut = self.Statut.EN_COURS
+        self.save(update_fields=["assigne_a", "statut", "updated_at"])
 
 
 
@@ -125,6 +131,7 @@ class Commentaire(models.Model):
         verbose_name="auteur",
     )
     contenu = models.TextField("message")
+    interne = models.BooleanField("note interne", default=False)
     created_at = models.DateTimeField("envoyé le", auto_now_add=True)
 
     class Meta:

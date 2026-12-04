@@ -200,3 +200,10 @@ class TicketFiltreForm(forms.Form):
         self.fields["assigne"].choices = [("", "Tous"), ("none", "Non assigné")] + [
             (str(a.pk), a.get_full_name()) for a in admins
         ]
+
+class AdminCommentaireForm(CommentaireForm):
+    """Réponse de l'admin : peut être marquée comme note interne."""
+
+    class Meta(CommentaireForm.Meta):
+        fields = ["contenu", "interne"]
+        labels = {**CommentaireForm.Meta.labels, "interne": "Note interne (invisible pour le client)"}

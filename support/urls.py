@@ -15,4 +15,5 @@ urlpatterns = [
     path("gestion/<int:pk>/modifier/", views.AdminTicketModifierView.as_view(), name="gestion_modifier"),
     path("gestion/<int:pk>/repondre/", views.AdminTicketReplyView.as_view(), name="gestion_repondre"),
     path("gestion/<int:pk>/statut/", views.AdminTicketStatutView.as_view(), name="gestion_statut"),
+    path("gestion/<int:pk>/assigner/", views.AdminTicketAssignerView.as_view(), name="gestion_assigner"),
 ]

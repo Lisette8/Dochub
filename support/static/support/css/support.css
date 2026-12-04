@@ -28,3 +28,4 @@
 .filtres .btn { padding: 8px 14px; }
 .filtres .field input[type=date] { width: 100%; height: 42px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font: inherit; font-size: .88rem; background: var(--card); color: var(--text); }
 .pager { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 14px; border-top: 1px solid var(--border); }
+.message.note { background: var(--warn-soft); border-style: dashed; border-color: #FCD34D; }

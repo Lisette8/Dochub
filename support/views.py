@@ -4,15 +4,18 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views import View
+
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
-from .forms import AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm
+from .forms import (
+    AdminCommentaireForm, AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm,
+)
 from .models import Ticket
 
 from django.db.models import Case, IntegerField, Q, Value, When
 
 from users.permissions import AdminRequiredMixin
-
+from users.models import User
 
 
 
@@ -50,7 +53,7 @@ class TicketDetailView(LoginRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["commentaires"] = self.object.commentaires.select_related("auteur")
+        context["commentaires"] = self.object.commentaires.filter(interne=False).select_related("auteur")
         context["form_reponse"] = CommentaireForm()
         return context
 
@@ -161,7 +164,8 @@ class AdminTicketDetailView(AdminRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["commentaires"] = self.object.commentaires.select_related("auteur")
-        context["form_reponse"] = CommentaireForm()
+        context["form_reponse"] = AdminCommentaireForm()
+        context["admins"] = User.objects.filter(role=User.Role.ADMIN)
         return context
 
 
@@ -175,19 +179,24 @@ class AdminTicketReplyView(AdminRequiredMixin, View):
             messages.error(request, "Ce ticket est fermé : rouvrez-le avant de répondre.")
             return redirect("support:gestion_detail", pk=pk)
 
-        form = CommentaireForm(request.POST)
+        form = AdminCommentaireForm(request.POST)
         if form.is_valid():
             commentaire = form.save(commit=False)
             commentaire.ticket = ticket
             commentaire.auteur = request.user
             commentaire.save()
-            if ticket.maj_statut_apres_reponse(par_admin=True):
-                messages.success(
-                    request,
-                    f"Réponse envoyée : le ticket passe à « {ticket.get_statut_display()} ».",
-                )
+            if commentaire.interne:
+                messages.success(request, "Note interne enregistrée (invisible pour le client).")
             else:
-                messages.success(request, "Réponse envoyée.")
+                if ticket.assigne_a_id is None:
+                    ticket.assigner(request.user)  # la première réponse vaut prise en charge
+                if ticket.maj_statut_apres_reponse(par_admin=True):
+                    messages.success(
+                        request,
+                        f"Réponse envoyée : le ticket passe à « {ticket.get_statut_display()} ».",
+                    )
+                else:
+                    messages.success(request, "Réponse envoyée.")
         else:
             err = form.errors.get("contenu", ["Votre message est invalide."])[0]
             messages.error(request, err)
@@ -216,4 +225,22 @@ class AdminTicketStatutView(AdminRequiredMixin, View):
             messages.success(request, f"Le ticket passe à « {ticket.get_statut_display()} ».")
         else:
             messages.error(request, "Ce changement de statut n'est pas autorisé.")
+        return redirect("support:gestion_detail", pk=pk)
+
+
+class AdminTicketAssignerView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        choix = request.POST.get("assigne", "")
+        admin = User.objects.filter(role=User.Role.ADMIN, pk=choix).first() if choix.isdigit() else None
+        if choix and admin is None:
+            messages.error(request, "Administrateur introuvable.")
+            return redirect("support:gestion_detail", pk=pk)
+        ticket.assigner(admin)
+        messages.success(
+            request,
+            f"Ticket assigné à {admin.get_full_name()}." if admin else "Le ticket n'est plus assigné.",
+        )
         return redirect("support:gestion_detail", pk=pk)

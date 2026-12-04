@@ -8,7 +8,7 @@ from .models import Commentaire, Ticket
 class CommentaireInline(admin.StackedInline):
     model = Commentaire
     extra = 1
-    fields = ("auteur", "contenu", "created_at")
+    fields = ("auteur", "contenu", "interne", "created_at")
     readonly_fields = ("auteur", "created_at")
 
     # Les messages envoyés ne sont ni modifiables ni supprimables (traçabilité)
@@ -70,7 +70,7 @@ class TicketAdmin(admin.ModelAdmin):
             # Un nouveau commentaire a pour auteur l'admin connecté
             if isinstance(instance, Commentaire) and instance.pk is None:
                 instance.auteur = request.user
-                reponse_envoyee = True
+                reponse_envoyee = reponse_envoyee or not instance.interne
             instance.save()
         formset.save_m2m()
 
