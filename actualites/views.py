@@ -22,10 +22,22 @@ class ActualiteListView(LoginRequiredMixin, ListView):
     paginate_by = 9
 
     def get_queryset(self):
-        # Seules les actualités publiées sont visibles, les épinglées en premier
-        return Actualite.objects.filter(
+        qs = Actualite.objects.filter(
             statut=Actualite.Statut.PUBLIE
         ).order_by("-epinglee", "-created_at")
+        q = self.request.GET.get("q", "").strip()
+        categorie = self.request.GET.get("categorie", "")
+        if q:
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
+        if categorie in Actualite.Categorie.values:
+            qs = qs.filter(categorie=categorie)
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["params"] = self.request.GET
+        context["categories"] = Actualite.Categorie.choices
+        return context
 
 
 class ActualiteDetailView(LoginRequiredMixin, DetailView):
