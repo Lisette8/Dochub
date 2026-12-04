@@ -11,6 +11,8 @@ from users.permissions import AdminRequiredMixin
 from .forms import ActualiteForm
 from .models import Actualite
 
+from django.shortcuts import get_object_or_404, redirect
+from django.views import View
 
 # ---------- Interface utilisateur ----------
 
@@ -108,3 +110,20 @@ class GestionDeleteView(AdminRequiredMixin, DeleteView):
     def form_valid(self, form):
         messages.success(self.request, "L'actualité a bien été supprimée.")
         return super().form_valid(form)
+
+class GestionPublicationView(AdminRequiredMixin, View):
+    """Bascule une actualité entre Publié et Brouillon (POST uniquement)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        actualite = get_object_or_404(Actualite, pk=pk)
+        if actualite.statut == Actualite.Statut.PUBLIE:
+            actualite.statut = Actualite.Statut.BROUILLON
+            actualite.epinglee = False  # un brouillon ne peut pas être épinglé
+            messages.success(request, "L'actualité a été dépubliée.")
+        else:
+            actualite.statut = Actualite.Statut.PUBLIE
+            messages.success(request, "L'actualité a été publiée.")
+        actualite.save()
+        return redirect("actualites:gestion_liste")
