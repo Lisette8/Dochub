@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Paramètres du compte — DocHub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Paramètres du compte</h1>
+    <p>Modifiez vos informations, votre photo, votre adresse e-mail et votre mot de passe.</p>
+  </div>
+</div>
+
+<div class="settings-grid">
+  {# ---------------- Profil : photo + nom ---------------- #}
+  <section class="card" id="profil">
+    <h2>Profil</h2>
+    <p class="sub">Votre nom et votre photo sont visibles en haut à droite et dans le menu.</p>
+    <div class="photo-row">
+      {% include "partials/avatar.html" with u=user size="xl" %}
+      <div>
+        <strong>{{ user.get_full_name }}</strong>
+        <div class="cell-hint">{{ user.get_role_display }} · membre depuis le {{ user.date_joined|date:"d/m/Y" }}</div>
+        {% if user.photo %}
+        <form method="post" action="{% url 'users:supprimer_photo' %}" class="inline-form">
+          {% csrf_token %}
+          <button type="submit" class="link-btn danger">Retirer la photo</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="section" value="profil">
+      {% for e in profil.non_field_errors %}<div class="alert" role="alert">{{ e }}</div>{% endfor %}
+      {% include "partials/field.html" with field=profil.photo show_help=True %}
+      <div class="field-row">
+        {% include "partials/field.html" with field=profil.first_name %}
+        {% include "partials/field.html" with field=profil.last_name %}
+      </div>
+      <div class="form-actions"><button class="btn" type="submit">Enregistrer le profil</button></div>
+    </form>
+  </section>
+
+  <div class="stack">
+    {# ---------------- Adresse e-mail ---------------- #}
+    <section class="card" id="email">
+      <h2>Adresse e-mail</h2>
+      <p class="sub">Adresse actuelle : <strong>{{ user.email }}</strong>. C'est elle qui sert à vous connecter.</p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="section" value="email">
+        {% include "partials/field.html" with field=email_form.email %}
+        {% include "partials/field.html" with field=email_form.mot_de_passe %}
+        <div class="form-actions"><button class="btn" type="submit">Changer l'adresse</button></div>
+      </form>
+    </section>
+
+    {# ---------------- Mot de passe ---------------- #}
+    <section class="card" id="mot-de-passe">
+      <h2>Mot de passe</h2>
+      <p class="sub">Vous restez connecté après le changement. Un e-mail de confirmation vous est envoyé.</p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="section" value="mot_de_passe">
+        {% for e in mot_de_passe.non_field_errors %}<div class="alert" role="alert">{{ e }}</div>{% endfor %}
+        {% include "partials/field.html" with field=mot_de_passe.old_password %}
+        {% include "partials/field.html" with field=mot_de_passe.new_password1 %}
+        {% include "partials/field.html" with field=mot_de_passe.new_password2 %}
+        <div class="form-actions"><button class="btn" type="submit">Changer le mot de passe</button></div>
+      </form>
+    </section>
+  </div>
+</div>
+
+{% if section %}
+<span id="section-envoyee" data-section="{{ section }}" hidden></span>
+<script>
+  // Après un formulaire refusé, on fait défiler jusqu'à la carte concernée.
+  (function () {
+    var cartes = { profil: "profil", email: "email", mot_de_passe: "mot-de-passe" };
+    var carte = document.getElementById(cartes[document.getElementById("section-envoyee").dataset.section]);
+    if (carte) { carte.scrollIntoView({ block: "start" }); }
+  })();
+</script>
+{% endif %}
+{% endblock %}

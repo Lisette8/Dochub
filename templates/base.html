@@ -138,12 +138,19 @@
     </nav>
 
     <div class="sidebar-user">
+
+      {% include "partials/avatar.html" with u=user %}
+      <div class="who">
+        <div class="name">{{ user.get_full_name }}</div>
+        <div class="role">{{ user.get_role_display }}</div>
+
       <div class="who-row">
         <span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span>
         <div class="who">
           <div class="name" title="{{ user.get_full_name }}">{{ user.get_full_name|default:user.email }}</div>
           <span class="role{% if user.is_admin %} admin{% endif %}">{{ user.get_role_display }}</span>
         </div>
+
       </div>
       <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
         <button type="submit" class="sidebar-logout">{% include "partials/icon.html" with name="logout" %} Se déconnecter</button>
@@ -158,6 +165,18 @@
       </label>
       <span class="spacer"></span>
       <span class="icon-btn bell" title="Notifications">{% include "partials/icon.html" with name="bell" %}</span>
+
+      <details class="user-menu" id="user-menu">
+        <summary aria-label="Menu du compte" title="Mon compte">{% include "partials/avatar.html" with u=user %}</summary>
+        <div class="user-menu-panel" role="menu">
+          <div class="user-menu-head">
+            {% include "partials/avatar.html" with u=user %}
+            <div class="who"><strong>{{ user.get_full_name }}</strong><span class="cell-hint">{{ user.email }}</span></div>
+          </div>
+          <a role="menuitem" href="{% url 'users:parametres' %}">{% include "partials/icon.html" with name="settings" %} Paramètres du compte</a>
+          <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
+            <button type="submit" role="menuitem">{% include "partials/icon.html" with name="logout" %} Déconnexion</button>
+
       <details class="user-menu">
         <summary aria-label="Mon compte" title="Mon compte"><span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span></summary>
         <div class="user-menu-panel">
@@ -168,6 +187,7 @@
           <a class="menu-item" href="{% url 'users:dashboard' %}">{% include "partials/icon.html" with name="home" %} Tableau de bord</a>
           <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
             <button type="submit" class="menu-item danger">{% include "partials/icon.html" with name="logout" %} Se déconnecter</button>
+
           </form>
         </div>
       </details>
@@ -177,6 +197,13 @@
 </div>
 {% endblock %}
 <script>
+  // Menu du compte (en haut à droite) : se ferme quand on clique ailleurs ou avec Échap.
+  (function () {
+    var menu = document.getElementById("user-menu");
+    if (!menu) { return; }
+    document.addEventListener("click", function (e) { if (!menu.contains(e.target)) { menu.open = false; } });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { menu.open = false; } });
+  })();
   // Si le navigateur restaure la page depuis sa mémoire (bouton « Précédent »),
   // on la recharge depuis le serveur pour appliquer la session actuelle.
   window.addEventListener("pageshow", function (e) { if (e.persisted) { window.location.reload(); } });

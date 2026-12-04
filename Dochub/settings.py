@@ -167,10 +167,37 @@ MEDIA_ROOT = BASE_DIR / 'media'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
+# Sans EMAIL_HOST dans .env : les e-mails s'affichent dans le journal (docker compose logs web).
+# Avec EMAIL_HOST : vrai envoi par SMTP (ex. Gmail avec un « mot de passe d'application »).
+_SMTP_HOST = env("EMAIL_HOST", default="")
+if _SMTP_HOST:
+    MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "OPTIONS": {
+                "host": _SMTP_HOST,
+                "port": env.int("EMAIL_PORT"),
+                "username": env("EMAIL_HOST_USER"),
+                "password": env("EMAIL_HOST_PASSWORD"),
+                "use_tls": env.bool("EMAIL_USE_TLS", default=True),
+                "timeout": env.int("EMAIL_TIMEOUT", default=10),
+            },
+        },
+    }
+    DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default=f"DocHub <{env('EMAIL_HOST_USER')}>")
+else:
+    MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.console.EmailBackend",
+        },
+    }
+
+# Erreurs d'envoi d'e-mail écrites dans le journal du serveur
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"users": {"handlers": ["console"], "level": "WARNING"}},
 }
 
 
@@ -200,3 +227,9 @@ SIMPLE_JWT = {
 SUSPENSION_JOURS = env.int("SUSPENSION_JOURS", default=7)    # durée de l'action « Suspendre »
 COMPTES_PAR_PAGE = env.int("COMPTES_PAR_PAGE", default=10)   # pages DocHub et admin Django
 HISTORIQUE_TAILLE = env.int("HISTORIQUE_TAILLE", default=10)  # lignes d'historique sur la fiche d'un compte
+
+# Paramètres du compte et « Mot de passe oublié » (modifiable dans .env)
+PHOTO_TAILLE_MAX_KO = env.int("PHOTO_TAILLE_MAX_KO", default=2048)        # taille maximale d'une photo de profil
+CODE_REINIT_MINUTES = env.int("CODE_REINIT_MINUTES", default=15)          # durée de validité du code à 6 chiffres
+CODE_REINIT_TENTATIVES = env.int("CODE_REINIT_TENTATIVES", default=5)     # essais autorisés par code
+CODE_REINIT_DELAI_RENVOI = env.int("CODE_REINIT_DELAI_RENVOI", default=60)  # secondes avant de pouvoir redemander un code

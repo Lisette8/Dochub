@@ -1,6 +1,10 @@
+from uuid import uuid4
+
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.utils import timezone
 
 
@@ -73,6 +77,10 @@ class User(AbstractUser):
         "suspendu jusqu'au", null=True, blank=True,
         help_text="Obligatoire pour le statut « Suspendu » : le compte se rouvre automatiquement après cette date.",
     )
+    photo = models.FileField(
+        "photo de profil", upload_to="photos/", blank=True,
+        help_text="JPEG, PNG ou WebP. Affichée en haut à droite et dans le menu.",
+    )
     motif_statut = models.CharField(
         "motif", max_length=255, blank=True,
         help_text="Raison de la suspension, du blocage ou de la fermeture (facultatif).",
@@ -133,3 +141,46 @@ class User(AbstractUser):
         if self.email:
             self.email = self.email.lower()
         super().save(*args, **kwargs)
+
+    def supprimer_photo(self, save=True):
+        """Retire la photo de profil et efface le fichier."""
+        if self.photo:
+            self.photo.delete(save=False)
+        self.photo = ""
+        if save:
+            self.save(update_fields=["photo"])
+
+
+def nom_fichier_photo(extension):
+    """Nom aléatoire : l'URL de la photo ne révèle ni le nom ni l'identifiant de l'utilisateur."""
+    return f"{uuid4().hex}.{extension}"
+
+
+@receiver(post_delete, sender=User)
+def _effacer_photo_du_compte_supprime(sender, instance, **kwargs):
+    if instance.photo:
+        instance.photo.delete(save=False)
+
+
+class CodeReinitialisation(models.Model):
+    """Code à 6 chiffres envoyé par e-mail pour « Mot de passe oublié ».
+
+    Le code n'est jamais enregistré en clair : seule son empreinte (hash) est stockée.
+    Il expire après quelques minutes et n'accepte qu'un nombre limité d'essais.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="codes_reinitialisation",
+                             verbose_name="compte")
+    code_hash = models.CharField("empreinte du code", max_length=128)
+    cree_le = models.DateTimeField("créé le", auto_now_add=True)
+    expire_le = models.DateTimeField("expire le")
+    tentatives = models.PositiveSmallIntegerField("essais", default=0)
+    utilise = models.BooleanField("utilisé", default=False)
+
+    class Meta:
+        verbose_name = "code de réinitialisation"
+        verbose_name_plural = "codes de réinitialisation"
+        ordering = ["-cree_le"]
+
+    def __str__(self):
+        return f"Code pour {self.user.email} ({self.cree_le:%d/%m/%Y %H:%M})"

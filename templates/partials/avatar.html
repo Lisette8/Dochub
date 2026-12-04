@@ -1,0 +1,2 @@
+{# Photo de profil, ou initiales si l'utilisateur n'en a pas. Variables : u (le compte), size ("lg" facultatif) #}
+{% if u.photo %}<img class="avatar{% if size %} {{ size }}{% endif %}" src="{{ u.photo.url }}" alt="Photo de {{ u.get_full_name }}">{% else %}<span class="avatar{% if size %} {{ size }}{% endif %}" aria-hidden="true">{{ u.first_name|slice:":1"|upper }}{{ u.last_name|slice:":1"|upper }}</span>{% endif %}
