@@ -1,6 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Contrôle Qdrant — DocHub{% endblock %}
 {% block nav_qdrant_admin %}active{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'css/spinner.css' %}">
+  <link rel="stylesheet" href="{% static 'css/qdrant_search.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="page-head">
@@ -39,7 +45,7 @@
     <p class="message warning">{{ dimension_warning }}</p>
   {% endif %}
   {% if active_present and not dimension_warning and qdrant_available %}
-    <form method="post" action="{% url 'DocumentApp:qdrant_action' active_collection %}">
+    <form method="post" action="{% url 'DocumentApp:qdrant_action' active_collection %}" class="qdrant-reindex-form">
       {% csrf_token %}
       <input type="hidden" name="action" value="reindex">
       <button class="btn secondary" type="submit">Réindexer tous les documents</button>
@@ -75,24 +81,61 @@
 
 <div class="card" style="margin-bottom:16px;">
   <h2>Tester une recherche</h2>
-  <form method="post" class="filtres">
+  <form method="post" class="filtres qdrant-search-form" data-search-url="{% url 'DocumentApp:qdrant_search' %}">
     {% csrf_token %}
     <div class="field">
       <label for="search-query">Requête</label>
-      <input id="search-query" type="search" name="query" value="{{ search_query }}" required>
+      <input id="search-query" type="search" name="query" value="{{ search_query }}" maxlength="500" required>
     </div>
-    <div class="form-actions"><button class="btn" type="submit">Rechercher</button></div>
+    <div class="field">
+      <label for="search-top-k">Nombre de passages</label>
+      <select id="search-top-k" name="top_k">
+        {% for count in search_top_k_choices %}
+          <option value="{{ count }}"{% if search_top_k == count %} selected{% endif %}>{{ count }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="search-type">Type</label>
+      <select id="search-type" name="type_document">
+        <option value="">Tous les types</option>
+        {% for value, label in type_document_choices %}
+          <option value="{{ value }}"{% if search_type_document == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="search-thematique">Thématique</label>
+      <select id="search-thematique" name="thematique">
+        <option value="">Toutes les thématiques</option>
+        {% for value, label in thematique_choices %}
+          <option value="{{ value }}"{% if search_thematique == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field qdrant-search-form__threshold">
+      <label for="search-ignore-threshold">
+        <input id="search-ignore-threshold" type="checkbox" name="ignore_threshold"{% if search_ignore_threshold %} checked{% endif %}>
+        Ignorer le seuil
+      </label>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Rechercher</button>
+    </div>
   </form>
-  {% if search_query %}
-    <h3>Résultats</h3>
-    {% for result in search_results %}
-      <div class="card" style="margin-top:10px;">
-        <strong>Score : {{ result.score }}</strong>
-        <pre>{{ result.payload_preview }}</pre>
-      </div>
-    {% empty %}
-      <p class="empty">Aucun résultat trouvé.</p>
-    {% endfor %}
+  <div class="qdrant-search-output">
+    <div class="qdrant-search-loading" hidden>
+      {% include "partials/_spinner.html" with spinner_size="large" spinner_sr_text="Recherche en cours" spinner_label="Recherche en cours…" %}
+      <p class="qdrant-search-loading__note" hidden></p>
+    </div>
+    <div class="qdrant-search-results" aria-live="polite" aria-busy="false">
+      {% if search_response %}
+        {% include "qdrant/_search_results.html" with search_response=search_response %}
+      {% endif %}
+    </div>
+  </div>
+  {% if search_query and not search_response %}
+    <p class="message error">La recherche n’a pas pu aboutir.</p>
   {% endif %}
 </div>
 
@@ -128,4 +171,6 @@
     </table>
   </div>
 </div>
+<script src="{% static 'js/rag_common.js' %}" defer></script>
+<script src="{% static 'js/qdrant_search.js' %}" defer></script>
 {% endblock %}

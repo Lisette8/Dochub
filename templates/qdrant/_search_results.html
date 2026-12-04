@@ -1,0 +1,45 @@
+{% if search_response.status == "empty" %}
+  <p class="qdrant-search-empty">Aucun passage au-dessus du seuil. Cochez « Ignorer le seuil » pour voir les scores.</p>
+{% else %}
+  <p class="qdrant-search-summary">
+    {{ search_response.results|length }} passage{{ search_response.results|length|pluralize }} ·
+    {{ search_document_count }} document{{ search_document_count|pluralize }} ·
+    {{ search_response.elapsed_ms }} ms · seuil {{ search_response.threshold|floatformat:2 }}
+  </p>
+  {% if search_response.detected_identifiers %}
+    <div class="qdrant-search-identifiers" aria-label="Identifiants détectés">
+      {% for identifier in search_response.detected_identifiers %}
+        <span class="qdrant-search-badge">{{ identifier }}</span>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% for result in search_display_results %}
+    <article class="qdrant-result{% if result.below_threshold %} qdrant-result--below-threshold{% endif %}">
+      <header class="qdrant-result__header">
+        <span class="qdrant-result__rank">#{{ result.rank }}</span>
+        <a class="qdrant-result__title" href="{{ result.url }}">{{ result.title }}</a>
+        <span class="qdrant-result__location">Page {{ result.page }} · chunk {{ result.chunk_index }}/{{ result.total_chunks }}</span>
+      </header>
+      <div class="qdrant-result__badges">
+        <span class="qdrant-search-badge">{{ result.type_document }}</span>
+        <span class="qdrant-search-badge">{{ result.thematique }}</span>
+        {% if result.below_threshold %}<span class="qdrant-result__threshold-label">Sous le seuil</span>{% endif %}
+      </div>
+      <div class="qdrant-result__scores">
+        <span>Score cosinus : {{ result.score|floatformat:2 }}</span>
+        <span>Classement : {{ result.ranking_score|floatformat:2 }}</span>
+      </div>
+      <div class="qdrant-score-meter" style="--score: {{ result.score_percent }}%; --threshold: {{ result.threshold_percent }}%;" role="img" aria-label="Score cosinus {{ result.score|floatformat:2 }} ; seuil {{ search_response.threshold|floatformat:2 }}">
+        <span class="qdrant-score-meter__fill"></span>
+        <span class="qdrant-score-meter__threshold"></span>
+      </div>
+      <p class="qdrant-result__text">{{ result.text_preview }}</p>
+      {% if result.has_more %}
+        <details class="qdrant-result__more">
+          <summary>Voir plus</summary>
+          <p class="qdrant-result__text">{{ result.text }}</p>
+        </details>
+      {% endif %}
+    </article>
+  {% endfor %}
+{% endif %}

@@ -30,8 +30,8 @@
     <h3>Résultats</h3>
     {% for result in search_results %}
       <div class="card" style="margin-top:10px;">
-        <strong>Score : {{ result.score }}</strong>
-        <pre>{{ result.payload_preview }}</pre>
+        <p><strong>Score cosinus : {{ result.score|floatformat:2 }}</strong></p>
+        <p>{{ result.text|default:"Aucun extrait disponible."|truncatechars:800 }}</p>
       </div>
     {% empty %}
       <p class="empty">Aucun résultat trouvé.</p>

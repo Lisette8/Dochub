@@ -1,3 +1,5 @@
+import os
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -221,6 +223,9 @@ class DocumentListView(LoginRequiredMixin, ListView):
         context["thematiques"] = Document.Thematique.choices
         context["total"] = context["paginator"].count
         context["filtered"] = bool(params["q"] or params["type"] or params["thematique"])
+        context["show_document_list"] = os.environ.get(
+            "USER_SHOW_DOCUMENT_LIST", "false"
+        ).strip().lower() in {"1", "true", "yes", "on"}
         return context
 
 

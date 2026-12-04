@@ -4,51 +4,21 @@
   document.querySelectorAll(".dochub-assistant").forEach(initializeAssistant);
 
   function initializeAssistant(panel) {
+    const common = window.RagCommon;
     const form = panel.querySelector(".dochub-assistant__form");
     const questionInput = form.querySelector("textarea[name=question]");
+    const thread = panel.querySelector(".dochub-assistant__thread");
     const replies = panel.querySelector(".dochub-assistant__replies");
     const loading = panel.querySelector(".dochub-assistant__loading");
+    const loadingNote = panel.querySelector(".dochub-assistant__loading-note");
+    const submitButton = form.querySelector("button[type=submit]");
     const examplesTemplate = panel.querySelector(
       ".dochub-assistant__examples-template"
     );
     const csrfToken = form.querySelector("[name=csrfmiddlewaretoken]").value;
-    const stopWords = new Set(
-      "a au aux avec ce ceci cela ces cet cette de des du elle elles en et eux il ils je la le les leur lui ma mais me même mes moi mon ne nos notre nous on ou où par pas pour qu que quel quelle quels quelles qui quoi sa sans se ses son sont sous sur ta te tes toi ton tu un une vos votre vous y"
-        .split(" ")
-    );
-
-    function questionTerms(question) {
-      return new Set(
-        (question.match(/[\p{L}\p{N}]+/gu) || [])
-          .map(function (word) {
-            return word.toLocaleLowerCase("fr");
-          })
-          .filter(function (word) {
-            return word.length >= 3 && !stopWords.has(word);
-          })
-      );
-    }
-
-    function appendHighlightedText(container, text, terms) {
-      const pieces = text.match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu) || [];
-      pieces.forEach(function (piece) {
-        if (
-          /^[\p{L}\p{N}]+$/u.test(piece) &&
-          terms.has(piece.toLocaleLowerCase("fr"))
-        ) {
-          const mark = document.createElement("mark");
-          mark.textContent = piece;
-          container.appendChild(mark);
-        } else {
-          container.appendChild(document.createTextNode(piece));
-        }
-      });
-    }
 
     function addText(parent, tagName, className, text) {
-      const element = document.createElement(tagName);
-      if (className) element.className = className;
-      element.textContent = text;
+      const element = common.createElement(tagName, className, text);
       parent.appendChild(element);
       return element;
     }
@@ -62,22 +32,7 @@
       );
     }
 
-    function addEmptyReply(result) {
-      const reply = document.createElement("article");
-      reply.className = "dochub-assistant__reply";
-      addText(
-        reply,
-        "p",
-        "dochub-assistant__empty-message",
-        result.message
-      );
-      addText(
-        reply,
-        "p",
-        "dochub-assistant__empty-tip",
-        "Essayez avec d'autres mots-clés ou une question plus précise."
-      );
-
+    function addExamples(reply) {
       const suggestions = examplesTemplate.content.cloneNode(true);
       suggestions.querySelectorAll("button").forEach(function (button) {
         button.addEventListener("click", function () {
@@ -86,113 +41,133 @@
         });
       });
       reply.appendChild(suggestions);
+    }
+
+    function addEmptyReply(result) {
+      const reply = document.createElement("article");
+      reply.className = "dochub-assistant__reply";
+      addText(
+        reply,
+        "p",
+        "dochub-assistant__empty-message",
+        result.message || "Aucun contenu pertinent trouvé dans les documents."
+      );
+      addText(
+        reply,
+        "p",
+        "dochub-assistant__empty-tip",
+        "Essayez avec d'autres mots-clés ou une question plus précise."
+      );
+      addExamples(reply);
       addAttribution(reply);
       replies.appendChild(reply);
     }
 
-    function addPassage(card, passage, terms) {
-      const passageElement = document.createElement("section");
-      passageElement.className = "dochub-assistant__passage";
-      const passageHeading = document.createElement("div");
-      passageHeading.className = "dochub-assistant__passage-heading";
+    function addSource(parent, passage) {
+      const source = document.createElement("p");
+      source.className = "dochub-assistant__source";
+      const page = passage.page ? "page " + passage.page : "page non précisée";
       addText(
-        passageHeading,
+        source,
         "span",
-        "dochub-assistant__page",
-        passage.page ? "Page " + passage.page : "Page non précisée"
+        "",
+        "Source : " + passage.title + ", " + page + " "
       );
-      if (passage.is_best) {
-        addText(
-          passageHeading,
-          "span",
-          "dochub-assistant__best",
-          "Meilleur résultat"
-        );
-      }
-      passageElement.appendChild(passageHeading);
-
-      const excerpt = document.createElement("p");
-      excerpt.className = "dochub-assistant__excerpt";
-      const truncated = passage.text.length > 250;
-      const expandedText = passage.text;
-      function renderExcerpt(expanded) {
-        excerpt.replaceChildren();
-        const shownText = expanded ? expandedText : expandedText.slice(0, 250);
-        appendHighlightedText(excerpt, shownText, terms);
-        if (!expanded && truncated) {
-          excerpt.appendChild(document.createTextNode("…"));
-        }
-      }
-      renderExcerpt(false);
-      passageElement.appendChild(excerpt);
-
-      if (truncated) {
-        const toggle = document.createElement("button");
-        toggle.type = "button";
-        toggle.className = "dochub-assistant__toggle";
-        toggle.textContent = "Voir plus";
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.addEventListener("click", function () {
-          const expanded = toggle.getAttribute("aria-expanded") !== "true";
-          toggle.setAttribute("aria-expanded", String(expanded));
-          toggle.textContent = expanded ? "Voir moins" : "Voir plus";
-          renderExcerpt(expanded);
-        });
-        passageElement.appendChild(toggle);
-      }
-      card.appendChild(passageElement);
+      const link = document.createElement("a");
+      link.href = passage.url;
+      link.textContent = "Ouvrir le document";
+      source.appendChild(link);
+      parent.appendChild(source);
     }
 
-    function addDocumentCard(documentResult, terms) {
-      const card = document.createElement("article");
-      card.className = "dochub-assistant__document card";
+    function addFeaturedPassage(parent, passage, terms) {
+      const content = document.createElement("div");
+      content.className = "dochub-assistant__featured";
+      const excerpt = document.createElement("p");
+      excerpt.className = "dochub-assistant__excerpt";
+      common.appendHighlightedText(excerpt, passage.text, terms);
+      content.appendChild(excerpt);
+      addSource(content, passage);
+      parent.appendChild(content);
+    }
 
-      const title = document.createElement("a");
-      title.className = "dochub-assistant__document-title";
-      title.href = documentResult.url;
-      title.textContent = documentResult.title;
-      card.appendChild(title);
+    function passageKey(documentResult, passage) {
+      return passage.passage_id || [
+        documentResult ? documentResult.document_id : passage.document_id,
+        passage.page,
+        passage.text,
+      ].join("|");
+    }
 
-      const metadata = document.createElement("div");
-      metadata.className = "dochub-assistant__document-meta";
-      addText(
-        metadata,
-        "span",
-        "dochub-assistant__badge",
-        documentResult.type_document
-      );
-      addText(
-        metadata,
-        "span",
-        "dochub-assistant__badge",
-        documentResult.thematique
-      );
+    function featuredKey(passage) {
+      return passage.passage_id || [
+        passage.document_id,
+        passage.page,
+        passage.text,
+      ].join("|");
+    }
 
-      const relevanceLabels = {
-        high: "Très pertinent",
-        medium: "Pertinent",
-        low: "Peu pertinent",
-      };
-      const relevance = addText(
-        metadata,
-        "span",
-        "dochub-assistant__relevance dochub-assistant__relevance--" +
-          documentResult.relevance,
-        relevanceLabels[documentResult.relevance] || "Pertinence inconnue"
-      );
-      relevance.title = "Score : " + Number(documentResult.best_score).toFixed(2);
-      card.appendChild(metadata);
-
-      documentResult.passages.forEach(function (passage) {
-        addPassage(card, passage, terms);
+    function addOtherPassages(reply, documents, sections, featuredKeys, terms) {
+      const otherPassages = [];
+      const otherKeys = new Set();
+      function addOther(documentResult, passage) {
+        const key = passageKey(documentResult, passage);
+        if (!featuredKeys.has(key) && !otherKeys.has(key)) {
+          otherKeys.add(key);
+          otherPassages.push({
+            documentResult: documentResult,
+            passage: passage,
+          });
+        }
+      }
+      documents.forEach(function (documentResult) {
+        documentResult.passages.forEach(function (passage) {
+          addOther(documentResult, passage);
+        });
       });
+      (sections || []).forEach(function (section) {
+        section.passages.slice(1).forEach(function (passage) {
+          addOther(null, passage);
+        });
+      });
+      if (!otherPassages.length) return;
 
-      const openLink = document.createElement("a");
-      openLink.className = "btn secondary dochub-assistant__open";
-      openLink.href = documentResult.url;
-      openLink.textContent = "Ouvrir le document";
-      card.appendChild(openLink);
-      return card;
+      const details = document.createElement("details");
+      details.className = "dochub-assistant__others";
+      addText(
+        details,
+        "summary",
+        "",
+        "Voir les autres passages trouvés (" + otherPassages.length + ")"
+      );
+      otherPassages.forEach(function (item) {
+        const passageBlock = document.createElement("article");
+        passageBlock.className = "dochub-assistant__other-passage";
+        const title = item.documentResult
+          ? item.documentResult.title
+          : item.passage.title;
+        addText(
+          passageBlock,
+          "h3",
+          "dochub-assistant__other-title",
+          title
+        );
+        const excerpt = document.createElement("p");
+        excerpt.className = "dochub-assistant__excerpt";
+        common.appendHighlightedText(excerpt, item.passage.text, terms);
+        passageBlock.appendChild(excerpt);
+        addSource(
+          passageBlock,
+          Object.assign({}, item.passage, {
+            title: title,
+            url: item.documentResult
+              ? item.documentResult.url
+              : item.passage.url,
+          })
+        );
+        details.appendChild(passageBlock);
+      });
+      reply.appendChild(details);
     }
 
     function addResults(result, question) {
@@ -204,18 +179,60 @@
       const reply = document.createElement("article");
       reply.className = "dochub-assistant__reply";
       addText(reply, "p", "dochub-assistant__summary", result.summary);
-      const terms = questionTerms(question);
-      result.documents.forEach(function (documentResult) {
-        reply.appendChild(addDocumentCard(documentResult, terms));
-      });
+      const terms = common.questionTerms(question);
+      const featuredKeys = new Set();
+
+      if (result.sections && result.sections.length) {
+        result.sections.forEach(function (section) {
+          const block = document.createElement("section");
+          block.className = "dochub-assistant__answer-section";
+          addText(block, "h2", "dochub-assistant__answer-title", section.label);
+          if (!section.passages.length) {
+            addText(
+              block,
+              "p",
+              "dochub-assistant__empty-message",
+              "Rien trouvé pour le " + section.label + " dans les documents."
+            );
+          } else {
+            const bestPassage = section.passages[0];
+            featuredKeys.add(featuredKey(bestPassage));
+            addFeaturedPassage(block, bestPassage, terms);
+          }
+          reply.appendChild(block);
+        });
+      } else if (result.answer) {
+        const block = document.createElement("section");
+        block.className = "dochub-assistant__answer-section";
+        addText(block, "h2", "dochub-assistant__answer-title", "Réponse");
+        featuredKeys.add(featuredKey(result.answer));
+        addFeaturedPassage(block, result.answer, terms);
+        reply.appendChild(block);
+      } else {
+        addText(
+          reply,
+          "p",
+          "dochub-assistant__empty-message",
+          "Aucun contenu pertinent trouvé dans les documents."
+        );
+      }
+
+      addOtherPassages(
+        reply,
+        result.documents || [],
+        result.sections || [],
+        featuredKeys,
+        terms
+      );
       addAttribution(reply);
       replies.appendChild(reply);
     }
 
-    function addError(message) {
+    function addError(message, retry) {
       const reply = document.createElement("article");
       reply.className = "dochub-assistant__reply";
       addText(reply, "p", "dochub-assistant__error", message);
+      if (retry) common.addRetryButton(reply, form);
       addAttribution(reply);
       replies.appendChild(reply);
     }
@@ -228,28 +245,58 @@
         return;
       }
 
+      const previousHeight = thread.getBoundingClientRect().height;
+      thread.style.minHeight = Math.max(previousHeight, 100) + "px";
+      common.clearChildren(replies);
+      loadingNote.hidden = true;
+      loadingNote.textContent = "";
       loading.hidden = false;
-      form.querySelector("button[type=submit]").disabled = true;
+      replies.setAttribute("aria-busy", "true");
+      common.setButtonBusy(
+        submitButton,
+        true,
+        "Rechercher",
+        "Recherche en cours…"
+      );
       try {
-        const response = await fetch(panel.dataset.askUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRFToken": csrfToken,
+        const request = await common.requestJson(
+          panel.dataset.askUrl,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRFToken": csrfToken,
+            },
+            body: JSON.stringify({ question: question }),
           },
-          body: JSON.stringify({ question: question }),
-        });
-        const result = await response.json();
+          function () {
+            loadingNote.textContent =
+              "La première recherche peut prendre quelques secondes.";
+            loadingNote.hidden = false;
+          }
+        );
+        const response = request.response;
+        const result = request.data;
         if (!response.ok) {
-          addError(result.message || "La recherche a échoué. Réessayez.");
+          addError(
+            result.message || "La recherche a échoué. Réessayez.",
+            true
+          );
         } else {
           addResults(result, question);
         }
       } catch (error) {
-        addError("La recherche n'a pas pu aboutir. Vérifiez votre connexion.");
+        addError(
+          error.timedOut
+            ? "La recherche prend trop de temps."
+            : "La recherche n'a pas pu aboutir. Vérifiez votre connexion.",
+          true
+        );
       } finally {
         loading.hidden = true;
-        form.querySelector("button[type=submit]").disabled = false;
+        replies.setAttribute("aria-busy", "false");
+        thread.style.minHeight = "";
+        common.setButtonBusy(submitButton, false, "Rechercher", "");
         questionInput.focus();
       }
     });

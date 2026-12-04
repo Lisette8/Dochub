@@ -8,6 +8,11 @@ urlpatterns = [
     path("assistant/", assistant_views.assistant, name="assistant"),
     path("assistant/ask/", assistant_views.assistant_ask, name="assistant_ask"),
 
+    path(
+        "qdrant/search/",
+        views_qdrant.QdrantSearchView.as_view(),
+        name="qdrant_search",
+    ),
     re_path(
         r"^qdrant/$",
         views_qdrant.QdrantCollectionsView.as_view(),

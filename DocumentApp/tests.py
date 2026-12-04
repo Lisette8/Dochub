@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from pypdf import PdfWriter
 from qdrant_client import models
@@ -108,14 +108,30 @@ class DocumentPermissionTests(TestCase):
 
     def test_simple_user_can_open_document_list(self):
         self.client.force_login(self.simple_user)
-        response = self.client.get(self.list_url)
+        with patch.dict(os.environ, {"USER_SHOW_DOCUMENT_LIST": "false"}):
+            response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Document test")
-        self.assertContains(response, "Poser une question aux documents")
-        self.assertContains(response, "Ouvrir en grand")
+        self.assertContains(response, "Assistant documentaire")
+        self.assertContains(response, "dochub-assistant__form")
+        self.assertNotContains(response, "Document test")
+        self.assertNotContains(response, 'name="type"')
+        self.assertNotContains(response, "dochub-assistant-disclosure")
+        self.assertNotContains(response, "Ouvrir en grand")
         rendered = response.content.decode("utf-8")
         self.assertEqual(rendered.count("assistant.js"), 1)
         self.assertEqual(rendered.count("assistant.css"), 1)
+        self.assertEqual(rendered.count("spinner.css"), 1)
+        self.assertIn('role="status"', rendered)
+        self.assertIn("spinner__sr-only", rendered)
+
+    def test_document_list_is_rendered_when_enabled_by_environment(self):
+        self.client.force_login(self.simple_user)
+        with patch.dict(os.environ, {"USER_SHOW_DOCUMENT_LIST": "true"}):
+            response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Document test")
+        self.assertContains(response, 'name="type"')
 
 
 class RagSearchTests(TestCase):
@@ -225,6 +241,15 @@ class RagSearchTests(TestCase):
         self.assertTrue(result[1].isalpha())
         self.assertTrue(result[-2].isalpha())
 
+    def test_featured_passage_text_can_be_truncated_to_600_characters(self):
+        from .rag_search import clean_passage_text
+
+        text = " ".join(["début"] * 180 + ["recherche"] + ["fin"] * 180)
+        result = clean_passage_text(text, "Titre absent", "recherche", limit=600)
+
+        self.assertLessEqual(len(result), 600)
+        self.assertIn("recherche", result)
+
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
     @patch("DocumentApp.rag_search.qdrant_admin.search", return_value=[])
     def test_empty_status_contains_expected_message(self, search, in_bulk):
@@ -236,7 +261,225 @@ class RagSearchTests(TestCase):
         self.assertEqual(result["message"], EMPTY_MESSAGE)
         self.assertEqual(result["summary"], EMPTY_MESSAGE)
         self.assertEqual(result["documents"], [])
+        self.assertIsNone(result["answer"])
+        self.assertEqual(result["sections"], [])
         in_bulk.assert_called_once_with([])
+
+    def test_extract_identifiers_recognizes_sprints_and_stories(self):
+        from .rag_search import extract_identifiers
+
+        cases = {
+            "sprint 1": {"sprints": [1], "stories": []},
+            "Sprint1": {"sprints": [1], "stories": []},
+            "spring 2": {"sprints": [2], "stories": []},
+            "sprint : 3": {"sprints": [3], "stories": []},
+            "US-37": {"sprints": [], "stories": [37]},
+            "us 05": {"sprints": [], "stories": [5]},
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(extract_identifiers(text), expected)
+
+        stories = extract_identifiers("US-01 à US-13")["stories"]
+        self.assertIn(5, stories)
+        self.assertNotIn(14, stories)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_identifier_ranking_boosts_requested_sprint_and_preserves_no_sprint(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            self._match(1, 0.90, "Doc un\n\nSprint 2."),
+            self._match(2, 0.80, "Doc deux\n\nSprint 1."),
+            self._match(3, 0.85, "Doc trois\n\nContenu sans sprint."),
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Doc un"),
+            2: self._document(2, "Doc deux"),
+            3: self._document(3, "Doc trois"),
+        }
+
+        result = search_documents("Sprint 1")
+
+        self.assertEqual(
+            [document["document_id"] for document in result["documents"]],
+            [2, 3, 1],
+        )
+        self.assertEqual(result["documents"][1]["passages"][0]["ranking_score"], 0.85)
+        search.assert_called_once()
+        self.assertEqual(search.call_args.kwargs["top_k"], 50)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_story_identifier_ranking_boosts_matching_passage(self, search, in_bulk):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            self._match(1, 0.80, "Doc un\n\nUS-37 est à traiter."),
+            self._match(2, 0.90, "Doc deux\n\nAutre story."),
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Doc un"),
+            2: self._document(2, "Doc deux"),
+        }
+
+        result = search_documents("US-37")
+
+        self.assertEqual(
+            [document["document_id"] for document in result["documents"]],
+            [1, 2],
+        )
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_questions_without_identifiers_keep_three_times_top_k_pool(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [self._match(1, 0.80, "Doc un\n\nPassage.")]
+        in_bulk.return_value = {1: self._document(1, "Doc un")}
+        with patch.dict(os.environ, {"RAG_SEARCH_TOP_K": "12"}):
+            search_documents("question sans identifiant")
+
+        self.assertEqual(search.call_args.kwargs["top_k"], 36)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_identifier_question_threshold_uses_original_cosine_score(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            self._match(1, 0.29, "Doc un\n\nSprint 1."),
+            self._match(2, 0.31, "Doc deux\n\nSprint 2."),
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Doc un"),
+            2: self._document(2, "Doc deux"),
+        }
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            result = search_documents("Sprint 1")
+
+        self.assertEqual(
+            [document["document_id"] for document in result["documents"]],
+            [2],
+        )
+        self.assertEqual(result["documents"][0]["passages"][0]["score"], 0.31)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk", return_value={})
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_all_candidates_below_threshold_returns_empty_answer(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [self._match(1, 0.29, "Doc un\n\nSprint 1.")]
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            result = search_documents("Sprint 1")
+
+        self.assertEqual(result["status"], "empty")
+        self.assertIsNone(result["answer"])
+        self.assertEqual(result["sections"], [])
+        in_bulk.assert_called_once_with([])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_search_passages_can_ignore_minimum_score(self, search, in_bulk):
+        from .rag_search import search_passages
+
+        search.return_value = [self._match(1, 0.29, "Doc un\n\nSprint 1.")]
+        in_bulk.return_value = {1: self._document(1, "Doc un")}
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            passages = search_passages("Sprint 1", ignore_threshold=True)
+
+        self.assertEqual(len(passages), 1)
+        self.assertEqual(passages[0]["score"], 0.29)
+        self.assertTrue(passages[0]["below_threshold"])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_search_passages_transmits_top_k_and_payload_filters(self, search, in_bulk):
+        from .rag_search import search_passages
+
+        search.return_value = []
+        in_bulk.return_value = {}
+        type_document = Document.TypeDocument.values[0]
+        thematique = Document.Thematique.values[0]
+
+        search_passages(
+            "Question sans identifiant",
+            top_k=3,
+            type_document=type_document,
+            thematique=thematique,
+        )
+
+        self.assertEqual(search.call_args.kwargs["top_k"], 3)
+        query_filter = search.call_args.kwargs["query_filter"]
+        self.assertEqual(
+            [(condition.key, condition.match.value) for condition in query_filter.must],
+            [
+                ("type_document", type_document),
+                ("thematique", thematique),
+            ],
+        )
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_sprint_sections_preserve_question_order_and_missing_sprint(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            self._match(1, 0.80, "Doc un\n\nSprint 2."),
+            self._match(2, 0.75, "Doc deux\n\nSprint 2, US-37."),
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Doc un"),
+            2: self._document(2, "Doc deux"),
+        }
+
+        result = search_documents("Compare Sprint 1 et Sprint 2")
+
+        self.assertEqual(
+            [section["label"] for section in result["sections"]],
+            ["Sprint 1", "Sprint 2"],
+        )
+        self.assertEqual(result["sections"][0]["passages"], [])
+        self.assertEqual(len(result["sections"][1]["passages"]), 2)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_threshold_applies_to_sprint_sections(self, search, in_bulk):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            self._match(1, 0.29, "Doc un\n\nSprint 1."),
+            self._match(2, 0.31, "Doc deux\n\nSprint 2."),
+        ]
+        in_bulk.return_value = {2: self._document(2, "Doc deux")}
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            result = search_documents("Sprint 1 et Sprint 2")
+
+        self.assertEqual(result["sections"][0]["passages"], [])
+        self.assertEqual(len(result["sections"][1]["passages"]), 1)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_single_sprint_question_has_no_sections(self, search, in_bulk):
+        from .rag_search import search_documents
+
+        search.return_value = [self._match(1, 0.80, "Doc un\n\nSprint 1.")]
+        in_bulk.return_value = {1: self._document(1, "Doc un")}
+
+        result = search_documents("Sprint 1")
+
+        self.assertEqual(result["sections"], [])
 
 
 class AssistantChatTests(TestCase):
@@ -254,6 +497,24 @@ class AssistantChatTests(TestCase):
         rendered = response.content.decode("utf-8")
         self.assertEqual(rendered.count("assistant.js"), 1)
         self.assertEqual(rendered.count("assistant.css"), 1)
+        self.assertEqual(rendered.count("spinner.css"), 1)
+        self.assertIn('role="status"', rendered)
+
+    def test_spinner_supports_reduced_motion_and_scripts_avoid_inner_html(self):
+        repository_root = Path(__file__).resolve().parent.parent
+        spinner_css = (repository_root / "static" / "css" / "spinner.css").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("prefers-reduced-motion: reduce", spinner_css)
+        for script in (
+            "assistant.js",
+            "qdrant_search.js",
+            "rag_common.js",
+        ):
+            content = (
+                repository_root / "static" / "js" / script
+            ).read_text(encoding="utf-8")
+            self.assertNotRegex(content, r"\.innerHTML\s*=")
 
     def test_anonymous_is_redirected_and_authenticated_user_can_open_chat(self):
         self.client.logout()
@@ -278,7 +539,7 @@ class AssistantChatTests(TestCase):
             response = self.client.get(reverse("DocumentApp:liste"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Poser une question aux documents")
+        self.assertContains(response, "Assistant documentaire")
         self.assertNotContains(response, "Qdrant indisponible")
         qdrant_client.assert_not_called()
         search_documents.assert_not_called()
@@ -293,7 +554,7 @@ class AssistantChatTests(TestCase):
         response = self.client.get(reverse("DocumentApp:gestion"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "Poser une question aux documents")
+        self.assertNotContains(response, "dochub-assistant")
         self.assertNotContains(response, "assistant.js")
 
     def test_navigation_keeps_original_disabled_entry_without_chat_link(self):
@@ -337,6 +598,8 @@ class AssistantChatTests(TestCase):
             "status": "ok",
             "summary": "J'ai trouvé 1 passage dans 1 document.",
             "documents": [],
+            "answer": None,
+            "sections": [],
         }
         response = self.client.post(
             self.ask_url,
@@ -346,7 +609,30 @@ class AssistantChatTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "ok")
+        self.assertIn("answer", response.json())
+        self.assertIn("sections", response.json())
         search.assert_called_once_with("Question non journalisée")
+
+    @patch("DocumentApp.assistant_views.rag_search.search_documents")
+    def test_ask_empty_response_has_null_answer_and_empty_sections(self, search):
+        search.return_value = {
+            "status": "empty",
+            "message": "Aucun contenu pertinent trouvé dans les documents.",
+            "summary": "Aucun contenu pertinent trouvé dans les documents.",
+            "documents": [],
+            "answer": None,
+            "sections": [],
+        }
+
+        response = self.client.post(
+            self.ask_url,
+            data=json.dumps({"question": "Question sans résultat"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["answer"])
+        self.assertEqual(response.json()["sections"], [])
 
     @patch(
         "DocumentApp.assistant_views.rag_search.search_documents",
@@ -369,6 +655,9 @@ class AssistantChatTests(TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIsNone(re.search(r"\binnerHTML\s*=", javascript))
+        self.assertNotIn("Score :", javascript)
+        self.assertNotIn("Très pertinent", javascript)
+        self.assertNotIn("Meilleur résultat", javascript)
 
 
 class DocumentRagIntegrationTests(TestCase):
@@ -586,6 +875,19 @@ class QdrantCollectionEnsureTests(TestCase):
         self.assertEqual(kwargs["collection_name"], "dochub_documents")
         self.assertEqual(kwargs["vectors_config"].size, 384)
         self.assertEqual(kwargs["vectors_config"].distance, models.Distance.COSINE)
+        index_schemas = {
+            call.kwargs["field_name"]: call.kwargs["field_schema"]
+            for call in self.client.create_payload_index.call_args_list
+        }
+        self.assertEqual(
+            index_schemas,
+            {
+                "document_id": models.PayloadSchemaType.INTEGER,
+                "chunk_index": models.PayloadSchemaType.INTEGER,
+                "type_document": models.PayloadSchemaType.KEYWORD,
+                "thematique": models.PayloadSchemaType.KEYWORD,
+            },
+        )
 
     def test_first_chunk_upsert_automatically_creates_collection(self):
         indexer = self._indexer()
@@ -607,6 +909,7 @@ class QdrantCollectionEnsureTests(TestCase):
     def test_existing_collection_is_not_recreated(self):
         self.client.collection_exists.return_value = True
         self.client.get_collection.return_value = SimpleNamespace(
+            payload_schema={},
             config=SimpleNamespace(
                 params=SimpleNamespace(
                     vectors=models.VectorParams(
@@ -624,6 +927,55 @@ class QdrantCollectionEnsureTests(TestCase):
         self.client.get_collection.assert_called_once_with(
             collection_name="dochub_documents"
         )
+        self.assertEqual(self.client.create_payload_index.call_count, 4)
+
+    def test_existing_payload_indexes_are_not_recreated(self):
+        self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            payload_schema={
+                "document_id": SimpleNamespace(data_type="integer"),
+                "chunk_index": SimpleNamespace(data_type="integer"),
+                "type_document": SimpleNamespace(data_type="keyword"),
+                "thematique": SimpleNamespace(data_type="keyword"),
+            },
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors=models.VectorParams(
+                        size=384,
+                        distance=models.Distance.COSINE,
+                    )
+                )
+            ),
+        )
+        indexer = self._indexer()
+
+        indexer.ensure_collection()
+
+        self.client.create_collection.assert_not_called()
+        self.client.create_payload_index.assert_not_called()
+
+    def test_payload_index_failure_is_logged_without_blocking_upsert(self):
+        self.client.create_payload_index.side_effect = RuntimeError("index unavailable")
+        self.client.get_collection.return_value = SimpleNamespace(payload_schema={})
+        indexer = self._indexer()
+        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]):
+            with self.assertLogs("rag.embedder", level="ERROR") as logs:
+                indexed = indexer.upsert_chunks(
+                    [
+                        {
+                            "id": "point-1",
+                            "text": "Contenu indexable.",
+                            "metadata": {
+                                "document_id": 1,
+                                "chunk_index": 0,
+                            },
+                        }
+                    ]
+                )
+
+        self.assertEqual(indexed, 1)
+        self.client.upsert.assert_called_once()
+        self.assertIn("field document_id", "\n".join(logs.output))
 
     def test_collection_already_exists_race_is_ignored(self):
         from qdrant_client.http.exceptions import UnexpectedResponse
@@ -718,6 +1070,7 @@ class QdrantAdminViewTests(TestCase):
             "DocumentApp:qdrant_action",
             args=["dochub_documents"],
         )
+        self.search_url = reverse("DocumentApp:qdrant_search")
         self.collection = {
             "name": "dochub_documents",
             "points_count": 1,
@@ -765,7 +1118,198 @@ class QdrantAdminViewTests(TestCase):
         self.assertContains(response, "Contrôle Qdrant")
         self.assertContains(response, "présente")
         self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        rendered = response.content.decode("utf-8")
+        self.assertEqual(rendered.count("spinner.css"), 1)
+        self.assertIn('role="status"', rendered)
+        self.assertIn("qdrant-search-form", rendered)
+        self.assertNotIn("<pre>", rendered)
+        self.assertIsNotNone(
+            re.search(
+                r'<form method="post" action="[^"]+" class="qdrant-reindex-form">.*?'
+                r'name="csrfmiddlewaretoken"',
+                rendered,
+                re.DOTALL,
+            )
+        )
         ensure_mock.assert_called_once()
+
+    def _search_result(self, **overrides):
+        result = {
+            "document_id": 22,
+            "title": "Document fictif",
+            "url": "/documents/22/telecharger/",
+            "page": 4,
+            "chunk_index": 3,
+            "total_chunks": 45,
+            "type_document": "PDF",
+            "thematique": "Technique",
+            "text": "Un passage de test sur le Sprint 1.",
+            "score": 0.28,
+            "ranking_score": 0.43,
+            "below_threshold": True,
+            "source_path": "private/source.pdf",
+            "extracted_at": "2026-01-01",
+        }
+        result.update(overrides)
+        return result
+
+    def _post_search(self, payload):
+        return self.client.post(
+            self.search_url,
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_search_route_checks_access_method_and_returns_passages(self):
+        response = self._post_search({"question": "Sprint 1", "top_k": 3})
+        self.assertRedirects(
+            response,
+            f"{reverse('users:login')}?next={self.search_url}",
+        )
+
+        self.client.force_login(self.simple_user)
+        response = self._post_search({"question": "Sprint 1", "top_k": 3})
+        self.assertRedirects(response, reverse("DocumentApp:liste"))
+
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(self.search_url).status_code, 405)
+        with patch(
+            "DocumentApp.views_qdrant.rag_search.search_passages",
+            return_value=[self._search_result()],
+        ):
+            response = self._post_search(
+                {
+                    "question": "Quelles stories dans le Sprint 1 ?",
+                    "top_k": 3,
+                    "ignore_threshold": True,
+                }
+            )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["detected_identifiers"], ["Sprint 1"])
+        self.assertIsInstance(data["elapsed_ms"], int)
+        self.assertTrue(data["results"][0]["below_threshold"])
+        self.assertNotIn("source_path", json.dumps(data))
+        self.assertNotIn("extracted_at", json.dumps(data))
+        self.assertNotIn("api_key", json.dumps(data).lower())
+        self.assertNotIn("https://", json.dumps(data).lower())
+
+    def test_search_route_validates_question_top_k_and_model_choices(self):
+        self.client.force_login(self.admin)
+        invalid_payloads = [
+            {"question": "", "top_k": 3},
+            {"question": "x" * 501, "top_k": 3},
+            {"question": "test", "top_k": 4},
+            {"question": "test", "top_k": 3, "type_document": "invalid"},
+            {"question": "test", "top_k": 3, "thematique": "invalid"},
+            {"question": "test", "top_k": 3, "ignore_threshold": "true"},
+        ]
+        with patch("DocumentApp.views_qdrant.rag_search.search_passages") as search:
+            for payload in invalid_payloads:
+                with self.subTest(payload=payload):
+                    response = self._post_search(payload)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("message", response.json())
+            search.assert_not_called()
+
+    def test_search_route_forwards_filters_and_returns_empty_state(self):
+        self.client.force_login(self.admin)
+        type_document = Document.TypeDocument.values[0]
+        thematique = Document.Thematique.values[0]
+        with patch(
+            "DocumentApp.views_qdrant.rag_search.search_passages",
+            return_value=[],
+        ) as search:
+            response = self._post_search(
+                {
+                    "question": "Question",
+                    "top_k": 5,
+                    "type_document": type_document,
+                    "thematique": thematique,
+                    "ignore_threshold": False,
+                }
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "empty")
+        self.assertEqual(response.json()["results"], [])
+        search.assert_called_once_with(
+            "Question",
+            ignore_threshold=False,
+            top_k=5,
+            type_document=type_document,
+            thematique=thematique,
+        )
+
+    def test_collection_search_form_renders_readable_fallback_results(self):
+        self.client.force_login(self.admin)
+        passage = self._search_result(text="Passage " * 120)
+        ensure, collections, indexed = self._mock_collection_control()
+        with ensure, collections, indexed, patch(
+            "DocumentApp.views_qdrant.rag_search.search_passages",
+            return_value=[passage],
+        ):
+            response = self.client.post(
+                self.collections_url,
+                {
+                    "query": "Question",
+                    "top_k": "3",
+                    "type_document": "",
+                    "thematique": "",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Document fictif")
+        self.assertContains(response, "Score cosinus")
+        self.assertContains(response, "Classement")
+        self.assertContains(response, "chunk 3/45")
+        self.assertContains(response, "Voir plus")
+        self.assertNotContains(response, "<pre>")
+        self.assertNotContains(response, "private/source.pdf")
+
+    def test_search_route_returns_service_unavailable_for_qdrant_errors(self):
+        from httpx import TransportError
+
+        self.client.force_login(self.admin)
+        with patch(
+            "DocumentApp.views_qdrant.rag_search.search_passages",
+            side_effect=TransportError("offline"),
+        ):
+            response = self._post_search({"question": "Question", "top_k": 3})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("indisponible", response.json()["message"])
+
+    def test_search_route_requires_csrf_token(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.admin)
+        payload = {"question": "Question", "top_k": 3}
+        response = csrf_client.post(
+            self.search_url,
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+        ensure, collections, indexed = self._mock_collection_control()
+        with ensure, collections, indexed:
+            page = csrf_client.get(self.collections_url)
+        self.assertEqual(page.status_code, 200)
+        csrf_token = csrf_client.cookies["csrftoken"].value
+        with patch(
+            "DocumentApp.views_qdrant.rag_search.search_passages",
+            return_value=[],
+        ):
+            response = csrf_client.post(
+                self.search_url,
+                data=json.dumps(payload),
+                content_type="application/json",
+                HTTP_X_CSRFTOKEN=csrf_token,
+            )
+        self.assertEqual(response.status_code, 200)
 
     def test_collection_detail_renders_csrf_forms(self):
         self.client.force_login(self.admin)
@@ -886,6 +1430,40 @@ class QdrantAdminViewTests(TestCase):
         self.client.force_login(self.admin)
         self.assertEqual(self.client.get(self.action_url).status_code, 405)
 
+    def test_reindex_error_message_shows_first_truncated_error_without_secrets(self):
+        from django.contrib.messages import get_messages
+
+        self.client.force_login(self.admin)
+        document = Document.objects.create(titreDocument="Document à réindexer")
+        api_key = "private-api-key"
+        qdrant_url = "https://private.example/qdrant/collection"
+        error_text = (
+            f"Bad Request api_key={api_key} endpoint={qdrant_url} "
+            + "details " * 80
+        )
+        with patch.dict(
+            os.environ,
+            {"QDRANT_API_KEY": api_key, "QDRANT_URL": qdrant_url},
+        ), patch(
+            "DocumentApp.views_qdrant.qdrant_admin.ensure_active_collection",
+            return_value={"expected_dimension": 384},
+        ), patch(
+            "DocumentApp.views_qdrant.index_document",
+            side_effect=RuntimeError(error_text),
+        ):
+            response = self.client.post(self.action_url, {"action": "reindex"})
+
+        self.assertEqual(response.status_code, 302)
+        result_message = str(list(get_messages(response.wsgi_request))[0])
+        first_error = result_message.split("Première erreur : ", 1)[1]
+        self.assertLessEqual(len("Première erreur : " + first_error), 200)
+        self.assertIn(f"document {document.pk}", first_error)
+        self.assertIn("RuntimeError", first_error)
+        self.assertIn("Bad Request", first_error)
+        self.assertNotIn(api_key, result_message)
+        self.assertNotIn(qdrant_url, result_message)
+        self.assertNotIn("https://private.example", result_message)
+
     def test_control_page_automatically_creates_absent_collection(self):
         self.client.force_login(self.admin)
         collection_state = {"exists": False, "vectors": None}
@@ -964,13 +1542,28 @@ class QdrantAdminServiceTests(TestCase):
             "DocumentApp.qdrant_admin.get_embedding_model",
             return_value=embedding_model,
         ) as model_factory:
-            first = qdrant_admin.search("collection-1", "question", 2)
+            query_filter = models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="type_document",
+                        match=models.MatchValue(value="PDF"),
+                    )
+                ]
+            )
+            first = qdrant_admin.search(
+                "collection-1",
+                "question",
+                2,
+                query_filter=query_filter,
+            )
             second = qdrant_admin.search("collection-1", "question", 2)
 
         self.assertEqual(first[0]["payload"], {"text": "contenu"})
         self.assertEqual(second[0]["score"], 0.9)
         self.assertEqual(model_factory.call_count, 2)
         self.assertEqual(query_calls[0]["using"], "texte")
+        self.assertIs(query_calls[0]["query_filter"], query_filter)
+        self.assertIsNone(query_calls[1]["query_filter"])
 
     def test_sample_points_scrolls_without_vectors(self):
         point_a = SimpleNamespace(id=1, payload={"a": 1})

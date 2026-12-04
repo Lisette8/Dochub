@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 from functools import lru_cache
 import ipaddress
 import logging
@@ -26,6 +27,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 environ.Env.read_env(PROJECT_ROOT / ".env")
 DEFAULT_DOCUMENTS_DIR = "./data/documents"
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+PAYLOAD_INDEXES = {
+    "document_id": models.PayloadSchemaType.INTEGER,
+    "chunk_index": models.PayloadSchemaType.INTEGER,
+    "type_document": models.PayloadSchemaType.KEYWORD,
+    "thematique": models.PayloadSchemaType.KEYWORD,
+}
 
 
 class CollectionDimensionMismatch(ValueError):
@@ -51,6 +58,63 @@ def _is_collection_exists_error(exc: Exception) -> bool:
     )
 
 
+def _payload_index_type(index_info: Any) -> Any:
+    data_type = getattr(index_info, "data_type", None)
+    return getattr(data_type, "value", data_type)
+
+
+def _collection_payload_schema(collection_info: Any) -> Mapping[str, Any]:
+    schema = getattr(collection_info, "payload_schema", None)
+    return schema if isinstance(schema, Mapping) else {}
+
+
+def _ensure_payload_indexes(
+    client: QdrantClient,
+    collection_name: str,
+    collection_info: Any | None = None,
+) -> None:
+    payload_schema = (
+        _collection_payload_schema(collection_info)
+        if collection_info is not None
+        else {}
+    )
+    for field_name, field_schema in PAYLOAD_INDEXES.items():
+        existing_index = payload_schema.get(field_name)
+        if existing_index is not None:
+            existing_type = _payload_index_type(existing_index)
+            if existing_type is not None and existing_type != field_schema.value:
+                logger.error(
+                    "Qdrant payload index for field %s has an incompatible type",
+                    field_name,
+                )
+            continue
+
+        try:
+            client.create_payload_index(
+                collection_name=collection_name,
+                field_name=field_name,
+                field_schema=field_schema,
+            )
+        except Exception as exc:
+            try:
+                refreshed_schema = _collection_payload_schema(
+                    client.get_collection(collection_name=collection_name)
+                )
+            except Exception:
+                refreshed_schema = {}
+            concurrent_index = refreshed_schema.get(field_name)
+            if (
+                concurrent_index is not None
+                and _payload_index_type(concurrent_index) == field_schema.value
+            ):
+                continue
+            logger.error(
+                "Could not create Qdrant payload index for field %s (%s)",
+                field_name,
+                type(exc).__name__,
+            )
+
+
 def ensure_qdrant_collection(
     client: QdrantClient,
     collection_name: str,
@@ -59,7 +123,7 @@ def ensure_qdrant_collection(
     """Ensure a cosine collection exists and matches the embedding model size."""
     vector_size = client.get_embedding_size(model_name)
 
-    def validate_existing_collection() -> None:
+    def validate_existing_collection() -> Any:
         info = client.get_collection(collection_name=collection_name)
         actual_sizes = _vector_sizes(info.config.params.vectors)
         if vector_size not in actual_sizes:
@@ -71,9 +135,11 @@ def ensure_qdrant_collection(
             )
             logger.error(message)
             raise CollectionDimensionMismatch(message)
+        return info
 
     if client.collection_exists(collection_name=collection_name):
-        validate_existing_collection()
+        info = validate_existing_collection()
+        _ensure_payload_indexes(client, collection_name, info)
         logger.info("Using existing Qdrant collection %s", collection_name)
         return vector_size
 
@@ -92,7 +158,8 @@ def ensure_qdrant_collection(
             "Qdrant collection %s was created concurrently",
             collection_name,
         )
-        validate_existing_collection()
+        info = validate_existing_collection()
+        _ensure_payload_indexes(client, collection_name, info)
         return vector_size
 
     logger.info(
@@ -100,6 +167,7 @@ def ensure_qdrant_collection(
         collection_name,
         vector_size,
     )
+    _ensure_payload_indexes(client, collection_name)
     return vector_size
 
 

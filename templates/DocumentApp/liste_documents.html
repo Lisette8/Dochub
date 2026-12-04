@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Documents — DocHub{% endblock %}
+{% block title %}Assistant documentaire — DocHub{% endblock %}
 {% block nav_documents %}active{% endblock %}
 
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'css/assistant.css' %}">
+  <link rel="stylesheet" href="{% static 'css/spinner.css' %}">
 {% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Documents</h1>
-    <p>{{ total }} document{{ total|pluralize }} disponible{{ total|pluralize }} dans la base documentaire</p>
+    <h1>Assistant documentaire</h1>
+    <p>Posez une question pour retrouver les passages utiles dans les documents.</p>
   </div>
   {% if user.is_admin %}
   <div class="head-actions">
@@ -23,11 +24,9 @@
   {% endif %}
 </div>
 
-<details class="dochub-assistant-disclosure">
-  <summary>Poser une question aux documents</summary>
-  {% include "DocumentApp/_assistant_chat.html" with show_open_link=True %}
-</details>
+{% include "DocumentApp/_assistant_chat.html" %}
 
+{% if show_document_list %}
 {# Formulaire de filtres unifié DocHub (Recherche, Type, Thématique) #}
 <div class="card" style="margin-bottom: 16px; padding: 14px 16px;">
   <form method="get" class="filtres" role="search">
@@ -147,4 +146,5 @@
   </div>
   {% endif %}
 </div>
+{% endif %}
 {% endblock %}

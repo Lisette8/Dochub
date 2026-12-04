@@ -177,7 +177,12 @@ def indexed_document_ids(name: str) -> set[Any]:
             return document_ids
 
 
-def search(name: str, query: str, top_k: int) -> list[dict[str, Any]]:
+def search(
+    name: str,
+    query: str,
+    top_k: int,
+    query_filter: models.Filter | None = None,
+) -> list[dict[str, Any]]:
     _validate_collection_name(name)
     if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0:
         raise ValueError("Le nombre de résultats doit être positif.")
@@ -209,6 +214,7 @@ def search(name: str, query: str, top_k: int) -> list[dict[str, Any]]:
         query=embedding,
         using=vector_name,
         limit=top_k,
+        query_filter=query_filter,
         with_payload=True,
         with_vectors=False,
     )
