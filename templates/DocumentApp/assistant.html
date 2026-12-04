@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Assistant documentaire — DocHub{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'css/assistant.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="page-head dochub-assistant-page-head">
+  <div>
+    <h1>Assistant documentaire</h1>
+    <p>Recherchez des passages dans les documents DocHub.</p>
+  </div>
+</section>
+
+{% include "DocumentApp/_assistant_chat.html" %}
+{% endblock %}

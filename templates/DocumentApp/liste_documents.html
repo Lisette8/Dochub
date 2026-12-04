@@ -1,7 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Documents — DocHub{% endblock %}
 {% block nav_documents %}active{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'css/assistant.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="page-head">
@@ -17,6 +22,11 @@
   </div>
   {% endif %}
 </div>
+
+<details class="dochub-assistant-disclosure">
+  <summary>Poser une question aux documents</summary>
+  {% include "DocumentApp/_assistant_chat.html" with show_open_link=True %}
+</details>
 
 {# Formulaire de filtres unifié DocHub (Recherche, Type, Thématique) #}
 <div class="card" style="margin-bottom: 16px; padding: 14px 16px;">

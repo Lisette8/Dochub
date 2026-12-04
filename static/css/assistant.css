@@ -1,0 +1,55 @@
+.dochub-assistant-disclosure { margin-bottom: 16px; }
+.dochub-assistant-disclosure > summary {
+  cursor: pointer; list-style-position: inside; background: var(--card); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; font-weight: 600;
+}
+.dochub-assistant-disclosure > summary:focus-visible { outline: 2px solid #4F46E5; outline-offset: 2px; }
+.dochub-assistant-disclosure[open] > summary { border-radius: 12px 12px 0 0; }
+.dochub-assistant {
+  padding: 18px; min-width: 0; margin-top: 8px; overflow-wrap: anywhere;
+}
+.dochub-assistant-page-head { margin-bottom: 18px; }
+.dochub-assistant__intro { margin: 0 0 14px; color: var(--text-2); }
+.dochub-assistant__thread { min-width: 0; }
+.dochub-assistant__loading { margin: 0 0 16px; color: var(--text-2); }
+.dochub-assistant__replies { display: grid; gap: 18px; }
+.dochub-assistant__reply { min-width: 0; }
+.dochub-assistant__summary { margin: 0 0 14px; font-weight: 600; color: var(--text); }
+.dochub-assistant__document { padding: 18px; min-width: 0; margin: 0 0 12px; }
+.dochub-assistant__document-title { display: inline-block; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.dochub-assistant__document-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+.dochub-assistant__badge, .dochub-assistant__relevance, .dochub-assistant__best {
+  display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 10px;
+  font-size: .82rem; font-weight: 600;
+}
+.dochub-assistant__badge { background: #F3F4F6; color: #374151; }
+.dochub-assistant__relevance { border: 1px solid currentColor; }
+.dochub-assistant__relevance--high { color: #166534; background: #DCFCE7; }
+.dochub-assistant__relevance--medium { color: #854D0E; background: #FEF3C7; }
+.dochub-assistant__relevance--low { color: #991B1B; background: #FEE2E2; }
+.dochub-assistant__passage { min-width: 0; border-top: 1px solid var(--border); padding: 14px 0 12px; }
+.dochub-assistant__passage-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dochub-assistant__page { color: var(--text-2); font-weight: 600; font-size: .88rem; }
+.dochub-assistant__best { color: #3730A3; background: #EEF0FD; }
+.dochub-assistant__excerpt { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; margin: 9px 0; }
+.dochub-assistant__excerpt mark { color: #111827; background: #FEF08A; font-weight: 700; }
+.dochub-assistant__toggle { border: 0; background: none; padding: 4px 0; color: #3730A3; font: inherit; font-weight: 600; cursor: pointer; }
+.dochub-assistant__toggle:hover, .dochub-assistant__example:hover { text-decoration: underline; }
+.dochub-assistant__open { margin-top: 6px; }
+.dochub-assistant__open-link { display: inline-block; margin-top: 12px; font-weight: 600; }
+.dochub-assistant__attribution { color: var(--text-2); font-size: .78rem; margin: 14px 0 0; }
+.dochub-assistant__empty-message, .dochub-assistant__error { color: var(--text); font-weight: 600; }
+.dochub-assistant__empty-tip { color: var(--text-2); }
+.dochub-assistant__examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.dochub-assistant__example { border: 1px solid var(--border); border-radius: 999px; padding: 7px 12px; background: #fff; color: #3730A3; font: inherit; cursor: pointer; }
+.dochub-assistant__form { display: flex; gap: 10px; align-items: flex-end; border-top: 1px solid var(--border); padding-top: 16px; margin-top: 18px; }
+.dochub-assistant__form textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 180px; resize: vertical; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; color: var(--text); font: inherit; }
+.dochub-assistant__form textarea:focus, .dochub-assistant__example:focus-visible, .dochub-assistant__toggle:focus-visible, .dochub-assistant__open-link:focus-visible { outline: 2px solid #4F46E5; outline-offset: 2px; }
+.dochub-assistant__form button:disabled { opacity: .65; cursor: wait; }
+
+@media (max-width: 560px) {
+  .dochub-assistant { padding: 14px; }
+  .dochub-assistant__document { padding: 14px; }
+  .dochub-assistant__form { flex-direction: column; align-items: stretch; }
+  .dochub-assistant__form button { width: 100%; }
+}

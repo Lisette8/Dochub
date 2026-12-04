@@ -1,10 +1,13 @@
 from django.urls import path, re_path
 
-from . import views, views_qdrant
+from . import assistant_views, views, views_qdrant
 
 app_name = "DocumentApp"
 
 urlpatterns = [
+    path("assistant/", assistant_views.assistant, name="assistant"),
+    path("assistant/ask/", assistant_views.assistant_ask, name="assistant_ask"),
+
     re_path(
         r"^qdrant/$",
         views_qdrant.QdrantCollectionsView.as_view(),

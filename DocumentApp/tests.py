@@ -1,5 +1,9 @@
+import json
+import os
+import re
 import uuid
 from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -107,6 +111,264 @@ class DocumentPermissionTests(TestCase):
         response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Document test")
+        self.assertContains(response, "Poser une question aux documents")
+        self.assertContains(response, "Ouvrir en grand")
+        rendered = response.content.decode("utf-8")
+        self.assertEqual(rendered.count("assistant.js"), 1)
+        self.assertEqual(rendered.count("assistant.css"), 1)
+
+
+class RagSearchTests(TestCase):
+    def _document(self, document_id, title):
+        return SimpleNamespace(
+            pk=document_id,
+            titreDocument=title,
+            get_type_document_display=lambda: "PDF",
+            get_thematique_display=lambda: "Technique",
+        )
+
+    def _match(self, document_id, score, text="Titre\n\nPassage de recherche.", page=1):
+        return {
+            "score": score,
+            "payload": {
+                "document_id": document_id,
+                "text": text,
+                "page": page,
+                "source_path": "private/path.pdf",
+                "extracted_at": "2026-01-01",
+            },
+        }
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_groups_and_sorts_passages_and_marks_only_the_best(self, search, in_bulk):
+        from . import rag_search
+
+        search.return_value = [
+            self._match(1, 0.91, "Doc un\n\nPremier.", 4),
+            self._match(2, 0.75, "Doc deux\n\nSecond.", 8),
+            self._match(1, 0.68, "Doc un\n\nTroisième.", 5),
+            self._match(2, 0.95, "Doc deux\n\nMeilleur.", 7),
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Doc un"),
+            2: self._document(2, "Doc deux"),
+        }
+
+        result = rag_search.search_documents("recherche")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["summary"], "J'ai trouvé 4 passages dans 2 documents.")
+        self.assertEqual([document["document_id"] for document in result["documents"]], [2, 1])
+        self.assertEqual(
+            [passage["score"] for passage in result["documents"][0]["passages"]],
+            [0.95, 0.75],
+        )
+        self.assertTrue(result["documents"][0]["passages"][0]["is_best"])
+        self.assertFalse(result["documents"][0]["passages"][1]["is_best"])
+        self.assertFalse(result["documents"][1]["passages"][0]["is_best"])
+        self.assertEqual(result["documents"][0]["passages"][0]["page"], 7)
+        self.assertNotIn("source_path", json.dumps(result))
+        self.assertNotIn("extracted_at", json.dumps(result))
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    def test_summary_singular_and_relevance_thresholds(self, search, in_bulk):
+        from . import rag_search
+
+        search.return_value = [
+            self._match(1, 0.9),
+            self._match(2, 0.7),
+            self._match(3, 0.4),
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Doc un"),
+            2: self._document(2, "Doc deux"),
+            3: self._document(3, "Doc trois"),
+        }
+        with patch.dict(
+            os.environ,
+            {"RAG_SCORE_HIGH": "0.8", "RAG_SCORE_MEDIUM": "0.5"},
+        ):
+            result = rag_search.search_documents("recherche")
+
+        self.assertEqual(
+            [document["relevance"] for document in result["documents"]],
+            ["high", "medium", "low"],
+        )
+        search.return_value = [self._match(1, 0.9)]
+        in_bulk.return_value = {1: self._document(1, "Doc un")}
+        singular = rag_search.search_documents("recherche")
+        self.assertEqual(singular["summary"], "J'ai trouvé 1 passage dans 1 document.")
+
+    def test_clean_passage_removes_title_and_preserves_paragraphs(self):
+        from .rag_search import clean_passage_text
+
+        result = clean_passage_text(
+            "Guide\n\nPremière   ligne\nsuite\n\nDeuxième paragraphe.",
+            "Guide",
+            "suite",
+        )
+
+        self.assertEqual(result, "Première ligne suite\n\nDeuxième paragraphe.")
+
+    def test_clean_passage_truncates_at_word_boundary_around_query(self):
+        from .rag_search import clean_passage_text
+
+        long_text = " ".join(["début"] * 130 + ["recherche"] + ["fin"] * 130)
+        result = clean_passage_text(long_text, "Titre absent", "recherche")
+
+        self.assertLessEqual(len(result), 500)
+        self.assertIn("recherche", result)
+        self.assertTrue(result.startswith("…"))
+        self.assertTrue(result.endswith("…"))
+        self.assertTrue(result[1].isalpha())
+        self.assertTrue(result[-2].isalpha())
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.search", return_value=[])
+    def test_empty_status_contains_expected_message(self, search, in_bulk):
+        from .rag_search import EMPTY_MESSAGE, search_documents
+
+        result = search_documents("sans résultat")
+
+        self.assertEqual(result["status"], "empty")
+        self.assertEqual(result["message"], EMPTY_MESSAGE)
+        self.assertEqual(result["summary"], EMPTY_MESSAGE)
+        self.assertEqual(result["documents"], [])
+        in_bulk.assert_called_once_with([])
+
+
+class AssistantChatTests(TestCase):
+    def setUp(self):
+        self.user = make_user(email=f"assistant-{uuid.uuid4().hex}@test.invalid")
+        self.client.force_login(self.user)
+        self.ask_url = reverse("DocumentApp:assistant_ask")
+
+    def test_chat_page_renders_question_form_and_live_results_region(self):
+        response = self.client.get(reverse("DocumentApp:assistant"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'aria-live="polite"')
+        self.assertContains(response, "dochub-assistant__examples-template")
+        rendered = response.content.decode("utf-8")
+        self.assertEqual(rendered.count("assistant.js"), 1)
+        self.assertEqual(rendered.count("assistant.css"), 1)
+
+    def test_anonymous_is_redirected_and_authenticated_user_can_open_chat(self):
+        self.client.logout()
+
+        chat_url = reverse("DocumentApp:assistant")
+        response = self.client.get(chat_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("users:login"), response.url)
+
+        self.client.force_login(self.user)
+        response = self.client.get(chat_url)
+        self.assertEqual(response.status_code, 200)
+
+    def test_document_list_works_when_qdrant_is_unavailable_without_querying_it(self):
+        with patch(
+            "DocumentApp.rag_search.qdrant_admin._client",
+            side_effect=RuntimeError("Qdrant indisponible"),
+        ) as qdrant_client, patch(
+            "DocumentApp.rag_search.search_documents"
+        ) as search_documents:
+            response = self.client.get(reverse("DocumentApp:liste"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Poser une question aux documents")
+        self.assertNotContains(response, "Qdrant indisponible")
+        qdrant_client.assert_not_called()
+        search_documents.assert_not_called()
+
+    def test_admin_document_management_page_does_not_contain_chat_panel(self):
+        admin = make_user(
+            email=f"assistant-admin-{uuid.uuid4().hex}@test.invalid",
+            role=User.Role.ADMIN,
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(reverse("DocumentApp:gestion"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Poser une question aux documents")
+        self.assertNotContains(response, "assistant.js")
+
+    def test_navigation_keeps_original_disabled_entry_without_chat_link(self):
+        response = self.client.get(reverse("DocumentApp:liste"))
+        html = response.content.decode("utf-8")
+        navigation = re.search(
+            r'<nav class="nav">(.*?)</nav>', html, flags=re.DOTALL
+        )
+
+        self.assertIsNotNone(navigation)
+        self.assertIn(
+            'class="disabled" title="Assistant IA — à venir"',
+            navigation.group(1),
+        )
+        self.assertNotIn("assistant/", navigation.group(1))
+
+    def test_ask_rejects_get_and_empty_questions(self):
+        self.assertEqual(self.client.get(self.ask_url).status_code, 405)
+        response = self.client.post(
+            self.ask_url,
+            data=json.dumps({"question": "  "}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_anonymous_ask_is_redirected_to_login(self):
+        self.client.logout()
+
+        response = self.client.post(
+            self.ask_url,
+            data=json.dumps({"question": "Question de test"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("users:login"), response.url)
+
+    @patch("DocumentApp.assistant_views.rag_search.search_documents")
+    def test_ask_returns_grouped_search_json(self, search):
+        search.return_value = {
+            "status": "ok",
+            "summary": "J'ai trouvé 1 passage dans 1 document.",
+            "documents": [],
+        }
+        response = self.client.post(
+            self.ask_url,
+            data=json.dumps({"question": "Question non journalisée"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        search.assert_called_once_with("Question non journalisée")
+
+    @patch(
+        "DocumentApp.assistant_views.rag_search.search_documents",
+        side_effect=ValueError("Qdrant indisponible"),
+    )
+    def test_ask_returns_service_unavailable_without_exposing_exception(self, search):
+        response = self.client.post(
+            self.ask_url,
+            data=json.dumps({"question": "Question privée"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("Question privée", response.content.decode("utf-8"))
+        self.assertNotIn("Qdrant indisponible", response.content.decode("utf-8"))
+
+    def test_assistant_javascript_does_not_assign_inner_html(self):
+        javascript = (
+            Path(__file__).resolve().parents[1] / "static" / "js" / "assistant.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIsNone(re.search(r"\binnerHTML\s*=", javascript))
 
 
 class DocumentRagIntegrationTests(TestCase):
