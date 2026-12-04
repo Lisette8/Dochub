@@ -29,6 +29,7 @@
 
       <div class="auth-row">
         <label class="check">{{ form.remember_me }} {{ form.remember_me.label }}</label>
+        <a href="{% url 'users:mot_de_passe_oublie' %}">Mot de passe oublié ?</a>
       </div>
 
       <input type="hidden" name="next" value="{{ next }}">

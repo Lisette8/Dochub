@@ -1,10 +1,10 @@
 """Logique métier partagée entre les pages, l'API et l'admin Django du module Utilisateurs."""
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
 from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
+from .emails import envoyer_email
 from .models import User
 
 
@@ -30,10 +30,11 @@ def create_account_by_admin(request, *, email, first_name, last_name, role, stat
 
 
 def send_activation_email(request, user):
-    """Envoie à l'utilisateur le lien (à usage unique) pour choisir son mot de passe."""
-    send_mail(
-        subject="Activez votre compte DocHub",
-        message=(
+    """Envoie à l'utilisateur le lien (à usage unique) pour choisir son mot de passe.
+    Renvoie False si l'e-mail n'a pas pu partir."""
+    return envoyer_email(
+        "Activez votre compte DocHub",
+        (
             f"Bonjour {user.first_name},\n\n"
             "Un administrateur vous a créé un compte DocHub "
             f"(rôle : {user.get_role_display()}).\n"
@@ -41,6 +42,5 @@ def send_activation_email(request, user):
             f"{activation_link(request, user)}\n\n"
             "Ce lien ne fonctionne qu'une seule fois.\n"
         ),
-        from_email=None,
-        recipient_list=[user.email],
+        user.email,
     )

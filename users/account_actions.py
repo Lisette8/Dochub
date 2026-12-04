@@ -94,10 +94,11 @@ def run_account_action(request, key, queryset):
 def _resend_activation(request, queryset):
     users = list(queryset)
     pending = [u for u in users if u.est_en_attente_activation]
-    for user in pending:
-        send_activation_email(request, user)
-    if pending:
-        messages.success(request, f"E-mail d'activation renvoyé à {len(pending)} compte(s).")
+    envoyes = sum(1 for user in pending if send_activation_email(request, user))
+    if envoyes:
+        messages.success(request, f"E-mail d'activation renvoyé à {envoyes} compte(s).")
+    if envoyes < len(pending):
+        messages.warning(request, f"{len(pending) - envoyes} e-mail(s) non envoyé(s) : erreur du serveur d'envoi.")
     skipped = len(users) - len(pending)
     if skipped:
         messages.info(request, f"{skipped} compte(s) ignoré(s) : mot de passe déjà choisi.")

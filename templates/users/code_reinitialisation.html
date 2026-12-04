@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Nouveau mot de passe — DocHub{% endblock %}
+{% block body %}
+<div class="auth">
+  {% include "users/_auth_hero.html" %}
+  <section class="auth-panel">
+    <div class="auth-form">
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <h2>Nouveau mot de passe</h2>
+        <p class="lead">Saisissez le code à {{ longueur }} chiffres envoyé à <strong>{{ email }}</strong>, puis votre nouveau mot de passe.</p>
+        {% include "partials/messages.html" %}
+        {% include "partials/field.html" with field=form.code %}
+        {% include "partials/field.html" with field=form.new_password1 %}
+        {% include "partials/field.html" with field=form.new_password2 %}
+        <button type="submit" class="btn block">Changer le mot de passe</button>
+      </form>
+      {# Renvoyer un code : même adresse, sans la retaper #}
+      <form method="post" action="{% url 'users:mot_de_passe_oublie' %}" class="auth-foot">
+        {% csrf_token %}
+        <input type="hidden" name="email" value="{{ email }}">
+        Pas reçu ? <button type="submit" class="link-btn">Renvoyer un code</button>
+        · <a href="{% url 'users:mot_de_passe_oublie' %}">Changer d'adresse</a>
+        <div class="cell-hint">Le code est valable {{ minutes }} minutes.</div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}
