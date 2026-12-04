@@ -12,40 +12,159 @@
         <h1>Événements</h1>
         {% if user.is_admin %}<span class="badge vue-admin">{% include "partials/icon.html" with name="shield" %} Vue administrateur</span>{% endif %}
       </div>
-      <p>{% if user.is_admin %}Calendrier des activités et suivi des participants{% else %}Calendrier des activités et inscriptions{% endif %}</p>
     </div>
     {% if user.is_admin %}
       <a class="btn" href="{% url 'evenements:creer' %}">{% include "partials/icon.html" with name="plus" %} Créer un événement</a>
     {% endif %}
   </div>
 
-  <div class="ev-layout">
-    {# ================= Colonne principale : calendrier ou liste ================= #}
+  {% include "evenements/_onglets.html" with onglet="calendrier" %}
+
+  {# ================= Recherche et filtres ================= #}
+  <section class="card ev-explorer" aria-label="Rechercher et filtrer les événements">
+    <div class="ev-explorer-top">
+      <form class="ev-recherche" method="get" role="search" autocomplete="off" id="ev-recherche"
+            data-url-suggestions="{% url 'evenements:suggestions' %}">
+        {% for cle, valeur in champs_recherche %}<input type="hidden" name="{{ cle }}" value="{{ valeur }}">{% endfor %}
+        <div class="ev-recherche-champ">
+          <input type="search" name="q" id="ev-q" value="{{ r.q }}" maxlength="100"
+                 placeholder="Rechercher un événement, un lieu, une catégorie, un organisateur…"
+                 aria-label="Rechercher un événement" aria-autocomplete="list" aria-controls="ev-suggestions"
+                 aria-expanded="false" role="combobox">
+          <button type="button" class="ev-recherche-vider" id="ev-q-vider" aria-label="Effacer la recherche"{% if not r.q %} hidden{% endif %}>{% include "partials/icon.html" with name="x" %}</button>
+          <kbd class="ev-kbd" title="Raccourci clavier">/</kbd>
+          <button type="submit" class="ev-recherche-go" aria-label="Rechercher" title="Rechercher"><span aria-hidden="true">🔍</span></button>
+          <div class="ev-suggestions" id="ev-suggestions" role="listbox" aria-label="Suggestions" hidden></div>
+        </div>
+      </form>
+
+      <button type="button" class="ev-filtres-btn{% if r.filtres_avances %} actif{% endif %}" id="ev-filtres-btn"
+              aria-expanded="{% if r.filtres_avances %}true{% else %}false{% endif %}" aria-controls="ev-filtres">
+        <span aria-hidden="true">🎛️</span> Filtres
+        {% if r.filtres_avances %}<span class="ev-filtres-nb">{{ r.filtres_avances }}</span>{% endif %}
+        <span class="ev-filtres-chevron" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+      </button>
+
+      {% if not user.is_admin %}
+        <a class="ev-switch{% if r.mes %} on{% endif %}" href="?{{ url_mes }}" role="switch" aria-checked="{% if r.mes %}true{% else %}false{% endif %}">
+          <span class="ev-switch-piste"><span class="ev-switch-bouton"></span></span>
+          Mes événements
+        </a>
+      {% endif %}
+    </div>
+
+    {# Filtres avancés : panneau dépliable #}
+    <div class="ev-filtres{% if r.filtres_avances %} ouvert{% endif %}" id="ev-filtres">
+      <div class="ev-filtres-interieur">
+        <div class="ev-filtres-grille">
+          <div class="ev-facette">
+            <span class="ev-facette-titre"><span aria-hidden="true">📅</span> Période</span>
+            <div class="ev-pills">
+              {% for f in periodes %}<a class="ev-pill{% if f.active %} active{% endif %}" href="?{{ f.url }}">{{ f.libelle }}</a>{% endfor %}
+            </div>
+          </div>
+          <div class="ev-facette">
+            <span class="ev-facette-titre"><span aria-hidden="true">📍</span> Mode</span>
+            <div class="ev-pills">
+              {% for f in modes %}<a class="ev-pill{% if f.active %} active{% endif %}" href="?{{ f.url }}">{% if f.icone %}<span aria-hidden="true">{{ f.icone }}</span> {% endif %}{{ f.libelle }}</a>{% endfor %}
+            </div>
+          </div>
+          <div class="ev-facette">
+            <span class="ev-facette-titre"><span aria-hidden="true">🎟️</span> Places</span>
+            <div class="ev-pills">
+              {% for f in places %}<a class="ev-pill{% if f.active %} active{% endif %}" href="?{{ f.url }}">{{ f.libelle }}</a>{% endfor %}
+            </div>
+          </div>
+          {% if statuts %}
+            <div class="ev-facette">
+              <span class="ev-facette-titre"><span aria-hidden="true">🗂️</span> Statut</span>
+              <div class="ev-pills">
+                {% for f in statuts %}<a class="ev-pill{% if f.active %} active{% endif %}" href="?{{ f.url }}">{{ f.libelle }}</a>{% endfor %}
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    {# Catégories : par défaut + personnalisées (saisies avec « Autre ») #}
+    <div class="ev-categories" role="group" aria-label="Filtrer par catégorie">
+      <div class="ev-cats">
+        <span class="ev-facette-titre"><span aria-hidden="true">🏷️</span> Catégories</span>
+        <a class="ev-cat-chip tout{% if not r.categories and not r.perso %} active{% endif %}" href="?{{ url_toutes_categories }}">Toutes</a>
+        {% for c in categories %}
+          <a class="ev-cat-chip {{ c.css }}{% if c.active %} active{% endif %}{% if not c.nombre and not c.active %} vide{% endif %}" href="?{{ c.url }}" aria-pressed="{% if c.active %}true{% else %}false{% endif %}">
+            <span class="ev-puce"></span>{{ c.libelle }}<span class="ev-cat-nb">{{ c.nombre }}</span>
+          </a>
+        {% endfor %}
+      </div>
+      {% if categories_perso %}
+        <div class="ev-cats ev-cats-perso">
+          <span class="ev-facette-titre"><span aria-hidden="true">✨</span> Personnalisées</span>
+          {% for c in categories_perso %}
+            <a class="ev-cat-chip {{ c.css }}{% if c.active %} active{% endif %}{% if not c.nombre and not c.active %} vide{% endif %}" href="?{{ c.url }}" aria-pressed="{% if c.active %}true{% else %}false{% endif %}">
+              <span class="ev-puce"></span>{{ c.libelle }}<span class="ev-cat-nb">{{ c.nombre }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+
+    {# Filtres actifs #}
+    {% if filtres_actifs %}
+      <div class="ev-actifs">
+        <span class="ev-resultats"><strong>{{ nb_resultats }}</strong> résultat{{ nb_resultats|pluralize }}{% if vue == "mois" %} · {{ nb_affiches }} en {{ mois_titre }}{% endif %}</span>
+        {% for f in filtres_actifs %}
+          <a class="ev-actif" href="?{{ f.url }}" title="Retirer ce filtre">{{ f.libelle }} {% include "partials/icon.html" with name="x" %}</a>
+        {% endfor %}
+        <a class="ev-effacer" href="?{{ url_effacer }}">Tout effacer</a>
+      </div>
+    {% endif %}
+  </section>
+
+  {# ================= Calendrier / liste + panneau « À venir » ================= #}
+  <div class="ev-layout ev-layout-cal" id="ev-layout">
+    <script>
+      try { if (localStorage.getItem("dochub-ev-avenir") === "ferme") { document.getElementById("ev-layout").classList.add("side-ferme", "sans-anim"); } } catch (e) {}
+    </script>
     <div class="ev-col">
     <section class="card ev-hover">
       <div class="ev-toolbar">
         {% if vue == "mois" %}
           <div class="ev-nav">
-            <a class="ev-arrow" href="?mois={{ mois_precedent }}" title="Mois précédent" aria-label="Mois précédent">{% include "partials/icon.html" with name="chevron-left" %}</a>
+            <a class="ev-arrow" href="?mois={{ mois_precedent }}{{ rq }}" title="Mois précédent" aria-label="Mois précédent">{% include "partials/icon.html" with name="chevron-left" %}</a>
             <h2>{{ mois_titre }}</h2>
-            <a class="ev-arrow" href="?mois={{ mois_suivant }}" title="Mois suivant" aria-label="Mois suivant">{% include "partials/icon.html" with name="chevron-right" %}</a>
-            {% if not est_mois_courant %}<a class="ev-today" href="{% url 'evenements:liste' %}">Aujourd'hui</a>{% endif %}
+            <a class="ev-arrow" href="?mois={{ mois_suivant }}{{ rq }}" title="Mois suivant" aria-label="Mois suivant">{% include "partials/icon.html" with name="chevron-right" %}</a>
+            {% if not est_mois_courant %}<a class="ev-today" href="?mois={{ mois_courant }}{{ rq }}">Aujourd'hui</a>{% endif %}
           </div>
         {% else %}
-          <nav class="ev-seg" aria-label="Filtrer les événements">
-            {% for f in filtres %}
-              <a href="?vue=liste&amp;filtre={{ f.code }}&amp;mois={{ mois_param }}" class="{% if f.code == filtre %}active{% endif %}">{{ f.libelle }} <span class="count">{{ f.nombre }}</span></a>
-            {% endfor %}
-          </nav>
+          <div class="ev-nav">
+            <h2 class="ev-liste-titre">{{ nb_affiches }} événement{{ nb_affiches|pluralize }}</h2>
+            <form method="get" class="ev-tri">
+              {% for cle, valeur in champs_tri %}<input type="hidden" name="{{ cle }}" value="{{ valeur }}">{% endfor %}
+              <label for="ev-tri" class="ev-tri-label"><span aria-hidden="true">↕️</span> Trier</label>
+              <select name="tri" id="ev-tri" onchange="this.form.submit()">
+                {% for code, libelle in tris %}<option value="{{ code }}"{% if code == r.tri %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+              </select>
+              <noscript><button type="submit" class="btn secondary ev-btn-sm">OK</button></noscript>
+            </form>
+          </div>
         {% endif %}
 
         <nav class="ev-seg" aria-label="Mode d'affichage">
-          <a href="?mois={{ mois_param }}" class="{% if vue == 'mois' %}active{% endif %}">Mois</a>
-          <a href="?vue=liste&amp;mois={{ mois_param }}" class="{% if vue == 'liste' %}active{% endif %}">Liste</a>
+          <a href="?mois={{ mois_param }}{{ rq }}" class="{% if vue == 'mois' %}active{% endif %}">{% include "partials/icon.html" with name="calendar" %} Mois</a>
+          <a href="?vue=liste&amp;mois={{ mois_param }}{{ rq }}" class="{% if vue == 'liste' %}active{% endif %}"><span aria-hidden="true">☰</span> Liste</a>
         </nav>
       </div>
 
       {% if vue == "mois" %}
+        {% if r.nb_actifs and not nb_affiches %}
+          <div class="ev-aucun-mois">
+            <span aria-hidden="true">🔎</span>
+            <span>Aucun résultat en {{ mois_titre }}.</span>
+            {% if nb_resultats %}<a href="?vue=liste&amp;mois={{ mois_param }}{{ rq }}">Voir les {{ nb_resultats }} résultat{{ nb_resultats|pluralize }} en liste</a>{% endif %}
+          </div>
+        {% endif %}
         {# ---------- Vue Mois : calendrier sans aucun défilement ---------- #}
         <div class="ev-cal" role="grid" aria-label="Calendrier {{ mois_titre }}">
           {% for j in jours_semaine %}<div class="ev-cal-head" role="columnheader">{{ j }}</div>{% endfor %}
@@ -57,17 +176,19 @@
                   <span class="ev-cal-num">{{ jour.date.day }}</span>
                   {% for evt in jour.evenements %}
                     <div class="ev-tag">
-                      <a class="ev-chip {{ evt|couleur }}{% if not evt.est_a_venir %} passe{% endif %}{% if selection.pk == evt.pk %} selection{% endif %}" href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a>
-                      {# Aperçu affiché au survol de l'étiquette #}
+                      <a class="ev-chip {{ evt|couleur }}{% if not evt.est_a_venir %} passe{% endif %}{% if evt.est_annule %} annule{% endif %}{% if evt.est_brouillon %} brouillon{% endif %}{% if evt.pk in inscrits %} inscrit{% endif %}{% if selection.pk == evt.pk %} selection{% endif %}" href="{% url 'evenements:detail' evt.pk %}">{% if evt.pk in inscrits %}✓ {% endif %}{{ evt.titre }}</a>
                       <div class="ev-pop" role="tooltip">
                         <strong>{{ evt.titre }}</strong>
+                        <div class="ev-pop-badges">
+                          <span class="badge ev-cat {{ evt|couleur }}">{{ evt.categorie_libelle }}</span>
+                          {% if evt.est_annule or evt.est_brouillon %}<span class="badge {{ evt.etat_css }}">{{ evt.etat }}</span>{% endif %}
+                        </div>
                         <div class="ev-meta">
-                          <span>{% include "partials/icon.html" with name="calendar" %} {{ evt.date_evenement|date:"l j F Y" }}</span>
+                          <span>{% include "partials/icon.html" with name="calendar" %} {{ evt.date_evenement|date:"l j F Y"|default:"Date à définir" }}</span>
                           <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span>
-                          <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}</span>
+                          <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}{% if evt.mode != "PRESENTIEL" and evt.lieu != "En ligne" %} · {{ evt.get_mode_display }}{% endif %}</span>
                         </div>
                         {% include "evenements/_places.html" %}
-                        <div class="ev-pop-hint">{% if user.is_admin %}Vous êtes l'organisateur · {% elif evt.pk in inscrits %}✓ Vous êtes inscrit · {% endif %}Cliquez pour voir le détail</div>
                       </div>
                     </div>
                   {% endfor %}
@@ -78,34 +199,31 @@
             {% endwith %}
           {% endfor %}
         </div>
-        <p class="ev-cal-foot">
-          {% if nb_evenements_mois %}{{ nb_evenements_mois }} événement{{ nb_evenements_mois|pluralize }} ce mois-ci. Survolez une étiquette pour un aperçu, cliquez pour le détail.
-          {% else %}Aucun événement prévu ce mois-ci.{% endif %}
-        </p>
 
       {% else %}
-        {# ---------- Vue Liste : tous les événements, défilement vertical ---------- #}
-        <div class="ev-scroll">
+        {# ---------- Vue Liste : défilement vertical ---------- #}
+        <div class="ev-scroll" id="ev-resultats-liste">
           {% regroup evenements by date_evenement|date:"F Y" as groupes %}
           {% for groupe in groupes %}
-            <div class="ev-list-month">{{ groupe.grouper }}</div>
+            <div class="ev-list-month">{{ groupe.grouper|default:"Date à définir" }}</div>
             {% for evt in groupe.list %}
-              <article class="ev-row">
-                <div class="ev-date{% if not evt.est_a_venir %} passe{% endif %}">
-                  <span class="jour">{{ evt.date_evenement|date:"j" }}</span>
+              <article class="ev-row{% if evt.est_annule %} annule{% endif %}">
+                <div class="ev-date{% if not evt.est_a_venir or evt.est_annule %} passe{% endif %}">
+                  <span class="jour">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
                   <span class="mois">{{ evt.date_evenement|mois_court }}</span>
                 </div>
                 <div class="ev-row-body">
                   <div class="ev-row-title">
-                    <a href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a>
-                    <span class="badge {% if evt.est_a_venir %}avenir{% elif evt.est_en_cours %}encours{% else %}passe{% endif %}">{{ evt.statut }}</span>
+                    <a href="{% url 'evenements:detail' evt.pk %}" data-surligner>{{ evt.titre }}</a>
+                    <span class="badge ev-cat {{ evt|couleur }}">{{ evt.categorie_libelle }}</span>
+                    <span class="badge {{ evt.etat_css }}">{{ evt.etat }}</span>
                   </div>
                   <div class="ev-meta">
-                    <span>{% include "partials/icon.html" with name="calendar" %} {{ evt.date_evenement|date:"l j F Y" }}</span>
+                    <span>{% include "partials/icon.html" with name="calendar" %} {{ evt.date_evenement|date:"l j F Y"|default:"Date à définir" }}</span>
                     <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span>
-                    <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}</span>
+                    <span>{% include "partials/icon.html" with name="pin" %} <span data-surligner>{{ evt.lieu }}</span>{% if evt.mode != "PRESENTIEL" and evt.lieu != "En ligne" %} · {{ evt.get_mode_display }}{% endif %}</span>
                   </div>
-                  {% if evt.description %}<p class="ev-row-desc">{{ evt.description|truncatewords:24 }}</p>{% endif %}
+                  {% if evt.description %}<p class="ev-row-desc" data-surligner>{{ evt.description|truncatewords:24 }}</p>{% endif %}
                   {% include "evenements/_places.html" %}
                 </div>
                 <div class="ev-row-side">
@@ -115,11 +233,11 @@
               </article>
             {% endfor %}
           {% empty %}
-            <p class="ev-empty">
-              {% if filtre == "a_venir" %}Aucun événement à venir pour le moment.
-              {% elif filtre == "passes" %}Aucun événement passé.
-              {% else %}Aucun événement n'a encore été publié.{% endif %}
-            </p>
+            <div class="ev-vide">
+              <span class="ev-vide-emoji" aria-hidden="true">{% if r.nb_actifs %}🔎{% else %}📭{% endif %}</span>
+              <p>{% if r.nb_actifs %}Aucun événement ne correspond à votre recherche.{% else %}Aucun événement n'a encore été publié.{% endif %}</p>
+              {% if r.nb_actifs %}<a class="btn secondary ev-btn-sm" href="?{{ url_effacer }}">Effacer les filtres</a>{% endif %}
+            </div>
           {% endfor %}
         </div>
       {% endif %}
@@ -133,32 +251,232 @@
     {% endif %}
     </div>
 
-    {# ================= Colonne de droite : tous les événements à venir ================= #}
-    <aside class="card ev-side ev-hover">
-      <h2>À venir</h2>
-      <p class="sub">{% if user.is_admin %}Vos événements et leurs participants{% else %}Les prochains événements de la plateforme{% endif %}</p>
-      <div class="ev-scroll">
-        {% for evt in a_venir %}
-          <div class="ev-item{% if selection.pk == evt.pk %} selection{% endif %}">
-            <div class="ev-date">
-              <span class="jour">{{ evt.date_evenement|date:"j" }}</span>
-              <span class="mois">{{ evt.date_evenement|mois_court }}</span>
-            </div>
-            <div class="ev-item-body">
-              <a class="ev-item-title" href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">{{ evt.titre }}</a>
-              <div class="ev-meta">
-                <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}</span>
-                <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span>
+    {# ================= Panneau « À venir » (repliable) ================= #}
+    <aside class="card ev-side ev-avenir" id="ev-avenir" aria-label="Événements à venir">
+      <button type="button" class="ev-avenir-rail" id="ev-avenir-ouvrir" aria-controls="ev-avenir-contenu" aria-expanded="false" title="Afficher les événements à venir">
+        <span class="ev-avenir-rail-icone" aria-hidden="true">🗓️</span>
+        <span class="ev-avenir-rail-texte">À venir</span>
+        <span class="ev-avenir-rail-nb">{{ a_venir|length }}</span>
+      </button>
+
+      <div class="ev-avenir-contenu" id="ev-avenir-contenu">
+        <div class="ev-avenir-head">
+          <h2>À venir <span class="ev-avenir-nb">{{ a_venir|length }}</span></h2>
+          <button type="button" class="ev-avenir-fermer" id="ev-avenir-fermer" aria-controls="ev-avenir-contenu" aria-expanded="true" title="Masquer le panneau" aria-label="Masquer le panneau À venir">{% include "partials/icon.html" with name="chevron-right" %}</button>
+        </div>
+
+        <div class="ev-scroll">
+          {% for evt in a_venir %}
+            {% if forloop.first %}
+              <div class="ev-prochain ev-anime{% if selection.pk == evt.pk %} selection{% endif %}" style="--i: 0">
+                <div class="ev-prochain-top">
+                  <span class="ev-prochain-label"><span class="ev-pulse" aria-hidden="true"></span> Prochain événement</span>
+                  <span class="ev-compte" data-debut="{{ evt.date_evenement|date:'c' }}"></span>
+                </div>
+                <a class="ev-item-title" href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">{{ evt.titre }}</a>
+                <div class="ev-meta">
+                  <span class="badge ev-cat {{ evt|couleur }}">{{ evt.categorie_libelle }}</span>
+                  <span>{% include "partials/icon.html" with name="calendar" %} {{ evt.date_evenement|date:"D j M" }}</span>
+                  <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span>
+                  <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}</span>
+                </div>
+                {% include "evenements/_places.html" %}
+                {% include "evenements/_inscription.html" %}
               </div>
-              {% include "evenements/_places.html" %}
-              {% include "evenements/_inscription.html" %}
+            {% else %}
+              <div class="ev-item ev-anime{% if selection.pk == evt.pk %} selection{% endif %}" style="--i: {{ forloop.counter0 }}">
+                <div class="ev-date">
+                  <span class="jour">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
+                  <span class="mois">{{ evt.date_evenement|mois_court }}</span>
+                </div>
+                <div class="ev-item-body">
+                  <a class="ev-item-title" href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">{{ evt.titre }}</a>
+                  <div class="ev-meta">
+                    <span class="ev-puce-cat {{ evt|couleur }}" title="{{ evt.categorie_libelle }}"></span>
+                    <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}</span>
+                    <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span>
+                  </div>
+                  {% include "evenements/_places.html" %}
+                  {% include "evenements/_inscription.html" %}
+                </div>
+              </div>
+            {% endif %}
+          {% empty %}
+            <div class="ev-vide petit">
+              <span class="ev-vide-emoji" aria-hidden="true">🌙</span>
+              <p>{% if r.nb_actifs %}Aucun événement à venir ne correspond à vos filtres.{% else %}Aucun événement à venir pour le moment.{% endif %}</p>
             </div>
-          </div>
-        {% empty %}
-          <p class="ev-empty">Aucun événement à venir pour le moment.</p>
-        {% endfor %}
+          {% endfor %}
+        </div>
       </div>
     </aside>
   </div>
 </div>
+
+<script>
+  // Page Événements : recherche instantanée, raccourcis clavier, historique de recherche,
+  // panneau de filtres, panneau « À venir » repliable, compte à rebours, surlignage.
+  (function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var STOCKAGE_HISTORIQUE = "dochub-ev-recherches", STOCKAGE_PANNEAU = "dochub-ev-avenir";
+    var lire = function (cle) { try { return localStorage.getItem(cle); } catch (e) { return null; } };
+    var ecrire = function (cle, v) { try { localStorage.setItem(cle, v); } catch (e) {} };
+
+    function sansAccents(t) { return (t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+    function echapper(t) { return String(t).replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
+
+    // Entoure de <mark> les mots recherchés (sans tenir compte des accents ni des majuscules)
+    function surligner(texte, mots) {
+      if (!mots.length) { return echapper(texte); }
+      var norm = sansAccents(texte), marques = new Array(texte.length).fill(false);
+      mots.forEach(function (m) {
+        var i = norm.indexOf(m);
+        while (m && i !== -1) { for (var k = i; k < i + m.length; k++) { marques[k] = true; } i = norm.indexOf(m, i + m.length); }
+      });
+      var html = "", ouvert = false;
+      for (var i = 0; i < texte.length; i++) {
+        if (marques[i] && !ouvert) { html += "<mark>"; ouvert = true; }
+        if (!marques[i] && ouvert) { html += "</mark>"; ouvert = false; }
+        html += echapper(texte[i]);
+      }
+      return html + (ouvert ? "</mark>" : "");
+    }
+    function motsDe(q) { return sansAccents(q).split(/\s+/).filter(function (m) { return m.length > 0; }); }
+
+    // ---------- Recherche instantanée ----------
+    var form = $("ev-recherche"), q = $("ev-q"), boite = $("ev-suggestions"), vider = $("ev-q-vider");
+    var urlSuggestions = form.dataset.urlSuggestions, minuteur = null, requete = 0, index = -1;
+
+    function historique() { try { return JSON.parse(lire(STOCKAGE_HISTORIQUE)) || []; } catch (e) { return []; } }
+    function memoriser(texte) {
+      texte = texte.trim(); if (!texte) { return; }
+      var h = historique().filter(function (x) { return sansAccents(x) !== sansAccents(texte); });
+      h.unshift(texte); ecrire(STOCKAGE_HISTORIQUE, JSON.stringify(h.slice(0, 5)));
+    }
+    function fermer() { boite.hidden = true; boite.innerHTML = ""; index = -1; q.setAttribute("aria-expanded", "false"); }
+    function ouvrir(html) { boite.innerHTML = html; boite.hidden = false; index = -1; q.setAttribute("aria-expanded", "true"); }
+    function options() { return boite.querySelectorAll("[data-option]"); }
+    function activer(n) {
+      var opts = options(); if (!opts.length) { return; }
+      index = (n + opts.length) % opts.length;
+      opts.forEach(function (o, i) { o.classList.toggle("actif", i === index); o.setAttribute("aria-selected", i === index ? "true" : "false"); });
+      opts[index].scrollIntoView({block: "nearest"});
+    }
+
+    function afficherHistorique() {
+      var h = historique();
+      if (!h.length) { fermer(); return; }
+      var html = '<div class="ev-sugg-titre"><span>Recherches récentes</span><button type="button" class="ev-sugg-effacer" data-effacer>Effacer</button></div>';
+      h.forEach(function (x) {
+        html += '<button type="button" class="ev-sugg ev-sugg-recent" data-option data-texte="' + echapper(x) + '" role="option"><span class="ev-sugg-icone" aria-hidden="true">🕘</span><span class="ev-sugg-corps"><span class="ev-sugg-nom">' + echapper(x) + '</span></span></button>';
+      });
+      ouvrir(html);
+    }
+
+    function chercher() {
+      var texte = q.value.trim();
+      if (texte.length < 2) { if (!texte) { afficherHistorique(); } else { fermer(); } return; }
+      var numero = ++requete;
+      boite.classList.add("chargement");
+      fetch(urlSuggestions + "?q=" + encodeURIComponent(texte), {headers: {"X-Requested-With": "XMLHttpRequest"}, credentials: "same-origin"})
+        .then(function (r) { return r.ok ? r.json() : {resultats: []}; })
+        .then(function (data) {
+          if (numero !== requete) { return; }   // une frappe plus récente a déjà répondu
+          boite.classList.remove("chargement");
+          var mots = motsDe(texte), html = "";
+          if (!data.resultats.length) {
+            html = '<div class="ev-sugg-vide"><span aria-hidden="true">🤷</span> Aucun événement trouvé pour « ' + echapper(texte) + ' »</div>';
+          } else {
+            html = '<div class="ev-sugg-titre"><span>Événements</span></div>';
+            data.resultats.forEach(function (e) {
+              html += '<a class="ev-sugg" data-option role="option" href="' + echapper(e.url) + '">' +
+                '<span class="ev-sugg-puce ' + echapper(e.css) + '"></span>' +
+                '<span class="ev-sugg-corps"><span class="ev-sugg-nom">' + surligner(e.titre, mots) + '</span>' +
+                '<span class="ev-sugg-meta">' + echapper(e.date) + (e.lieu ? " · " + surligner(e.lieu, mots) : "") + '</span></span>' +
+                '<span class="badge ev-cat ' + echapper(e.css) + '">' + surligner(e.categorie, mots) + '</span></a>';
+            });
+          }
+          html += '<button type="submit" class="ev-sugg ev-sugg-tout" data-option role="option"><span class="ev-sugg-icone" aria-hidden="true">🔍</span><span class="ev-sugg-corps"><span class="ev-sugg-nom">Rechercher « ' + echapper(texte) + ' » partout</span></span><kbd class="ev-kbd">Entrée</kbd></button>';
+          ouvrir(html);
+        })
+        .catch(function () { boite.classList.remove("chargement"); });
+    }
+
+    q.addEventListener("input", function () {
+      vider.hidden = !q.value;
+      clearTimeout(minuteur); minuteur = setTimeout(chercher, 180);
+    });
+    q.addEventListener("focus", function () { if (!q.value.trim()) { afficherHistorique(); } else { chercher(); } });
+    q.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown") { e.preventDefault(); if (boite.hidden) { chercher(); } else { activer(index + 1); } }
+      else if (e.key === "ArrowUp") { e.preventDefault(); activer(index - 1); }
+      else if (e.key === "Escape") { if (!boite.hidden) { fermer(); } else { q.value = ""; vider.hidden = true; } }
+      else if (e.key === "Enter" && index >= 0) { e.preventDefault(); options()[index].click(); }
+    });
+    boite.addEventListener("mousedown", function (e) { e.preventDefault(); });   // garde le focus dans le champ
+    boite.addEventListener("click", function (e) {
+      if (e.target.closest("[data-effacer]")) { ecrire(STOCKAGE_HISTORIQUE, "[]"); fermer(); return; }
+      var recent = e.target.closest("[data-texte]");
+      if (recent) { q.value = recent.dataset.texte; form.requestSubmit ? form.requestSubmit() : form.submit(); }
+    });
+    document.addEventListener("click", function (e) { if (!form.contains(e.target)) { fermer(); } });
+    vider.addEventListener("click", function () {
+      q.value = ""; vider.hidden = true; q.focus();
+      {% if r.q %}form.requestSubmit ? form.requestSubmit() : form.submit();{% endif %}
+    });
+    form.addEventListener("submit", function () { memoriser(q.value); });
+
+    // Raccourcis : « / » ou Ctrl+K place le curseur dans la recherche
+    document.addEventListener("keydown", function (e) {
+      var cible = e.target, saisie = cible.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(cible.tagName);
+      if ((e.key === "/" && !saisie) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+        e.preventDefault(); q.focus(); q.select();
+      }
+    });
+
+    // ---------- Panneau des filtres ----------
+    var btnFiltres = $("ev-filtres-btn"), panneauFiltres = $("ev-filtres");
+    btnFiltres.addEventListener("click", function () {
+      var ouvert = panneauFiltres.classList.toggle("ouvert");
+      btnFiltres.setAttribute("aria-expanded", ouvert ? "true" : "false");
+    });
+
+    // ---------- Panneau « À venir » repliable ----------
+    var layout = $("ev-layout");
+    function panneau(ouvert) {
+      layout.classList.remove("sans-anim");
+      layout.classList.toggle("side-ferme", !ouvert);
+      $("ev-avenir-ouvrir").setAttribute("aria-expanded", ouvert ? "true" : "false");
+      $("ev-avenir-fermer").setAttribute("aria-expanded", ouvert ? "true" : "false");
+      ecrire(STOCKAGE_PANNEAU, ouvert ? "ouvert" : "ferme");
+      if (ouvert) {   // rejoue l'entrée animée des événements
+        layout.querySelectorAll("#ev-avenir .ev-anime").forEach(function (el) {
+          el.classList.remove("ev-anime"); void el.offsetWidth; el.classList.add("ev-anime");
+        });
+      }
+    }
+    $("ev-avenir-fermer").addEventListener("click", function () { panneau(false); });
+    $("ev-avenir-ouvrir").addEventListener("click", function () { panneau(true); });
+
+    // ---------- Compte à rebours du prochain événement ----------
+    function majCompte() {
+      document.querySelectorAll(".ev-compte[data-debut]").forEach(function (el) {
+        var ms = new Date(el.dataset.debut) - new Date();
+        if (isNaN(ms)) { el.textContent = ""; return; }
+        if (ms <= 0) { el.textContent = "Commence maintenant"; return; }
+        var min = Math.floor(ms / 60000), j = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+        el.textContent = "Dans " + (j ? j + " j " + h + " h" : h ? h + " h " + String(m).padStart(2, "0") + " min" : m + " min");
+      });
+    }
+    majCompte(); setInterval(majCompte, 30000);
+
+    // ---------- Surlignage des mots recherchés (vue Liste) ----------
+    var motsRecherche = motsDe("{{ r.q|escapejs }}");
+    if (motsRecherche.length) {
+      document.querySelectorAll("#ev-resultats-liste [data-surligner]").forEach(function (el) {
+        el.innerHTML = surligner(el.textContent, motsRecherche);
+      });
+    }
+  })();
+</script>
 {% endblock %}

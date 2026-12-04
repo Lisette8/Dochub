@@ -1,7 +1,7 @@
 {# Jauge des participants d'un événement. Variable attendue : evt #}
 <div class="ev-places">
   <div class="ev-places-top">
-    <span>{{ evt.nombre_participants }}{% if evt.capacite is not None %} / {{ evt.capacite }}{% endif %} participant{{ evt.nombre_participants|pluralize }}{% if evt.capacite is None %} · places illimitées{% endif %}</span>
+    <span>{{ evt.nombre_participants }}{% if evt.capacite is not None %} / {{ evt.capacite }}{% endif %} participant{{ evt.nombre_participants|pluralize }}{% if evt.capacite is None %} · places illimitées{% endif %}{% if evt.nombre_en_attente %} · <span class="ev-places-attente">{{ evt.nombre_en_attente }} en attente</span>{% endif %}</span>
     {% if evt.capacite is not None %}<span class="pct">{{ evt.taux_remplissage }}%</span>{% endif %}
   </div>
   {% if evt.capacite is not None %}
