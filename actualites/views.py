@@ -127,3 +127,22 @@ class GestionPublicationView(AdminRequiredMixin, View):
             messages.success(request, "L'actualité a été publiée.")
         actualite.save()
         return redirect("actualites:gestion_liste")
+
+class GestionEpinglageView(AdminRequiredMixin, View):
+    """Épingle ou désépingle une actualité publiée (POST uniquement)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        actualite = get_object_or_404(Actualite, pk=pk)
+        if actualite.statut != Actualite.Statut.PUBLIE:
+            messages.error(request, "Seule une actualité publiée peut être épinglée.")
+        elif actualite.epinglee:
+            actualite.epinglee = False
+            actualite.save()
+            messages.success(request, "L'actualité n'est plus épinglée.")
+        else:
+            actualite.epinglee = True
+            actualite.save()
+            messages.success(request, "L'actualité est épinglée sur la page d'accueil.")
+        return redirect("actualites:gestion_liste")

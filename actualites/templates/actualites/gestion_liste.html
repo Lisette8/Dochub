@@ -70,6 +70,12 @@
                 {% if a.statut == 'PUBLIE' %}Dépublier{% else %}Publier{% endif %}
               </button>
             </form>
+            {% if a.statut == 'PUBLIE' %}
+            <form method="post" action="{% url 'actualites:gestion_epinglage' a.pk %}" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" class="btn secondary">{% if a.epinglee %}Désépingler{% else %}Épingler{% endif %}</button>
+              </form>
+              {% endif %}
             <a class="icon-btn bordered" href="{% url 'actualites:gestion_modifier' a.pk %}" title="Modifier" aria-label="Modifier {{ a.titre }}">{% include "partials/icon.html" with name="edit" %}</a>
             <a class="icon-btn bordered danger" href="{% url 'actualites:gestion_supprimer' a.pk %}" title="Supprimer" aria-label="Supprimer {{ a.titre }}">{% include "partials/icon.html" with name="trash" %}</a>
           </td>
