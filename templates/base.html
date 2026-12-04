@@ -6,7 +6,7 @@
   <title>{% block title %}DocHub{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/dochub.css' %}?v=3">
+  <link rel="stylesheet" href="{% static 'css/dochub.css' %}?v=4">
   <style>
     /* ================= DocHub — Styles partagés et composants UI ================= */
     .table-card { padding: 0 !important; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
@@ -138,13 +138,15 @@
     </nav>
 
     <div class="sidebar-user">
-      <span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span>
-      <div class="who">
-        <div class="name">{{ user.get_full_name }}</div>
-        <div class="role">{{ user.get_role_display }}</div>
+      <div class="who-row">
+        <span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span>
+        <div class="who">
+          <div class="name" title="{{ user.get_full_name }}">{{ user.get_full_name|default:user.email }}</div>
+          <span class="role{% if user.is_admin %} admin{% endif %}">{{ user.get_role_display }}</span>
+        </div>
       </div>
       <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
-        <button type="submit" class="icon-btn" title="Déconnexion" aria-label="Déconnexion">{% include "partials/icon.html" with name="logout" %}</button>
+        <button type="submit" class="sidebar-logout">{% include "partials/icon.html" with name="logout" %} Se déconnecter</button>
       </form>
     </div>
   </aside>
@@ -156,7 +158,19 @@
       </label>
       <span class="spacer"></span>
       <span class="icon-btn bell" title="Notifications">{% include "partials/icon.html" with name="bell" %}</span>
-      <span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span>
+      <details class="user-menu">
+        <summary aria-label="Mon compte" title="Mon compte"><span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span></summary>
+        <div class="user-menu-panel">
+          <div class="user-menu-head">
+            <div class="name">{{ user.get_full_name|default:user.email }}</div>
+            <div class="mail">{{ user.email }}</div>
+          </div>
+          <a class="menu-item" href="{% url 'users:dashboard' %}">{% include "partials/icon.html" with name="home" %} Tableau de bord</a>
+          <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
+            <button type="submit" class="menu-item danger">{% include "partials/icon.html" with name="logout" %} Se déconnecter</button>
+          </form>
+        </div>
+      </details>
     </header>
     <main class="content">{% include "partials/messages.html" %}{% block content %}{% endblock %}</main>
   </div>
@@ -166,6 +180,20 @@
   // Si le navigateur restaure la page depuis sa mémoire (bouton « Précédent »),
   // on la recharge depuis le serveur pour appliquer la session actuelle.
   window.addEventListener("pageshow", function (e) { if (e.persisted) { window.location.reload(); } });
+
+  // Menu du compte (avatar en haut à droite) : se ferme au clic à l'extérieur ou avec Échap.
+  (function () {
+    var menu = document.querySelector(".user-menu");
+    if (!menu) { return; }
+    document.addEventListener("click", function (e) { if (menu.open && !menu.contains(e.target)) { menu.open = false; } });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
+  })();
+
+  // Garde visible le lien actif du menu latéral quand la liste défile.
+  (function () {
+    var actif = document.querySelector(".nav a.active");
+    if (actif && actif.scrollIntoView) { actif.scrollIntoView({ block: "nearest" }); }
+  })();
 </script>
 </body>
 </html>

@@ -5,6 +5,7 @@
 {% block nav_admin_evenements %}active{% endblock %}
 
 {% block content %}
+{% with mode_actuel=form.mode.value categorie_actuelle=form.categorie.value %}
 <div class="ev-page ev-form">
   <div class="ev-crumb">
     <a href="{% url 'evenements:gestion' %}">Événements</a> /
@@ -15,25 +16,28 @@
       <div class="ev-title-row">
         <h1>{% if evenement %}Modifier l'événement{% else %}Créer un événement{% endif %}</h1>
         <span class="badge vue-admin">{% include "partials/icon.html" with name="shield" %} Vue administrateur</span>
+        {% if evenement %}<span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>{% endif %}
       </div>
-      <p>Renseignez les informations : l'événement apparaîtra dans le calendrier de tous les utilisateurs.</p>
     </div>
   </div>
 
   {% if form.non_field_errors %}
     <div class="alert ev-form-errors">{% for e in form.non_field_errors %}{{ e }} {% endfor %}</div>
   {% elif form.errors %}
-    <div class="alert ev-form-errors">Le formulaire contient des erreurs : vérifiez les champs signalés en rouge.</div>
+    <div class="alert ev-form-errors">
+      {% if form.va_publier %}Pour publier, tous les champs sont obligatoires : complétez les champs signalés en rouge (ou enregistrez en brouillon).
+      {% else %}Le formulaire contient des erreurs : vérifiez les champs signalés en rouge.{% endif %}
+    </div>
   {% endif %}
 
   <form method="post" novalidate id="ev-form">
     {% csrf_token %}
+    {{ form.planning_hybride }}
     <div class="ev-layout">
       {# ================= Colonne gauche : les champs ================= #}
       <div class="ev-col">
         <section class="card ev-hover">
           <h2>Informations générales</h2>
-          <p class="sub">Les champs marqués d'un <span style="color:var(--danger)">*</span> sont obligatoires.</p>
 
           <div class="ev-field{% if form.titre.errors %} has-error{% endif %}">
             <label class="ev-label" for="{{ form.titre.id_for_label }}">
@@ -44,17 +48,31 @@
             {% for e in form.titre.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
 
+          <div class="ev-field{% if form.categorie.errors %} has-error{% endif %}">
+            <label class="ev-label" for="{{ form.categorie.id_for_label }}"><span>Catégorie <span class="req">*</span></span></label>
+            {{ form.categorie }}
+            {% for e in form.categorie.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+
+          {# Affiché uniquement quand la catégorie est « Autre » #}
+          <div class="ev-field ev-sous-champ{% if form.categorie_autre.errors %} has-error{% endif %}" id="bloc-categorie-autre"{% if categorie_actuelle != "AUTRE" %} hidden{% endif %}>
+            <label class="ev-label" for="{{ form.categorie_autre.id_for_label }}">
+              <span>Précisez la catégorie <span class="req">*</span></span>
+              <span class="ev-counter" data-compteur="{{ form.categorie_autre.id_for_label }}" data-max="100">0 / 100</span>
+            </label>
+            {{ form.categorie_autre }}
+            {% for e in form.categorie_autre.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+
           <div class="ev-field{% if form.description.errors %} has-error{% endif %}">
-            <label class="ev-label" for="{{ form.description.id_for_label }}"><span>Description</span></label>
+            <label class="ev-label" for="{{ form.description.id_for_label }}"><span>Description <span class="req">*</span></span></label>
             {{ form.description }}
-            <div class="ev-help">Facultatif — texte libre, sans limite de longueur.</div>
             {% for e in form.description.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
         </section>
 
         <section class="card ev-hover">
-          <h2>Date et lieu</h2>
-          <p class="sub">Les dates sont à l'heure de Tunis.</p>
+          <h2>Date, mode et lieu</h2>
 
           <div class="ev-form-grid">
             <div class="ev-field{% if form.date_evenement.errors %} has-error{% endif %}">
@@ -63,14 +81,23 @@
               {% for e in form.date_evenement.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
             <div class="ev-field{% if form.date_fin.errors %} has-error{% endif %}">
-              <label class="ev-label" for="{{ form.date_fin.id_for_label }}"><span>Date et heure de fin</span></label>
+              <label class="ev-label" for="{{ form.date_fin.id_for_label }}"><span>Date et heure de fin <span class="req">*</span></span></label>
               {{ form.date_fin }}
-              <div class="ev-help">Facultatif — laissez vide pour un événement sans heure de fin.</div>
               {% for e in form.date_fin.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
           </div>
+          <div class="ev-duree" id="ev-duree" hidden></div>
 
-          <div class="ev-field{% if form.lieu.errors %} has-error{% endif %}">
+          <div class="ev-field{% if form.mode.errors %} has-error{% endif %}" id="bloc-mode">
+            <span class="ev-label"><span>Mode <span class="req">*</span></span></span>
+            <div class="ev-radios">
+              {% for radio in form.mode %}<label class="ev-radio">{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}
+            </div>
+            {% for e in form.mode.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+
+          {# Lieu : présentiel et hybride #}
+          <div class="ev-field{% if form.lieu.errors %} has-error{% endif %}" id="bloc-lieu"{% if mode_actuel == "EN_LIGNE" %} hidden{% endif %}>
             <label class="ev-label" for="{{ form.lieu.id_for_label }}">
               <span>Lieu <span class="req">*</span></span>
               <span class="ev-counter" data-compteur="{{ form.lieu.id_for_label }}" data-max="255">0 / 255</span>
@@ -78,18 +105,38 @@
             <div class="ev-input-icon">{% include "partials/icon.html" with name="pin" %}{{ form.lieu }}</div>
             {% for e in form.lieu.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
+
+          {# Lien de visio : en ligne et hybride #}
+          <div class="ev-field{% if form.lien_visio.errors %} has-error{% endif %}" id="bloc-visio"{% if mode_actuel == "PRESENTIEL" %} hidden{% endif %}>
+            <label class="ev-label" for="{{ form.lien_visio.id_for_label }}"><span>Lien de visioconférence <span class="req">*</span></span></label>
+            {{ form.lien_visio }}
+            {% for e in form.lien_visio.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+
+          {# Programme hybride : un mode par jour #}
+          <div class="ev-field{% if form.planning_hybride.errors %} has-error{% endif %}" id="bloc-planning"{% if mode_actuel != "HYBRIDE" %} hidden{% endif %}>
+            <span class="ev-label"><span>Programme hybride : mode de chaque jour <span class="req">*</span></span></span>
+            <div id="planning-jours" class="ev-planning"></div>
+            <div class="field-error" id="planning-trop" hidden>Un événement hybride ne peut pas dépasser 31 jours.</div>
+            <div class="ev-planning-raccourcis" id="planning-raccourcis" hidden>
+              <span>Tout mettre en :</span>
+              <button type="button" class="ev-preset" data-tout="PRESENTIEL">Présentiel</button>
+              <button type="button" class="ev-preset" data-tout="EN_LIGNE">En ligne</button>
+            </div>
+            {% for e in form.planning_hybride.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
         </section>
 
         <section class="card ev-hover">
           <h2>Inscriptions</h2>
-          <p class="sub">Les inscriptions se ferment automatiquement quand la capacité est atteinte.</p>
 
           <div class="ev-field{% if form.capacite.errors %} has-error{% endif %}">
-            <label class="ev-label" for="{{ form.capacite.id_for_label }}"><span>Capacité (places)</span></label>
+            <label class="ev-label" for="{{ form.capacite.id_for_label }}"><span>Capacité (places) <span class="req">*</span></span></label>
             <div class="ev-stepper">
               <button type="button" class="ev-step" data-pas="-1" aria-label="Retirer une place">{% include "partials/icon.html" with name="minus" %}</button>
               <div class="ev-field-cap">{{ form.capacite }}</div>
               <button type="button" class="ev-step" data-pas="1" aria-label="Ajouter une place">{% include "partials/icon.html" with name="plus" %}</button>
+              <label class="ev-checkbox">{{ form.capacite_illimitee }} Capacité illimitée</label>
             </div>
             <div class="ev-presets">
               <button type="button" class="ev-preset" data-valeur="10">10 places</button>
@@ -97,16 +144,22 @@
               <button type="button" class="ev-preset" data-valeur="30">30 places</button>
               <button type="button" class="ev-preset" data-valeur="50">50 places</button>
               <button type="button" class="ev-preset" data-valeur="100">100 places</button>
-              <button type="button" class="ev-preset" data-valeur="">Illimitée</button>
             </div>
-            {% if evenement %}<div class="ev-help">Actuellement {{ evenement.nombre_participants }} inscrit{{ evenement.nombre_participants|pluralize }} : la capacité ne peut pas être inférieure.</div>{% endif %}
             {% for e in form.capacite.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
         </section>
 
         <div class="ev-form-actions">
           <a class="btn secondary" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Annuler</a>
-          <button type="submit" class="btn">{% include "partials/icon.html" with name="check" %} {% if evenement %}Enregistrer les modifications{% else %}Créer l'événement{% endif %}</button>
+          {% if not evenement %}
+            <button type="submit" name="action" value="brouillon" class="btn secondary">{% include "partials/icon.html" with name="edit" %} Enregistrer en brouillon</button>
+            <button type="submit" name="action" value="publier" class="btn">{% include "partials/icon.html" with name="check" %} Créer et publier</button>
+          {% elif evenement.est_brouillon %}
+            <button type="submit" name="action" value="brouillon" class="btn secondary">{% include "partials/icon.html" with name="edit" %} Enregistrer le brouillon</button>
+            <button type="submit" name="action" value="publier" class="btn">{% include "partials/icon.html" with name="check" %} Enregistrer et publier</button>
+          {% else %}
+            <button type="submit" name="action" value="enregistrer" class="btn">{% include "partials/icon.html" with name="check" %} Enregistrer les modifications</button>
+          {% endif %}
         </div>
       </div>
 
@@ -114,7 +167,6 @@
       <div class="ev-col">
         <aside class="card ev-hover">
           <p class="ev-apercu-label">Aperçu</p>
-          <p class="sub" style="margin-bottom:0">Comme dans la liste « À venir » des utilisateurs</p>
           <div class="ev-preview">
             <div class="ev-item">
               <div class="ev-date">
@@ -123,6 +175,7 @@
               </div>
               <div class="ev-item-body">
                 <span class="ev-item-title" id="ap-titre">Titre de l'événement</span>
+                <div><span class="badge ev-cat" id="ap-cat">Catégorie</span></div>
                 <div class="ev-meta">
                   <span>{% include "partials/icon.html" with name="pin" %} <span id="ap-lieu">Lieu à définir</span></span>
                   <span>{% include "partials/icon.html" with name="clock" %} <span id="ap-horaire">Horaire à définir</span></span>
@@ -139,8 +192,8 @@
 
         <aside class="card ev-hover">
           <h2>Renseigné automatiquement</h2>
-          <p class="sub">Ces informations sont ajoutées par le système à l'enregistrement.</p>
           <dl class="info-list ev-info">
+            <div><dt>Statut</dt><dd>{% if evenement %}<span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>{% else %}Choisi à l'enregistrement{% endif %}</dd></div>
             <div><dt>Créé par</dt><dd>{% if evenement %}{% if evenement.cree_par %}{{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}{% else %}—{% endif %}{% else %}{{ user.get_full_name|default:user.email }}{% endif %}</dd></div>
             <div><dt>Créé le</dt><dd>{% if evenement %}{{ evenement.created_at|date:"d/m/Y · H:i" }}{% else %}{{ maintenant|date:"d/m/Y · H:i" }}{% endif %}</dd></div>
             <div><dt>Mis à jour le</dt><dd>{% if evenement %}{{ evenement.updated_at|date:"d/m/Y · H:i" }}{% else %}{{ maintenant|date:"d/m/Y · H:i" }}{% endif %}</dd></div>
@@ -150,20 +203,117 @@
     </div>
   </form>
 </div>
+{{ form.planning_courant|json_script:"planning-initial" }}
+{% endwith %}
 
 <script>
-  // Formulaire événement : compteurs de caractères, capacité (− / + / raccourcis)
-  // et aperçu en direct. JavaScript natif, sans librairie.
+  // Formulaire événement : catégorie « Autre », mode (lieu / lien / programme hybride),
+  // capacité (− / + / raccourcis / illimitée), compteurs et aperçu en direct.
+  // JavaScript natif, sans librairie. La vraie vérification est faite par le serveur.
   (function () {
     var form = document.getElementById("ev-form");
     if (!form) { return; }
     var champ = function (nom) { return form.querySelector('[name="' + nom + '"]'); };
+    var $ = function (id) { return document.getElementById(id); };
     var titre = champ("titre"), desc = champ("description"), lieu = champ("lieu");
-    var debut = champ("date_evenement"), fin = champ("date_fin"), cap = champ("capacite");
+    var categorie = champ("categorie"), categorieAutre = champ("categorie_autre");
+    var debut = champ("date_evenement"), fin = champ("date_fin");
+    var cap = champ("capacite"), illimitee = champ("capacite_illimitee");
     var inscrits = {{ evenement.nombre_participants|default:0 }};
     var MOIS = ["JANV", "FÉVR", "MARS", "AVR", "MAI", "JUIN", "JUIL", "AOÛT", "SEPT", "OCT", "NOV", "DÉC"];
-    var $ = function (id) { return document.getElementById(id); };
+    var JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+    var MODES_JOUR = [["PRESENTIEL", "Présentiel"], ["EN_LIGNE", "En ligne"]];
+    var MAX_JOURS = 31;
 
+    // Programme hybride déjà enregistré (ou saisi avant une erreur)
+    var planning = {};
+    try { planning = JSON.parse($("planning-initial").textContent) || {}; } catch (e) { planning = {}; }
+
+    function modeChoisi() {
+      var coche = form.querySelector('[name="mode"]:checked');
+      return coche ? coche.value : "PRESENTIEL";
+    }
+
+    // ---------- Catégorie « Autre » ----------
+    function categorieChange() {
+      var autre = categorie.value === "AUTRE";
+      $("bloc-categorie-autre").hidden = !autre;
+      if (autre && document.activeElement === categorie) { categorieAutre.focus(); }
+    }
+
+    // ---------- Mode : lieu / lien / programme ----------
+    function modeChange() {
+      var mode = modeChoisi();
+      $("bloc-lieu").hidden = mode === "EN_LIGNE";
+      $("bloc-visio").hidden = mode === "PRESENTIEL";
+      $("bloc-planning").hidden = mode !== "HYBRIDE";
+      if (mode === "HYBRIDE") { construirePlanning(); }
+    }
+
+    // ---------- Programme hybride : une ligne par jour ----------
+    function joursEntre() {
+      if (!debut.value) { return []; }
+      var d = new Date(debut.value.slice(0, 10) + "T00:00:00");
+      var f = fin.value ? new Date(fin.value.slice(0, 10) + "T00:00:00") : new Date(d);
+      if (isNaN(d) || isNaN(f) || f < d) { return isNaN(d) ? [] : [d]; }
+      var jours = [];
+      for (var x = new Date(d); x <= f && jours.length <= MAX_JOURS; x.setDate(x.getDate() + 1)) {
+        jours.push(new Date(x));
+      }
+      return jours;
+    }
+    function cleJour(d) {
+      var z = function (n) { return String(n).padStart(2, "0"); };
+      return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate());
+    }
+    function memoriserPlanning() {
+      form.querySelectorAll('#planning-jours input[type=radio]:checked').forEach(function (r) {
+        planning[r.name.slice(5)] = r.value;
+      });
+    }
+    function construirePlanning() {
+      memoriserPlanning();
+      var conteneur = $("planning-jours");
+      var jours = joursEntre();
+      var trop = jours.length > MAX_JOURS;
+      conteneur.innerHTML = "";
+      $("planning-trop").hidden = !trop;
+      $("planning-raccourcis").hidden = jours.length < 2 || trop;
+      if (trop) { return; }
+      jours.forEach(function (d) {
+        var cle = cleJour(d);
+        var ligne = document.createElement("div");
+        ligne.className = "ev-planning-ligne";
+        var libelle = document.createElement("span");
+        libelle.className = "ev-planning-jour";
+        libelle.textContent = JOURS[d.getDay()] + " " + String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+        ligne.appendChild(libelle);
+        var choix = document.createElement("div");
+        choix.className = "ev-planning-choix";
+        MODES_JOUR.forEach(function (m) {
+          var label = document.createElement("label");
+          label.className = "ev-radio ev-radio-sm";
+          var input = document.createElement("input");
+          input.type = "radio";
+          input.name = "jour_" + cle;
+          input.value = m[0];
+          input.checked = planning[cle] === m[0];
+          label.appendChild(input);
+          label.appendChild(document.createTextNode(" " + m[1]));
+          choix.appendChild(label);
+        });
+        ligne.appendChild(choix);
+        conteneur.appendChild(ligne);
+      });
+    }
+    form.querySelectorAll("[data-tout]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        form.querySelectorAll('#planning-jours input[value="' + b.dataset.tout + '"]').forEach(function (r) { r.checked = true; });
+        memoriserPlanning();
+      });
+    });
+
+    // ---------- Compteurs et aperçu ----------
     function compteurs() {
       form.querySelectorAll("[data-compteur]").forEach(function (el) {
         var input = document.getElementById(el.dataset.compteur);
@@ -178,9 +328,15 @@
     function apercu() {
       $("ap-titre").textContent = titre.value.trim() || "Titre de l'événement";
       $("ap-titre").classList.toggle("ev-placeholder", !titre.value.trim());
-      $("ap-lieu").textContent = lieu.value.trim() || "Lieu à définir";
+      var mode = modeChoisi();
+      $("ap-lieu").textContent = mode === "EN_LIGNE" ? "En ligne" : (lieu.value.trim() || "Lieu à définir") + (mode === "HYBRIDE" ? " · Hybride" : "");
       var texte = desc.value.trim();
       $("ap-desc").textContent = texte ? (texte.length > 140 ? texte.slice(0, 140) + "…" : texte) : "La description apparaîtra ici.";
+
+      var libelleCat = categorie.options[categorie.selectedIndex] ? categorie.options[categorie.selectedIndex].text : "";
+      if (categorie.value === "AUTRE" && categorieAutre.value.trim()) { libelleCat = categorieAutre.value.trim(); }
+      $("ap-cat").textContent = libelleCat;
+      $("ap-cat").className = "badge ev-cat cat-" + categorie.value.toLowerCase();
 
       var d = debut.value ? new Date(debut.value) : null;
       if (d && !isNaN(d)) {
@@ -195,35 +351,137 @@
 
       var c = parseInt(cap.value, 10);
       var pluriel = inscrits === 1 ? "" : "s";   // même règle que le filtre pluralize de Django
-      if (c > 0) {
+      if (!illimitee.checked && c > 0) {
         var pct = Math.min(Math.round(inscrits * 100 / c), 100);
         $("ap-places").textContent = inscrits + " / " + c + " participant" + pluriel;
         $("ap-pct").textContent = pct + "%";
         $("ap-barre").style.width = pct + "%";
       } else {
-        $("ap-places").textContent = inscrits + " participant" + pluriel + " · capacité illimitée";
+        $("ap-places").textContent = inscrits + " participant" + pluriel + (illimitee.checked ? " · capacité illimitée" : " · capacité à définir");
         $("ap-pct").textContent = "";
         $("ap-barre").style.width = "0%";
       }
-      form.querySelectorAll(".ev-preset").forEach(function (b) {
-        b.classList.toggle("active", b.dataset.valeur === (c > 0 ? String(c) : ""));
+      form.querySelectorAll(".ev-preset[data-valeur]").forEach(function (b) {
+        b.classList.toggle("active", !illimitee.checked && b.dataset.valeur === String(c));
       });
+      cap.disabled = illimitee.checked;
     }
 
+    // ---------- Capacité ----------
     form.querySelectorAll(".ev-step").forEach(function (b) {
       b.addEventListener("click", function () {
+        illimitee.checked = false;
+        cap.disabled = false;
         var v = (parseInt(cap.value, 10) || 0) + parseInt(b.dataset.pas, 10);
         cap.value = v >= 1 ? v : "";
         apercu();
       });
     });
-    form.querySelectorAll(".ev-preset").forEach(function (b) {
-      b.addEventListener("click", function () { cap.value = b.dataset.valeur; apercu(); });
+    form.querySelectorAll(".ev-preset[data-valeur]").forEach(function (b) {
+      b.addEventListener("click", function () { illimitee.checked = false; cap.disabled = false; cap.value = b.dataset.valeur; apercu(); });
     });
-    // Dates : le calendrier du navigateur grise les dates passées.
+    illimitee.addEventListener("change", function () { if (illimitee.checked) { cap.value = ""; } apercu(); });
+    // ---------- Contrôle des dates et du mode (vérifié aussi par le serveur) ----------
+    var debutInitial = debut.value, finInitiale = fin.value;
+    var radioHybride = form.querySelector('[name="mode"][value="HYBRIDE"]');
+    var labelHybride = radioHybride ? radioHybride.closest(".ev-radio") : null;
+
+    function lireDate(input) {
+      if (!input.value) { return null; }
+      var d = new Date(input.value);
+      return isNaN(d) ? null : d;
+    }
+    function memeJour(a, b) { return a && b && a.toDateString() === b.toDateString(); }
+
+    // Affiche (ou retire) un message d'erreur sous un champ
+    function erreurChamp(bloc, message) {
+      if (!bloc) { return; }
+      var el = bloc.querySelector(".field-error.ev-js-erreur");
+      if (message && bloc.querySelector(".field-error:not(.ev-js-erreur)")) {
+        return;   // le message du serveur est déjà affiché pour cette valeur
+      }
+      if (message) {
+        if (!el) {
+          el = document.createElement("div");
+          el.className = "field-error ev-js-erreur";
+          bloc.appendChild(el);
+        }
+        el.textContent = message;
+        bloc.classList.add("has-error");
+      } else if (el) {
+        el.remove();
+        // Garde l'erreur renvoyée par le serveur tant que la valeur n'a pas changé
+        if (!bloc.querySelector(".field-error")) { bloc.classList.remove("has-error"); }
+      }
+    }
+    function blocDe(input) { return input.closest(".ev-field"); }
+
+    function controlerDates() {
+      var d = lireDate(debut), f = lireDate(fin), maintenant = new Date();
+      var errDebut = "", errFin = "", errMode = "";
+
+      if (d && debut.value !== debutInitial && d < maintenant) {
+        errDebut = "La date de début ne peut pas être dans le passé.";
+      }
+      if (f && !d) {
+        errDebut = errDebut || "Indiquez d'abord la date et l'heure de début.";
+      } else if (d && f && f <= d) {
+        errFin = memeJour(d, f)
+          ? "L'heure de fin doit être après l'heure de début (" + heure(d) + ")."
+          : "La date de fin doit être postérieure à la date de début.";
+      } else if (f && fin.value !== finInitiale && f < maintenant) {
+        errFin = "La date de fin ne peut pas être dans le passé.";
+      }
+
+      // Une seule journée : un seul mode (présentiel OU en ligne), jamais hybride
+      var uneJournee = !!(d && f && memeJour(d, f));
+      if (radioHybride) {
+        radioHybride.disabled = uneJournee && !radioHybride.checked;
+        labelHybride.classList.toggle("desactive", !!uneJournee);
+        labelHybride.title = uneJournee ? "Un événement sur une seule journée a un seul mode : Présentiel ou En ligne." : "";
+        // Une seule journée : pas de programme jour par jour à remplir
+        $("bloc-planning").hidden = modeChoisi() !== "HYBRIDE" || uneJournee;
+        if (uneJournee && radioHybride.checked) {
+          errMode = "Un événement sur une seule journée ne peut pas être hybride : choisissez Présentiel ou En ligne.";
+        }
+      }
+
+      erreurChamp(blocDe(debut), errDebut);
+      erreurChamp(blocDe(fin), errFin);
+      erreurChamp($("bloc-mode"), errMode);
+
+      // Durée de l'événement
+      var duree = $("ev-duree");
+      if (d && f && f > d) {
+        var minutes = Math.round((f - d) / 60000), j = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
+        var texte = (j ? j + " j " : "") + (h ? h + " h " : "") + (m ? String(m).padStart(2, "0") + " min" : "");
+        duree.textContent = "⏱ Durée : " + texte.trim() + (uneJournee ? " · 1 journée" : " · " + (joursEntre().length) + " jours");
+        duree.hidden = false;
+      } else {
+        duree.hidden = true;
+      }
+      return !(errDebut || errFin || errMode);
+    }
+
+    form.addEventListener("submit", function (e) {
+      if (!controlerDates()) {
+        e.preventDefault();
+        var premier = form.querySelector(".ev-js-erreur");
+        var bloc = premier ? premier.closest(".ev-field") : null;
+        if (bloc) {
+          bloc.scrollIntoView({behavior: "smooth", block: "center"});
+          bloc.classList.remove("ev-secoue"); void bloc.offsetWidth; bloc.classList.add("ev-secoue");
+        }
+        return;
+      }
+      // Un champ désactivé n'est pas envoyé : on le réactive juste avant l'envoi
+      cap.disabled = false;
+      if (radioHybride) { radioHybride.disabled = false; }
+    });
+
+    // ---------- Bornes des dates ----------
     // - fin   : jamais avant maintenant, ni avant le début ;
     // - début : jamais avant maintenant, seulement à la création.
-    // (La vraie vérification est faite par le serveur dans forms.py / models.py.)
     function versInput(d) {
       var z = function (n) { return String(n).padStart(2, "0"); };
       return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes());
@@ -235,8 +493,30 @@
       fin.min = (debut.value && debut.value > maintenant) ? debut.value : maintenant;
     }
 
-    form.addEventListener("input", function () { compteurs(); apercu(); bornesDates(); });
-    compteurs(); apercu(); bornesDates();
+    categorie.addEventListener("change", function () { categorieChange(); apercu(); });
+    form.querySelectorAll('[name="mode"]').forEach(function (r) {
+      r.addEventListener("change", function () {
+        var bloc = $("bloc-mode");
+        bloc.querySelectorAll(".field-error:not(.ev-js-erreur)").forEach(function (el) { el.remove(); });
+        if (!bloc.querySelector(".field-error")) { bloc.classList.remove("has-error"); }
+        modeChange(); apercu(); controlerDates();
+      });
+    });
+    debut.addEventListener("change", function () { oublierErreursServeur(); controlerDates(); if (modeChoisi() === "HYBRIDE") { construirePlanning(); } });
+    fin.addEventListener("change", function () { oublierErreursServeur(); controlerDates(); if (modeChoisi() === "HYBRIDE") { construirePlanning(); } });
+    // Une date modifiée : les anciens messages du serveur sur les dates et le mode ne sont plus à jour
+    function oublierErreursServeur() {
+      [blocDe(debut), blocDe(fin), $("bloc-mode")].forEach(function (bloc) {
+        bloc.querySelectorAll(".field-error:not(.ev-js-erreur)").forEach(function (el) { el.remove(); });
+        if (!bloc.querySelector(".field-error")) { bloc.classList.remove("has-error"); }
+      });
+    }
+    form.addEventListener("input", function (e) {
+      compteurs(); apercu(); bornesDates();
+      if (e.target === debut || e.target === fin) { oublierErreursServeur(); controlerDates(); }
+    });
+
+    categorieChange(); modeChange(); compteurs(); apercu(); bornesDates(); controlerDates();
   })();
 </script>
 {% endblock %}
