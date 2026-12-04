@@ -8,7 +8,7 @@
 <div class="page-head">
   <div>
     <h1>Gestion des tickets</h1>
-    <p>{{ tickets|length }} ticket{{ tickets|length|pluralize }}</p>
+    <p>{{ paginator.count }} ticket{{ paginator.count|pluralize }}</p>
   </div>
   <a class="btn secondary" href="{% url 'admin:support_ticket_changelist' %}">Ouvrir l'admin Django</a>
 </div>
@@ -20,6 +20,9 @@
     {% include "partials/field.html" with field=filtre.priorite %}
     {% include "partials/field.html" with field=filtre.categorie %}
     {% include "partials/field.html" with field=filtre.assigne %}
+    {% include "partials/field.html" with field=filtre.depuis %}
+    {% include "partials/field.html" with field=filtre.jusqua %}
+    {% include "partials/field.html" with field=filtre.tri %}
     <div class="form-actions">
       <button type="submit" class="btn">Filtrer</button>
       <a class="btn secondary" href="{% url 'support:gestion' %}">Réinitialiser</a>
@@ -61,6 +64,13 @@
       {% endfor %}
     </tbody>
   </table>
+  {% if is_paginated %}
+    <div class="pager">
+      {% if page_obj.has_previous %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">Précédent</a>{% endif %}
+      <span class="cell-hint">Page {{ page_obj.number }} / {{ paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<a class="btn secondary" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Suivant</a>{% endif %}
+    </div>
+    {% endif %}
   {% else %}
   <p class="empty">Aucun ticket ne correspond à ces critères.</p>
   {% endif %}

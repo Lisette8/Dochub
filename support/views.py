@@ -9,7 +9,7 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from .forms import AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm
 from .models import Ticket
 
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 
 from users.permissions import AdminRequiredMixin
 
@@ -107,6 +107,7 @@ class TicketReplyView(LoginRequiredMixin, View):
 class AdminTicketListView(AdminRequiredMixin, ListView):
     template_name = "support/admin_liste.html"
     context_object_name = "tickets"
+    paginate_by = 15
 
     def get_queryset(self):
         qs = Ticket.objects.select_related("auteur", "assigne_a")
@@ -125,13 +126,30 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
                 qs = qs.filter(priorite=d["priorite"])
             if d["categorie"]:
                 qs = qs.filter(categorie=d["categorie"])
-            if d["assigne"]:
-                qs = qs.filter(assigne_a=d["assigne"])
-        return qs
+                if d["assigne"] == "none":
+                    qs = qs.filter(assigne_a__isnull=True)
+                elif d["assigne"]:
+                    qs = qs.filter(assigne_a_id=d["assigne"])
+                if d["depuis"]:
+                    qs = qs.filter(created_at__date__gte=d["depuis"])
+                if d["jusqua"]:
+                    qs = qs.filter(created_at__date__lte=d["jusqua"])
+                if d["tri"] == "priorite":
+                    rang = Case(
+                        *[When(priorite=p, then=Value(i)) for i, p in enumerate(Ticket.Priorite.values)],
+                        output_field=IntegerField(),
+                    )
+                    return qs.annotate(rang=rang).order_by("-rang", "-created_at")
+                if d["tri"] == "anciens":
+                    return qs.order_by("created_at")
+            return qs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["filtre"] = self.filtre
+        params = self.request.GET.copy()
+        params.pop("page", None)
+        context["querystring"] = params.urlencode()  # garde les filtres d'une page à l'autre
         return context
 
 
@@ -187,3 +205,15 @@ class AdminTicketModifierView(AdminRequiredMixin, UpdateView):
         ticket = form.save()
         messages.success(self.request, f"Le ticket #{ticket.pk} « {ticket.titre} » a été modifié avec succès.")
         return redirect("support:gestion_detail", pk=ticket.pk)
+
+
+class AdminTicketStatutView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        if ticket.changer_statut(request.POST.get("statut")):
+            messages.success(request, f"Le ticket passe à « {ticket.get_statut_display()} ».")
+        else:
+            messages.error(request, "Ce changement de statut n'est pas autorisé.")
+        return redirect("support:gestion_detail", pk=pk)

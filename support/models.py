@@ -24,6 +24,20 @@ class Ticket(models.Model):
         RESOLU = "RESOLU", "Résolu"
         FERME = "FERME", "Fermé"
 
+    TRANSITIONS = {
+        Statut.OUVERT: [Statut.EN_COURS, Statut.EN_ATTENTE, Statut.RESOLU, Statut.FERME],
+        Statut.EN_COURS: [Statut.EN_ATTENTE, Statut.RESOLU, Statut.FERME],
+        Statut.EN_ATTENTE: [Statut.EN_COURS, Statut.RESOLU, Statut.FERME],
+        Statut.RESOLU: [Statut.EN_COURS, Statut.FERME],
+        Statut.FERME: [Statut.EN_COURS],
+    }
+    ACTIONS = {
+        Statut.EN_COURS: "Mettre en cours",
+        Statut.EN_ATTENTE: "Attendre l'utilisateur",
+        Statut.RESOLU: "Marquer résolu",
+        Statut.FERME: "Fermer",
+    }
+
     titre = models.CharField("titre", max_length=200)
     description = models.TextField("description")
     categorie = models.CharField(
@@ -76,6 +90,23 @@ class Ticket(models.Model):
                 self.save(update_fields=["statut", "updated_at"])
                 return True
             return False
+
+    @property
+    def actions(self):
+            """Boutons de changement de statut : liste de (valeur, libellé)."""
+            rouvre = self.statut in (self.Statut.RESOLU, self.Statut.FERME)
+            return [
+                (s, "Rouvrir" if rouvre and s == self.Statut.EN_COURS else self.ACTIONS[s])
+                for s in self.TRANSITIONS[self.statut]
+            ]
+
+    def changer_statut(self, nouveau):
+        """Applique une transition autorisée. Renvoie False si elle est interdite."""
+        if nouveau not in self.TRANSITIONS[self.statut]:
+            return False
+        self.statut = nouveau
+        self.save(update_fields=["statut", "updated_at"])
+        return True
 
 
 

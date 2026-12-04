@@ -119,6 +119,10 @@ class AdminTicketModifierForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        actuel = self.instance.statut
+        self.fields["statut"].choices = [
+            (s, Ticket.Statut(s).label) for s in [actuel, *Ticket.TRANSITIONS[actuel]]
+        ]
         self.fields["assigne_a"].queryset = User.objects.filter(role=User.Role.ADMIN)
         self.fields["assigne_a"].empty_label = "Non assigné"
         self.fields["assigne_a"].required = False
@@ -133,7 +137,7 @@ class AdminTicketModifierForm(forms.ModelForm):
             )
         if len(titre) > 200:
             raise forms.ValidationError(
-                f"Le titre ne peut pas dépasser 200 caractères (actuellement : {len(titre)})."
+                f"Le titre ne peut pas dépasser 200 caractères (actuellements : {len(titre)})."
             )
         return titre
 
@@ -179,9 +183,20 @@ class TicketFiltreForm(forms.Form):
         label="Catégorie",
         choices=[("", "Toutes")] + Ticket.Categorie.choices,
     )
-    assigne = forms.ModelChoiceField(
-        required=False,
-        label="Assigné à",
-        empty_label="Tous",
-        queryset=User.objects.filter(role=User.Role.ADMIN),
+
+
+    assigne = forms.ChoiceField(required=False, label="Assigné à")
+    depuis = forms.DateField(required=False, label="Du", widget=forms.DateInput(attrs={"type": "date"}))
+    jusqua = forms.DateField(required=False, label="Au", widget=forms.DateInput(attrs={"type": "date"}))
+
+    tri = forms.ChoiceField(
+        required=False, label="Trier par",
+        choices=[("recents", "Plus récents"), ("anciens", "Plus anciens"), ("priorite", "Priorité")]
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        admins = User.objects.filter(role=User.Role.ADMIN)
+        self.fields["assigne"].choices = [("", "Tous"), ("none", "Non assigné")] + [
+            (str(a.pk), a.get_full_name()) for a in admins
+        ]
