@@ -19,7 +19,7 @@ Projet académique réalisé en équipe, selon la méthodologie Scrum (3 sprints
 ## Stack technique
  
 - **Backend** : Python, Django
-- **Base de données** : Oracle (image Docker `gvenzl/oracle-free`)
+- **Base de données** : Oracle (image Docker `gvenzl/oracle-free`), Qdrant
 - **Conteneurisation** : Docker, Docker Compose
 - **Versionnement** : Git
 ## Prérequis
