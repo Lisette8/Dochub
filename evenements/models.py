@@ -1,11 +1,20 @@
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Count, IntegerField, OuterRef, Subquery, Value
+from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+
+
+def arrondir_note(valeur):
+    """EV-11 : note moyenne arrondie à 1 décimale (4,333… -> 4,3 ; 4,25 -> 4,3), ou None."""
+    if valeur is None:
+        return None
+    return Decimal(str(valeur)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
 
 
 class Evenement(models.Model):
@@ -178,6 +187,44 @@ class Evenement(models.Model):
             "À venir": "avenir",
             "En cours": "encours",
         }.get(self.etat, "passe")
+
+    @property
+    def fin_effective(self):
+        """EV-11 : fin de l'événement (date_fin, ou date de début s'il n'y a pas de fin)."""
+        return self.date_fin or self.date_evenement
+
+    @property
+    def est_termine(self):
+        """EV-11 : True quand la fin de l'événement est passée (les avis sont alors possibles)."""
+        fin = self.fin_effective
+        return fin is not None and fin < timezone.now()
+
+    # ------------------------------------------------------------------
+    # Avis (EV-11) — note moyenne et nombre d'avis
+    # Les listes ajoutent ces valeurs avec avec_notes() (une seule requête).
+    # ------------------------------------------------------------------
+    def _avis_agregats(self):
+        if "avis_moyenne" in self.__dict__ and "avis_nb" in self.__dict__:
+            return self.__dict__["avis_moyenne"], self.__dict__["avis_nb"]
+        if self.pk is None:
+            return None, 0
+        # aggregate() sans values() : aucun GROUP BY (compatible Oracle)
+        resultat = AvisEvenement.objects.filter(participation__evenement_id=self.pk).aggregate(
+            moyenne=Avg("note"), nb=Count("pk")
+        )
+        self.__dict__["avis_moyenne"] = resultat["moyenne"]
+        self.__dict__["avis_nb"] = resultat["nb"]
+        return resultat["moyenne"], resultat["nb"]
+
+    @property
+    def nb_avis(self):
+        return self._avis_agregats()[1] or 0
+
+    @property
+    def note_moyenne(self):
+        """Note moyenne arrondie à 1 décimale (Decimal), ou None s'il n'y a aucun avis."""
+        moyenne, nb = self._avis_agregats()
+        return arrondir_note(moyenne) if nb else None
 
     @property
     def est_en_ligne(self):
@@ -494,6 +541,8 @@ class Participation(models.Model):
     # EV-04 : rappels déjà envoyés (évite les doublons ; remis à zéro si la date change)
     rappel_j1_envoye = models.BooleanField("rappel J-1 envoyé", default=False)
     rappel_h2_envoye = models.BooleanField("rappel H-2 envoyé", default=False)
+    # EV-11 : invitation « Donnez votre avis » déjà envoyée (une seule fois)
+    invitation_avis_envoyee = models.BooleanField("invitation à donner un avis envoyée", default=False)
 
     class Meta:
         verbose_name = "participation"
@@ -534,6 +583,33 @@ class Participation(models.Model):
             | models.Q(date_inscription=self.date_inscription, pk__lt=self.pk)
         ).count()
         return avant + 1
+
+    @property
+    def total_attente(self):
+        """EV-07 : nombre total de personnes dans la liste d'attente de l'événement
+        (sert à afficher « 3e sur 5 »), sinon None."""
+        if not self.est_en_attente:
+            return None
+        return Participation.objects.filter(
+            evenement_id=self.evenement_id, statut=self.Statut.LISTE_ATTENTE,
+        ).count()
+
+    @property
+    def avis_existant(self):
+        """EV-11 : l'avis donné pour cette participation, ou None."""
+        try:
+            return self.avis
+        except AvisEvenement.DoesNotExist:
+            return None
+
+    @property
+    def peut_donner_avis(self):
+        """EV-11 : participation confirmée, présence validée, événement publié et terminé."""
+        evenement = self.evenement
+        return (
+            self.statut == self.Statut.CONFIRMEE and self.present
+            and evenement.est_publie and evenement.est_termine
+        )
 
     def clean(self):
         """Règles vérifiées aussi quand l'admin ajoute un participant à la main."""
@@ -585,6 +661,7 @@ class Notification(models.Model):
         LISTE_ATTENTE = "LISTE_ATTENTE", "Liste d'attente"
         PLACE_PROPOSEE = "PLACE_PROPOSEE", "Place disponible"
         PLACE_EXPIREE = "PLACE_EXPIREE", "Proposition expirée"
+        AVIS_DEMANDE = "AVIS_DEMANDE", "Donnez votre avis"
 
     destinataire = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -614,6 +691,98 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.get_type_display()} → {self.destinataire}"
+
+
+class AvisEvenement(models.Model):
+    """EV-11 — avis (note de 1 à 5 et commentaire) d'un participant présent
+    sur un événement terminé.
+
+    - un seul avis par participation (OneToOne) ;
+    - modifiable et supprimable par son auteur pendant 7 jours après sa création ;
+    - `sentiment` est réservé à l'analyse de sentiment (IA-06, sprint suivant).
+    """
+
+    NOTE_MIN = 1
+    NOTE_MAX = 5
+    LONGUEUR_COMMENTAIRE = 1000
+    DUREE_MODIFICATION = timedelta(days=7)
+
+    participation = models.OneToOneField(
+        Participation,
+        on_delete=models.CASCADE,
+        related_name="avis",
+        verbose_name="participation",
+    )
+    note = models.PositiveSmallIntegerField(
+        "note",
+        validators=[MinValueValidator(NOTE_MIN), MaxValueValidator(NOTE_MAX)],
+    )
+    commentaire = models.TextField("commentaire", blank=True)
+    # IA-06 : POSITIF / NEUTRE / NEGATIF, rempli par l'analyse de sentiment (vide pour l'instant)
+    sentiment = models.CharField("sentiment", max_length=10, blank=True)
+    created_at = models.DateTimeField("donné le", auto_now_add=True)
+    updated_at = models.DateTimeField("modifié le", auto_now=True)
+
+    class Meta:
+        verbose_name = "avis"
+        verbose_name_plural = "avis"
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(note__gte=1) & models.Q(note__lte=5),
+                name="ev_avis_note_1_5",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.note}/5 — {self.participation}"
+
+    @property
+    def modifiable_jusqua(self):
+        """Date limite de modification / suppression (création + 7 jours)."""
+        if not self.created_at:
+            return None
+        return self.created_at + self.DUREE_MODIFICATION
+
+    def est_modifiable(self, maintenant=None):
+        limite = self.modifiable_jusqua
+        return limite is None or (maintenant or timezone.now()) < limite
+
+    @property
+    def modifiable(self):
+        """Utilisable dans les templates : {% if avis.modifiable %}."""
+        return self.est_modifiable()
+
+    @property
+    def auteur_affiche(self):
+        """Prénom + initiale du nom (« Yasmine G. »), jamais l'e-mail complet."""
+        u = self.participation.utilisateur
+        prenom = (u.first_name or "").strip()
+        nom = (u.last_name or "").strip()
+        if prenom and nom:
+            return f"{prenom} {nom[0].upper()}."
+        if prenom or nom:
+            return prenom or nom
+        return "Participant"
+
+
+def avec_notes(queryset):
+    """EV-11 : ajoute à chaque événement `avis_moyenne` et `avis_nb` en une seule requête.
+
+    Sous-requêtes regroupées sur l'id de l'événement uniquement (pas de GROUP BY
+    sur le texte du commentaire ni sur la description : compatible Oracle).
+    """
+    base = (
+        AvisEvenement.objects.filter(participation__evenement=OuterRef("pk"))
+        .order_by()
+        .values("participation__evenement")
+    )
+    moyenne = base.annotate(m=Avg("note")).values("m")
+    nombre = base.annotate(n=Count("pk")).values("n")
+    return queryset.annotate(
+        avis_moyenne=Subquery(moyenne, output_field=FloatField()),
+        avis_nb=Coalesce(Subquery(nombre, output_field=IntegerField()), Value(0)),
+    )
 
 
 def avec_nb_inscrits(queryset):

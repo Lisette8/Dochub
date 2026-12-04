@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Evenement
+from .models import AvisEvenement, Evenement
 
 # Format des champs <input type="datetime-local"> du navigateur
 FORMAT_DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
@@ -184,3 +184,38 @@ class AnnulationForm(forms.Form):
             "placeholder": "Ex. : intervenant indisponible, salle fermée…", "autocomplete": "off",
         }),
     )
+
+
+class AvisForm(forms.Form):
+    """EV-11 — note de 1 à 5 étoiles (obligatoire) et commentaire facultatif (1000 caractères)."""
+
+    note = forms.TypedChoiceField(
+        label="Note",
+        choices=[(n, f"{n} étoile{'s' if n > 1 else ''}")
+                 for n in range(AvisEvenement.NOTE_MIN, AvisEvenement.NOTE_MAX + 1)],
+        coerce=int,
+        widget=forms.RadioSelect,
+        error_messages={
+            "required": "Choisissez une note de 1 à 5 étoiles.",
+            "invalid_choice": "Choisissez une note de 1 à 5 étoiles.",
+        },
+    )
+    commentaire = forms.CharField(
+        label="Commentaire",
+        required=False,
+        max_length=AvisEvenement.LONGUEUR_COMMENTAIRE,
+        widget=forms.Textarea(attrs={
+            "rows": 4, "maxlength": AvisEvenement.LONGUEUR_COMMENTAIRE,
+            "placeholder": "Ce que vous avez apprécié, ce qui pourrait être amélioré…",
+        }),
+        error_messages={
+            "max_length": f"Le commentaire ne doit pas dépasser {AvisEvenement.LONGUEUR_COMMENTAIRE} caractères.",
+        },
+    )
+
+    def premiere_erreur(self):
+        """Premier message d'erreur (affiché dans le bandeau de messages)."""
+        for erreurs in self.errors.values():
+            if erreurs:
+                return erreurs[0]
+        return "Avis invalide."

@@ -10,6 +10,7 @@ Partie commune (tout utilisateur connecté) :
 - confirmer_place / refuser_place : réponse à une place proposée (EV-07).
 - mes_inscriptions : inscriptions à venir et passées de l'utilisateur (EV-02).
 - notifications    : notifications in-app (EV-04).
+- avis_enregistrer / avis_supprimer : avis et note après l'événement (EV-11).
 
 Partie administration (rôle Administrateur uniquement) :
 - gestion          : tableau de tous les événements, avec statistiques (US-12).
@@ -41,9 +42,10 @@ from django.views.decorators.http import require_POST
 
 from users.permissions import admin_required
 
+from . import avis as avis_service
 from . import inscriptions, recherche, services
-from .forms import AnnulationForm, EvenementForm
-from .models import Evenement, Notification, Participation, avec_nb_inscrits
+from .forms import AnnulationForm, AvisForm, EvenementForm
+from .models import Evenement, Notification, Participation, avec_nb_inscrits, avec_notes
 from .templatetags.evenements_extras import couleur
 
 NB_PAR_JOUR = 2          # étiquettes affichées par case du calendrier
@@ -354,6 +356,13 @@ def detail(request, pk):
     est_admin = request.user.is_admin
     inscrits = set() if est_admin else _ids_inscrits(request.user)
     mes_participations = _mes_participations(request.user)
+    avis = avis_service.contexte_fiche(evenement, request.user)
+    if avis.get("peut_noter"):
+        mon_avis = avis["mon_avis"]
+        avis["form"] = AvisForm(initial={
+            "note": mon_avis.note if mon_avis else None,
+            "commentaire": mon_avis.commentaire if mon_avis else "",
+        })
     return render(request, "evenements/detail.html", {
         "evenement": evenement,
         "autres_a_venir": autres_a_venir,
@@ -366,6 +375,7 @@ def detail(request, pk):
                        if evenement.date_evenement else timezone.localdate().strftime("%Y-%m")),
         "page_courante": request.get_full_path(),
         "form_annulation": AnnulationForm() if est_admin else None,
+        "avis": avis,
     })
 
 
@@ -380,7 +390,7 @@ def mes_inscriptions(request):
         Participation.objects.filter(utilisateur=request.user)
         .exclude(statut=S.ANNULEE)
         .exclude(evenement__statut=Evenement.Statut.BROUILLON)
-        .select_related("evenement")
+        .select_related("evenement", "avis")
     )
     a_venir = list(participations.filter(evenement__date_evenement__gte=maintenant)
                    .order_by("evenement__date_evenement"))
@@ -431,7 +441,10 @@ def notification_ouvrir(request, pk):
         notif.lue = True
         notif.save(update_fields=["lue"])
     if notif.evenement_id and _evenements_visibles(request.user).filter(pk=notif.evenement_id).exists():
-        return redirect("evenements:detail", pk=notif.evenement_id)
+        url = reverse("evenements:detail", args=[notif.evenement_id])
+        if notif.type == Notification.Type.AVIS_DEMANDE:
+            url += "#avis"   # EV-11 : ouvre directement le bloc d'avis
+        return redirect(url)
     return redirect("evenements:notifications")
 
 
@@ -518,6 +531,50 @@ def refuser_place(request, pk):
 
 
 # ----------------------------------------------------------------------
+# Avis et note après l'événement (Utilisateur présent, POST uniquement) — EV-11
+# La logique métier est dans avis.py.
+# ----------------------------------------------------------------------
+@require_POST
+def avis_enregistrer(request, pk):
+    """Crée l'avis de l'utilisateur, ou modifie celui qu'il a déjà donné (7 jours)."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse("evenements:detail", args=[pk]))
+    retour = reverse("evenements:detail", args=[pk]) + "#avis"
+    form = AvisForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, form.premiere_erreur())
+        return redirect(retour)
+    try:
+        _, cree = avis_service.enregistrer_avis(
+            pk, request.user, form.cleaned_data["note"], form.cleaned_data["commentaire"],
+        )
+    except Evenement.DoesNotExist:
+        raise Http404("Événement introuvable.")
+    except avis_service.AvisImpossible as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    messages.success(request, "Merci, votre avis est enregistré." if cree else "Votre avis a été modifié.")
+    return redirect(retour)
+
+
+@require_POST
+def avis_supprimer(request, pk):
+    """Supprime l'avis de l'utilisateur (pendant les 7 jours qui suivent sa création)."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse("evenements:detail", args=[pk]))
+    retour = reverse("evenements:detail", args=[pk]) + "#avis"
+    try:
+        avis_service.supprimer_avis(pk, request.user)
+    except Evenement.DoesNotExist:
+        raise Http404("Événement introuvable.")
+    except avis_service.AvisImpossible as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    messages.success(request, "Votre avis a été supprimé.")
+    return redirect(retour)
+
+
+# ----------------------------------------------------------------------
 # Administration (rôle Administrateur uniquement)
 # ----------------------------------------------------------------------
 @admin_required
@@ -530,7 +587,7 @@ def gestion(request):
     recherche = request.GET.get("q", "").strip()
     categorie = _categorie_demandee(request)
 
-    tous = _evenements()
+    tous = avec_notes(_evenements())
     qs = tous
     if filtre == "a_venir":
         qs = qs.filter(date_evenement__gte=maintenant)
@@ -752,6 +809,7 @@ def participants(request, pk):
     inscriptions.expirer_propositions()
     evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
     qs, recherche, presence = _participants_filtres(request, evenement)
+    qs = qs.select_related("avis")   # EV-11 : colonne « Avis »
     tous = _participants(evenement)
     nb_total = tous.count()
     nb_presents = tous.filter(present=True).count()
@@ -773,6 +831,7 @@ def participants(request, pk):
             {"code": "absents", "libelle": FILTRES_PRESENCE["absents"], "nombre": nb_total - nb_presents},
         ],
         "taux_presence": round(nb_presents * 100 / nb_total) if nb_total else 0,
+        "stats_avis": avis_service.statistiques(evenement),
         "export_query": params.urlencode(),
         "page_courante": request.get_full_path(),
     })

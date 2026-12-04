@@ -96,6 +96,7 @@
                   <span class="badge {{ evt.etat_css }}">{{ evt.etat }}</span>
                   {% if evt.est_publie and evt.est_a_venir and evt.est_complet %}<span class="badge complet">Complet</span>
                   {% elif evt.est_publie and evt.est_a_venir and evt.presque_complet %}<span class="badge presque">Presque complet</span>{% endif %}
+                  {% if evt.est_termine and evt.avis_nb %}<span class="badge ev-note-badge" title="Note moyenne des participants">★ {{ evt.note_moyenne|note_fr }} · {{ evt.avis_nb }} avis</span>{% endif %}
                 </td>
                 <td class="right" data-label="Actions">
                   <div class="ev-icon-actions">

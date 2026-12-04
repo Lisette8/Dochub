@@ -40,7 +40,7 @@
         <span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>
         {% if est_inscrit %}<span class="badge inscrit">✓ Inscrit</span>
         {% elif ma_participation.est_proposee %}<span class="badge proposee">Place disponible pour vous</span>
-        {% elif ma_participation.est_en_attente %}<span class="badge attente">Liste d'attente · {{ ma_participation.position_attente|ordinal }}</span>{% endif %}
+        {% elif ma_participation.est_en_attente %}<span class="badge attente">Liste d'attente · {{ ma_participation.position_attente|ordinal }} sur {{ ma_participation.total_attente }}</span>{% endif %}
       </div>
       <h1{% if evenement.est_annule %} class="barre"{% endif %}>{{ evenement.titre }}</h1>
       <div class="ev-meta">
@@ -62,6 +62,9 @@
           <p class="ev-empty">Aucune description n'a été fournie pour cet événement.</p>
         {% endif %}
       </section>
+
+      {# EV-11 : avis et note (événement publié et terminé) #}
+      {% if avis.visible %}{% include "evenements/_avis.html" %}{% endif %}
 
       {% if user.is_admin %}
         {# Administrateur : organisateur, il voit le détail de chaque participant #}

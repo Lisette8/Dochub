@@ -3,6 +3,7 @@ et la commande `envoyer_rappels`.
 
 - EV-01 : transitions de statut (publier, annuler, rétablir) ;
 - EV-04 : notifications in-app + e-mail, rappels J-1 / H-2 ;
+  (les invitations « Donnez votre avis » d'EV-11 sont dans avis.py) ;
 - EV-05 : exports CSV, Excel et PDF de la liste des participants.
 
 La liste d'attente (EV-07) est dans inscriptions.py.
@@ -331,15 +332,17 @@ def envoyer_rappels(maintenant=None):
 
 
 def declencher_rappels_si_necessaire():
-    """Filet de sécurité sans planificateur : lance les rappels et l'expiration des places
-    proposées au plus toutes les 5 minutes lors de la navigation.
-    En production, préférez la commande `envoyer_rappels --boucle`."""
+    """Filet de sécurité sans planificateur : lance les rappels, l'expiration des places
+    proposées et les invitations à donner un avis (EV-11) au plus toutes les 5 minutes
+    lors de la navigation. En production, préférez la commande `envoyer_rappels --boucle`."""
     if cache.add(CLE_CACHE_RAPPELS, True, INTERVALLE_RAPPELS_AUTO):
         try:
+            from .avis import envoyer_invitations_avis
             from .inscriptions import expirer_propositions
 
             expirer_propositions()
             envoyer_rappels()
+            envoyer_invitations_avis()
         except Exception:  # un rappel raté ne doit jamais casser une page
             cache.delete(CLE_CACHE_RAPPELS)
 

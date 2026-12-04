@@ -892,6 +892,58 @@ body.ev-modal-ouvert { overflow: hidden; }
 }
 @keyframes evTourne { to { transform: rotate(360deg); } }
 @media (max-width: 480px) { .ev-modal-actions { flex-direction: column-reverse; } }
+
+/* ================= EV-07 : compte à rebours de la place proposée ================= */
+.ev-compte-rebours { font-weight: 700; color: var(--success); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ev-compte-rebours.urgent { color: #C2410C; }
+.ev-compte-rebours.depasse { color: var(--danger); }
+
+/* ================= EV-11 : avis et note après l'événement ================= */
+.ev-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.ev-etoiles { color: #F59E0B; letter-spacing: 1px; white-space: nowrap; }
+.ev-avis-moyenne { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .95rem; }
+.ev-avis-moyenne .ev-etoiles { font-size: 1.15rem; }
+.ev-avis-moi { margin: 4px 0 18px; padding: 14px 16px; border-radius: 14px; background: #FAFAFF; border: 1px solid var(--border); }
+.ev-avis-moi h3 { margin: 0 0 10px; font-size: .98rem; }
+.ev-avis-fige { display: flex; flex-direction: column; gap: 4px; }
+.ev-avis-fige .ev-etoiles { font-size: 1.2rem; }
+.ev-avis-fige p { margin: 4px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.ev-etoiles-saisie { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+.ev-etoiles-saisie legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: .88rem; }
+.ev-etoiles-choix { display: inline-flex; flex-direction: row-reverse; gap: 2px; }
+.ev-etoiles-choix input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ev-etoiles-choix label {
+  font-size: 1.9rem; line-height: 1; color: #D1D5DB; cursor: pointer; padding: 0 2px;
+  transition: color .12s, transform .12s;
+}
+.ev-etoiles-choix label:hover,
+.ev-etoiles-choix label:hover ~ label,
+.ev-etoiles-choix input:checked ~ label { color: #F59E0B; }
+.ev-etoiles-choix label:hover { transform: scale(1.12); }
+.ev-etoiles-choix input:focus-visible + label { outline: 2px solid var(--brume); border-radius: 6px; }
+.ev-avis-form .ev-field textarea { min-height: 84px; }
+.ev-compteur { font-weight: 500; color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
+.ev-compteur.limite { color: var(--danger); }
+.ev-avis-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ev-avis-actions .ev-help { margin-top: 0; }
+.ev-avis-supprimer { margin-top: 10px; }
+.ev-avis-repartition { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; max-width: 420px; }
+.ev-avis-ligne { display: grid; grid-template-columns: 38px 1fr 28px; align-items: center; gap: 10px; font-size: .82rem; color: var(--text-2); }
+.ev-avis-niveau { white-space: nowrap; }
+.ev-avis-nb { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ev-avis-barre { height: 8px; background: #FEF3C7; }
+.ev-avis-barre span { background: #F59E0B; }
+.ev-avis-liste { list-style: none; margin: 0; padding: 0; }
+.ev-avis-item { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.ev-avis-corps { flex: 1; min-width: 0; }
+.ev-avis-entete { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .9rem; }
+.ev-avis-corps p { margin: 4px 0 0; color: var(--text-2); font-size: .9rem; overflow-wrap: anywhere; }
+.badge.ev-note-badge { background: #FEF3C7; color: #B45309; font-weight: 700; white-space: nowrap; }
+.badge.ev-avis-cta { background: var(--indigo); color: #fff; font-weight: 600; }
+a.badge.ev-avis-cta:hover { background: var(--lavande); color: #fff; }
+a.badge.ev-note-badge:hover { background: #FDE68A; }
+.ev-historique-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#avis { scroll-margin-top: 90px; }
 </style>
 
 <script>
@@ -984,5 +1036,51 @@ body.ev-modal-ouvert { overflow: hidden; }
       e.preventDefault();
       ouvrir(form);
     }, true);
+  })();
+</script>
+
+<script>
+  // EV-07 : compte à rebours des places proposées (data-echeance="date ISO").
+  // EV-11 : compteur de caractères du commentaire d'avis (data-compteur-pour="id du champ").
+  (function () {
+    function majComptesARebours() {
+      var elements = document.querySelectorAll("[data-echeance]");
+      for (var i = 0; i < elements.length; i++) {
+        var el = elements[i], fin = new Date(el.getAttribute("data-echeance")).getTime();
+        if (isNaN(fin)) { continue; }
+        var s = Math.floor((fin - Date.now()) / 1000);
+        if (s <= 0) {
+          el.textContent = "Délai dépassé";
+          el.classList.add("depasse");
+          continue;
+        }
+        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+        el.textContent = h ? h + " h " + (m < 10 ? "0" : "") + m + " min" : Math.max(m, 1) + " min";
+        el.classList.toggle("urgent", s < 3 * 3600);
+      }
+    }
+
+    function brancherCompteurs() {
+      var compteurs = document.querySelectorAll("[data-compteur-pour]");
+      for (var i = 0; i < compteurs.length; i++) {
+        (function (compteur) {
+          var champ = document.getElementById(compteur.getAttribute("data-compteur-pour"));
+          if (!champ) { return; }
+          var max = parseInt(champ.getAttribute("maxlength"), 10) || 1000;
+          function maj() {
+            compteur.textContent = champ.value.length + " / " + max;
+            compteur.classList.toggle("limite", champ.value.length >= max);
+          }
+          champ.addEventListener("input", maj);
+          maj();
+        })(compteurs[i]);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      majComptesARebours();
+      if (document.querySelector("[data-echeance]")) { setInterval(majComptesARebours, 30000); }
+      brancherCompteurs();
+    });
   })();
 </script>

@@ -15,6 +15,10 @@ urlpatterns = [
     path("<int:pk>/refuser-place/", views.refuser_place, name="refuser_place"),
     path("mes-inscriptions/", views.mes_inscriptions, name="mes_inscriptions"),
 
+    # Avis et note après l'événement (EV-11)
+    path("<int:pk>/avis/", views.avis_enregistrer, name="avis_enregistrer"),
+    path("<int:pk>/avis/supprimer/", views.avis_supprimer, name="avis_supprimer"),
+
     # Notifications (EV-04)
     path("notifications/", views.notifications, name="notifications"),
     path("notifications/tout-lire/", views.notifications_tout_lire, name="notifications_tout_lire"),

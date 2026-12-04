@@ -76,6 +76,7 @@ def icone_notification(notification):
         "LISTE_ATTENTE": "clock",
         "PLACE_PROPOSEE": "check",
         "PLACE_EXPIREE": "x",
+        "AVIS_DEMANDE": "sparkle",
     }.get(notification.type, "bell")
 
 
@@ -93,3 +94,37 @@ def ordinal(n):
     if not n:
         return ""
     return "1re" if n == 1 else f"{n}e"
+
+
+@register.filter
+def note_fr(valeur):
+    """EV-11 : 4.3 -> "4,3" (virgule décimale française)."""
+    if valeur is None or valeur == "":
+        return ""
+    return f"{float(valeur):.1f}".replace(".", ",")
+
+
+@register.filter
+def etoiles(valeur):
+    """EV-11 : note -> 5 étoiles pleines / vides, arrondie à l'étoile la plus proche."""
+    try:
+        pleines = int(float(valeur) + 0.5)
+    except (TypeError, ValueError):
+        pleines = 0
+    pleines = max(0, min(pleines, 5))
+    return "★" * pleines + "☆" * (5 - pleines)
+
+
+@register.filter
+def jusqua(valeur):
+    """EV-07 : temps restant avant une date (« 5 h 12 min », « 45 min »), ou "" si passée."""
+    if not valeur:
+        return ""
+    secondes = int((valeur - timezone.now()).total_seconds())
+    if secondes <= 0:
+        return ""
+    heures, reste = divmod(secondes, 3600)
+    minutes = reste // 60
+    if heures:
+        return f"{heures} h {minutes:02d} min"
+    return f"{max(minutes, 1)} min"

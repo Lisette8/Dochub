@@ -80,10 +80,15 @@
               <div class="ev-item-body">
                 <a class="ev-item-title" href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a>
                 <div class="ev-meta"><span>{{ evt.date_evenement|date:"d/m/Y" }}</span></div>
-                <div>
+                <div class="ev-historique-badges">
                   {% if evt.est_annule %}<span class="badge annule">Annulé</span>
                   {% elif p.present %}<span class="badge inscrit">✓ Présent</span>
                   {% else %}<span class="badge passe">Présence non pointée</span>{% endif %}
+                  {# EV-11 : avis donné ou à donner #}
+                  {% with mon_avis=p.avis_existant %}
+                    {% if mon_avis %}<a class="badge ev-note-badge" href="{% url 'evenements:detail' evt.pk %}#avis" title="Mon avis">★ {{ mon_avis.note }}/5</a>
+                    {% elif p.peut_donner_avis %}<a class="badge ev-avis-cta" href="{% url 'evenements:detail' evt.pk %}#avis">Donner mon avis</a>{% endif %}
+                  {% endwith %}
                 </div>
               </div>
             </div>

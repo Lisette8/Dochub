@@ -48,6 +48,12 @@
       <div class="stat-value">{{ attente|length }}</div>
       <div class="stat-hint">{% if evenement.nombre_proposees %}{{ evenement.nombre_proposees }} place{{ evenement.nombre_proposees|pluralize }} proposée{{ evenement.nombre_proposees|pluralize }}{% else %}ordre d'arrivée{% endif %}</div>
     </div>
+    {# EV-11 : note moyenne des participants #}
+    <div class="card stat ev-hover">
+      <div class="stat-top">Note moyenne <span class="stat-icon">{% include "partials/icon.html" with name="sparkle" %}</span></div>
+      <div class="stat-value">{% if stats_avis.nb %}{{ stats_avis.moyenne|note_fr }} / 5{% else %}—{% endif %}</div>
+      <div class="stat-hint">{{ stats_avis.nb }} avis</div>
+    </div>
   </div>
 
   <section class="card ev-hover">
@@ -79,6 +85,7 @@
               <th>E-mail</th>
               <th>Inscrit le</th>
               <th>Présence</th>
+              <th>Avis</th>
               <th class="right">Actions</th>
             </tr>
           </thead>
@@ -104,6 +111,12 @@
                       <button type="submit" class="ev-presence" title="Cliquer pour marquer présent">Non pointé</button>
                     {% endif %}
                   </form>
+                </td>
+                <td data-label="Avis">
+                  {% with avis_p=p.avis_existant %}
+                    {% if avis_p %}<span class="ev-etoiles" title="{{ avis_p.commentaire|truncatechars:120 }}" aria-label="{{ avis_p.note }} sur 5">{{ avis_p.note|etoiles }}</span>
+                    {% else %}<span class="muted">—</span>{% endif %}
+                  {% endwith %}
                 </td>
                 <td class="right" data-label="Actions">
                   <form method="post" action="{% url 'evenements:retirer' p.pk %}"
@@ -163,7 +176,7 @@
                 <td data-label="État">
                   {% if p.est_proposee %}
                     <span class="badge proposee">Place proposée</span>
-                    <div class="ev-help">jusqu'au {{ p.expiration_proposition|date:"d/m à H:i" }}</div>
+                    <div class="ev-help">jusqu'au {{ p.expiration_proposition|date:"d/m à H:i" }} · <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></div>
                   {% else %}
                     <span class="badge attente">En attente</span>
                   {% endif %}

@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from . import inscriptions, services
-from .models import Evenement, Notification, Participation, avec_nb_inscrits
+from .models import AvisEvenement, Evenement, Notification, Participation, avec_nb_inscrits
 
 
 class PeriodeEvenementFilter(admin.SimpleListFilter):
@@ -207,7 +207,7 @@ class ParticipationAdmin(admin.ModelAdmin):
     """Gestion de toutes les inscriptions aux événements (US-28) et de la liste d'attente (EV-07)."""
 
     list_display = ("utilisateur", "evenement", "statut", "date_inscription", "expiration_proposition",
-                    "present", "rappel_j1_envoye", "rappel_h2_envoye")
+                    "present", "rappel_j1_envoye", "rappel_h2_envoye", "invitation_avis_envoyee")
     list_editable = ("present",)
     list_filter = ("statut", "present", "rappel_j1_envoye", "rappel_h2_envoye", "evenement", "date_inscription")
     search_fields = (
@@ -232,6 +232,34 @@ class NotificationAdmin(admin.ModelAdmin):
     readonly_fields = ("destinataire", "evenement", "type", "titre", "message", "created_at")
     date_hierarchy = "created_at"
     list_per_page = 30
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(AvisEvenement)
+class AvisEvenementAdmin(admin.ModelAdmin):
+    """Avis des participants (EV-11) : consultation et modération."""
+
+    list_display = ("evenement", "auteur", "note", "created_at", "updated_at")
+    list_filter = ("note", "created_at")
+    search_fields = (
+        "participation__evenement__titre", "participation__utilisateur__email",
+        "participation__utilisateur__last_name", "commentaire",
+    )
+    list_select_related = ("participation__evenement", "participation__utilisateur")
+    readonly_fields = ("participation", "created_at", "updated_at")
+    date_hierarchy = "created_at"
+    list_per_page = 30
+
+    @admin.display(description="événement", ordering="participation__evenement__titre")
+    def evenement(self, obj):
+        return obj.participation.evenement.titre
+
+    @admin.display(description="auteur", ordering="participation__utilisateur__last_name")
+    def auteur(self, obj):
+        u = obj.participation.utilisateur
+        return u.get_full_name() or u.email
 
     def has_add_permission(self, request):
         return False

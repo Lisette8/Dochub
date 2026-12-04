@@ -42,7 +42,8 @@
         {# EV-07 : une place s'est libérée pour cette personne #}
         <div class="ev-proposition">
           <span class="badge proposee">{% include "partials/icon.html" with name="bell" %} Place disponible pour vous</span>
-          <span class="ev-proposition-delai">À confirmer avant le {{ p.expiration_proposition|date:"d/m à H:i" }}</span>
+          <span class="ev-proposition-delai">À confirmer avant le {{ p.expiration_proposition|date:"d/m à H:i" }}
+            · <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}" aria-live="polite">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></span>
           <div class="ev-proposition-boutons">
             <form method="post" action="{% url 'evenements:confirmer_place' evt.pk %}">
               {% csrf_token %}
@@ -61,7 +62,7 @@
         </div>
 
       {% elif p.est_en_attente and evt.est_a_venir %}
-        <span class="badge attente">{% include "partials/icon.html" with name="clock" %} Liste d'attente · {{ p.position_attente|ordinal }}</span>
+        <span class="badge attente">{% include "partials/icon.html" with name="clock" %} Liste d'attente · {{ p.position_attente|ordinal }} sur {{ p.total_attente }}</span>
         <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
               data-confirm="Vous perdrez votre position actuelle ({{ p.position_attente|ordinal }}) dans la liste d'attente."
               data-confirm-titre="Quitter la liste d'attente ?" data-confirm-cible="{{ evt.titre }}"
