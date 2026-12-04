@@ -4,15 +4,31 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views import View
+
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
-from .forms import CommentaireForm, TicketForm
-from .models import Ticket
+from .forms import (
+    AdminCommentaireForm, AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm,
+)
+from .models import Commentaire, Ticket
+
+from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Q, Value, When
+
+from users.permissions import AdminRequiredMixin
+from users.models import User
 
 
-
-
-
+CLOS = [Ticket.Statut.RESOLU, Ticket.Statut.FERME]
+CARTES = {  # statut: (libellé, icône, fond, texte, explication)
+    "OUVERT": ("Ouverts", "support", "#FEE2E2", "#E11D48", "À traiter"),
+    "EN_COURS": ("En cours", "clock", "#FEF3C7", "#D97706", "Pris en charge"),
+    "EN_ATTENTE": ("En attente", "users", "#E0F2FE", "#0284C7", "Réponse du client attendue"),
+    "RESOLU": ("Résolus", "check", "#DCFCE7", "#16A34A", "Problème traité"),
+}
+# Aucune réponse publique d'un autre que l'auteur du ticket
+SANS_REPONSE = ~Exists(
+    Commentaire.objects.filter(ticket=OuterRef("pk"), interne=False).exclude(auteur=OuterRef("auteur"))
+)
 
 class TicketListView(LoginRequiredMixin, ListView):
     model = Ticket
@@ -47,7 +63,7 @@ class TicketDetailView(LoginRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["commentaires"] = self.object.commentaires.select_related("auteur")
+        context["commentaires"] = self.object.commentaires.filter(interne=False).select_related("auteur")
         context["form_reponse"] = CommentaireForm()
         return context
 
@@ -82,8 +98,8 @@ class TicketReplyView(LoginRequiredMixin, View):
         # Seul l'auteur du ticket peut y répondre (sinon 404)
         ticket = get_object_or_404(Ticket, pk=pk, auteur=request.user)
 
-        if ticket.statut == Ticket.Statut.FERME:
-            messages.error(request, "Ce ticket est fermé : vous ne pouvez plus y répondre.")
+        if ticket.statut == Ticket.Statut.FERME or ticket.archive:
+            messages.error(request, "Ce ticket est fermé ou archivé : vous ne pouvez plus y répondre.")
             return redirect("support:detail", pk=pk)
 
         form = CommentaireForm(request.POST)
@@ -95,5 +111,168 @@ class TicketReplyView(LoginRequiredMixin, View):
             ticket.maj_statut_apres_reponse(par_admin=False)
             messages.success(request, "Votre réponse a bien été envoyée.")
         else:
-            messages.error(request, "Votre message est vide.")
+            err = form.errors.get("contenu", ["Votre message est invalide."])[0]
+            messages.error(request, err)
         return redirect("support:detail", pk=pk)
+
+
+
+class AdminTicketListView(AdminRequiredMixin, ListView):
+    template_name = "support/admin_liste.html"
+    context_object_name = "tickets"
+    paginate_by = 15
+
+    def get_queryset(self):
+        qs = Ticket.objects.select_related("auteur", "assigne_a")
+        self.filtre = TicketFiltreForm(self.request.GET)
+        if self.filtre.is_valid():
+            d = self.filtre.cleaned_data
+            if d["archives"] == "oui":
+                qs = qs.filter(archive=True)
+            elif d["archives"] != "tous":
+                qs = qs.filter(archive=False)
+            if d["q"]:
+                qs = qs.filter(
+                    Q(titre__icontains=d["q"])
+                    | Q(description__icontains=d["q"])
+                    | Q(auteur__email__icontains=d["q"])
+                )
+            if d["statut"]:
+                qs = qs.filter(statut=d["statut"])
+            if d["priorite"]:
+                qs = qs.filter(priorite=d["priorite"])
+            if d["categorie"]:
+                qs = qs.filter(categorie=d["categorie"])
+                if d["assigne"] == "none":
+                    qs = qs.filter(assigne_a__isnull=True)
+                elif d["assigne"]:
+                    qs = qs.filter(assigne_a_id=d["assigne"])
+                if d["depuis"]:
+                    qs = qs.filter(created_at__date__gte=d["depuis"])
+                if d["jusqua"]:
+                    qs = qs.filter(created_at__date__lte=d["jusqua"])
+                if d["sans_reponse"]:
+                    qs = qs.exclude(statut__in=CLOS).filter(SANS_REPONSE)
+                if d["tri"] == "priorite":
+                    rang = Case(
+                        *[When(priorite=p, then=Value(i)) for i, p in enumerate(Ticket.Priorite.values)],
+                        output_field=IntegerField(),
+                    )
+                    return qs.annotate(rang=rang).order_by("-rang", "-created_at")
+                if d["tri"] == "anciens":
+                    return qs.order_by("created_at")
+            return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filtre"] = self.filtre
+        params = self.request.GET.copy()
+        params.pop("page", None)
+        context["querystring"] = params.urlencode()  # garde les filtres d'une page à l'autre
+        par_statut = dict(Ticket.objects.filter(archive=False).order_by().values_list("statut").annotate(Count("id")))
+        context["compteurs"] = [(valeur, *carte, par_statut.get(valeur, 0)) for valeur, carte in CARTES.items()]
+        context["nb_sans_reponse"] = Ticket.objects.exclude(statut__in=CLOS).filter(SANS_REPONSE).count()
+        return context
+
+
+class AdminTicketDetailView(AdminRequiredMixin, DetailView):
+    queryset = Ticket.objects.select_related("auteur", "assigne_a")
+    template_name = "support/admin_detail.html"
+    context_object_name = "ticket"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["commentaires"] = self.object.commentaires.select_related("auteur")
+        context["form_reponse"] = AdminCommentaireForm()
+        context["admins"] = User.objects.filter(role=User.Role.ADMIN)
+        return context
+
+
+class AdminTicketReplyView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+
+        if ticket.statut == Ticket.Statut.FERME or ticket.archive:
+            messages.error(request, "Ce ticket est fermé ou archivé : rouvrez-le (ou désarchivez-le) avant de répondre.")
+            return redirect("support:gestion_detail", pk=pk)
+
+        form = AdminCommentaireForm(request.POST)
+        if form.is_valid():
+            commentaire = form.save(commit=False)
+            commentaire.ticket = ticket
+            commentaire.auteur = request.user
+            commentaire.save()
+            if commentaire.interne:
+                messages.success(request, "Note interne enregistrée (invisible pour le client).")
+            else:
+                if ticket.assigne_a_id is None:
+                    ticket.assigner(request.user)  # la première réponse vaut prise en charge
+                if ticket.maj_statut_apres_reponse(par_admin=True):
+                    messages.success(
+                        request,
+                        f"Réponse envoyée : le ticket passe à « {ticket.get_statut_display()} ».",
+                    )
+                else:
+                    messages.success(request, "Réponse envoyée.")
+        else:
+            err = form.errors.get("contenu", ["Votre message est invalide."])[0]
+            messages.error(request, err)
+        return redirect("support:gestion_detail", pk=pk)
+
+
+class AdminTicketModifierView(AdminRequiredMixin, UpdateView):
+    """Permet à l'administrateur de modifier l'ensemble des champs d'un ticket."""
+    model = Ticket
+    form_class = AdminTicketModifierForm
+    template_name = "support/admin_modifier.html"
+    context_object_name = "ticket"
+
+    def form_valid(self, form):
+        ticket = form.save()
+        messages.success(self.request, f"Le ticket #{ticket.pk} « {ticket.titre} » a été modifié avec succès.")
+        return redirect("support:gestion_detail", pk=ticket.pk)
+
+
+class AdminTicketStatutView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        if ticket.changer_statut(request.POST.get("statut")):
+            messages.success(request, f"Le ticket passe à « {ticket.get_statut_display()} ».")
+        else:
+            messages.error(request, "Ce changement de statut n'est pas autorisé.")
+        return redirect("support:gestion_detail", pk=pk)
+
+
+class AdminTicketAssignerView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        choix = request.POST.get("assigne", "")
+        admin = User.objects.filter(role=User.Role.ADMIN, pk=choix).first() if choix.isdigit() else None
+        if choix and admin is None:
+            messages.error(request, "Administrateur introuvable.")
+            return redirect("support:gestion_detail", pk=pk)
+        ticket.assigner(admin)
+        messages.success(
+            request,
+            f"Ticket assigné à {admin.get_full_name()}." if admin else "Le ticket n'est plus assigné.",
+        )
+        return redirect("support:gestion_detail", pk=pk)
+
+
+class AdminTicketArchiverView(AdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        archiver = request.POST.get("archive") == "1"
+        if ticket.archiver(archiver):
+            messages.success(request, "Ticket archivé." if archiver else "Ticket désarchivé.")
+        else:
+            messages.error(request, "Seul un ticket résolu ou fermé peut être archivé.")
+        return redirect("support:gestion_detail", pk=pk)

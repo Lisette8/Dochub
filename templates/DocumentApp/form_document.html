@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Modifier {{ object.titreDocument }}{% else %}Ajouter un document{% endif %} — DocHub{% endblock %}
+{% block nav_documents_admin %}active{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% if object %}Modifier les métadonnées{% else %}Ajouter un document{% endif %}</h1>
+    <p><a href="{% url 'DocumentApp:gestion' %}">← Retour à la gestion</a></p>
+  </div>
+</div>
+
+{% include "DocumentApp/gestion_form.html" with form=form object=object %}
+{% endblock %}

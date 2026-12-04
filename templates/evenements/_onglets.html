@@ -1,0 +1,15 @@
+{% load evenements_extras %}
+{# Onglets du module Événements. Variable : onglet ("calendrier", "inscriptions", "notifications", "gestion"). #}
+<nav class="ev-tabs" aria-label="Navigation du module Événements">
+  <a href="{% url 'evenements:liste' %}" class="{% if onglet == 'calendrier' %}active{% endif %}">{% include "partials/icon.html" with name="calendar" %} Calendrier</a>
+  {% if user.is_admin %}
+    <a href="{% url 'evenements:gestion' %}" class="{% if onglet == 'gestion' %}active{% endif %}">{% include "partials/icon.html" with name="shield" %} Gestion</a>
+  {% else %}
+    <a href="{% url 'evenements:mes_inscriptions' %}" class="{% if onglet == 'inscriptions' %}active{% endif %}">{% include "partials/icon.html" with name="check" %} Mes inscriptions</a>
+    {% nb_notifications_non_lues user as nb_non_lues %}
+    <a href="{% url 'evenements:notifications' %}" class="{% if onglet == 'notifications' %}active{% endif %}">
+      {% include "partials/icon.html" with name="bell" %} Notifications
+      {% if nb_non_lues %}<span class="ev-pastille" aria-label="{{ nb_non_lues }} non lue{{ nb_non_lues|pluralize }}">{{ nb_non_lues }}</span>{% endif %}
+    </a>
+  {% endif %}
+</nav>

@@ -50,18 +50,11 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'actualites',
 
+    'DocumentApp',
     'support',
-
-
     'statistiques',
-    
-
-
-
      # Apps DocHub
     'evenements',
-
-
     # Librairies
     'rest_framework',
     'rest_framework_simplejwt',
@@ -166,6 +159,9 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
 
 
 # Email
