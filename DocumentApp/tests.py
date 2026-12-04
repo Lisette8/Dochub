@@ -1,10 +1,22 @@
+import uuid
+from io import BytesIO
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from pypdf import PdfWriter
+from qdrant_client import models
 
 from users.testing import make_user
 
+from . import qdrant_admin
 from .models import Document
+from .rag import index_document
+from rag.embedder import CollectionDimensionMismatch, QdrantIndexer
 
 
 User = get_user_model()
@@ -21,8 +33,11 @@ class DocumentPermissionTests(TestCase):
         self.update_url = reverse("DocumentApp:modifier", args=[self.document.pk])
         self.delete_url = reverse("DocumentApp:supprimer", args=[self.document.pk])
         self.list_url = reverse("DocumentApp:liste")
-        self.simple_user = make_user()
-        self.admin = make_user(role=User.Role.ADMIN)
+        self.simple_user = make_user(email=f"doc-user-{uuid.uuid4().hex}@test.invalid")
+        self.admin = make_user(
+            email=f"doc-admin-{uuid.uuid4().hex}@test.invalid",
+            role=User.Role.ADMIN,
+        )
 
     def test_anonymous_is_redirected_to_login(self):
         urls = (self.detail_url, self.create_url, self.update_url)
@@ -49,39 +64,742 @@ class DocumentPermissionTests(TestCase):
     def test_admin_can_create_detail_update_and_delete_document(self):
         self.client.force_login(self.admin)
 
-        response = self.client.post(
-            self.create_url,
-            {"titreDocument": "Nouveau document", "descDocument": "Nouvelle description"},
-        )
-        created = Document.objects.get(titreDocument="Nouveau document")
-        self.assertRedirects(
-            response,
-            reverse("DocumentApp:detail", args=[created.pk]),
-        )
-        self.assertEqual(
-            self.client.get(reverse("DocumentApp:detail", args=[created.pk])).status_code,
-            200,
-        )
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                response = self.client.post(
+                    self.create_url,
+                    {
+                        "titreDocument": "Nouveau document",
+                        "type_document": Document.TypeDocument.TEXTE,
+                        "thematique": Document.Thematique.TECHNIQUE,
+                        "descDocument": "Nouvelle description",
+                        "fichier": SimpleUploadedFile("document.txt", b"Texte du document."),
+                    },
+                )
+                created = Document.objects.get(titreDocument="Nouveau document")
+                self.assertRedirects(response, reverse("DocumentApp:gestion"))
+                self.assertEqual(
+                    self.client.get(reverse("DocumentApp:detail", args=[created.pk])).status_code,
+                    200,
+                )
 
-        response = self.client.post(
-            reverse("DocumentApp:modifier", args=[created.pk]),
-            {"titreDocument": "Document modifié", "descDocument": "Description modifiée"},
-        )
-        created.refresh_from_db()
-        self.assertEqual(created.titreDocument, "Document modifié")
-        self.assertRedirects(
-            response,
-            reverse("DocumentApp:detail", args=[created.pk]),
-        )
+                response = self.client.post(
+                    reverse("DocumentApp:modifier", args=[created.pk]),
+                    {
+                        "titreDocument": "Document modifié",
+                        "type_document": Document.TypeDocument.TEXTE,
+                        "thematique": Document.Thematique.TECHNIQUE,
+                        "descDocument": "Description modifiée",
+                    },
+                )
+                created.refresh_from_db()
+                self.assertEqual(created.titreDocument, "Document modifié")
+                self.assertRedirects(response, reverse("DocumentApp:gestion"))
 
-        response = self.client.post(
-            reverse("DocumentApp:supprimer", args=[created.pk]),
-        )
-        self.assertRedirects(response, self.list_url)
-        self.assertFalse(Document.objects.filter(pk=created.pk).exists())
+                response = self.client.post(
+                    reverse("DocumentApp:supprimer", args=[created.pk]),
+                )
+                self.assertRedirects(response, reverse("DocumentApp:gestion"))
+                self.assertFalse(Document.objects.filter(pk=created.pk).exists())
 
     def test_simple_user_can_open_document_list(self):
         self.client.force_login(self.simple_user)
         response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Document test")
+
+
+class DocumentRagIntegrationTests(TestCase):
+    def test_local_qdrant_url_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "HTTPS endpoint"):
+            QdrantIndexer(
+                url="http://localhost:6333",
+                api_key="test-key",
+            )
+
+    def test_upload_view_indexes_document_after_save(self):
+        admin = make_user(
+            email=f"rag-admin-{uuid.uuid4().hex}@test.invalid",
+            role=User.Role.ADMIN,
+        )
+        self.client.force_login(admin)
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                with patch("DocumentApp.signals.index_document") as index_document_mock:
+                    with self.captureOnCommitCallbacks(execute=True):
+                        response = self.client.post(
+                            reverse("DocumentApp:gestion_ajouter"),
+                            {
+                                "titreDocument": "Guide de sécurité",
+                                "type_document": Document.TypeDocument.TEXTE,
+                                "thematique": Document.Thematique.TECHNIQUE,
+                                "descDocument": "Procédure interne.",
+                                "fichier": SimpleUploadedFile(
+                                    "guide.txt",
+                                    b"Document content for semantic indexing.",
+                                ),
+                            },
+                        )
+
+        document = Document.objects.get(titreDocument="Guide de sécurité")
+        self.assertRedirects(response, reverse("DocumentApp:gestion"))
+        index_document_mock.assert_called_once_with(document)
+
+    def test_index_document_extracts_upload_and_replaces_qdrant_chunks(self):
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                document = Document.objects.create(
+                    titreDocument="Guide de sécurité",
+                    descDocument="Procédure interne.",
+                    type_document=Document.TypeDocument.TEXTE,
+                    thematique=Document.Thematique.TECHNIQUE,
+                    fichier=SimpleUploadedFile(
+                        "guide.txt",
+                        b"Document content for semantic indexing and retrieval.",
+                    ),
+                )
+                with patch("DocumentApp.rag.QdrantIndexer") as indexer_class:
+                    indexer_class.return_value.replace_document_chunks.return_value = 1
+                    indexed = index_document(document)
+
+        self.assertEqual(indexed, 1)
+        document_id, chunks = (
+            indexer_class.return_value.replace_document_chunks.call_args.args
+        )
+        self.assertEqual(document_id, document.pk)
+        self.assertEqual(len(chunks), 1)
+        self.assertEqual(chunks[0]["metadata"]["type_document"], "TXT")
+        self.assertEqual(chunks[0]["metadata"]["document_id"], document.pk)
+        self.assertIn("Document content", chunks[0]["text"])
+
+    def test_index_document_extracts_and_indexes_markdown_upload(self):
+        content = (
+            b"# Guide\n\nThis markdown content is long enough to make a searchable chunk."
+        )
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                document = Document.objects.create(
+                    titreDocument="Guide Markdown",
+                    fichier=SimpleUploadedFile("guide.markdown", content),
+                )
+                with patch("DocumentApp.rag.QdrantIndexer") as indexer_class:
+                    indexer_class.return_value.replace_document_chunks.return_value = 1
+                    indexed = index_document(document)
+
+        self.assertEqual(indexed, 1)
+        chunks = (
+            indexer_class.return_value.replace_document_chunks.call_args.args[1]
+        )
+        self.assertEqual(chunks[0]["metadata"]["file_type"], "markdown")
+        self.assertIn("searchable chunk", chunks[0]["text"])
+
+    def test_index_document_without_file_deletes_existing_chunks_without_error(self):
+        document = Document.objects.create(titreDocument="Sans fichier")
+
+        with patch("DocumentApp.rag.QdrantIndexer") as indexer_class:
+            for file_value in ("", None):
+                document.fichier = file_value
+                with self.assertNoLogs("DocumentApp.rag", level="ERROR"):
+                    self.assertEqual(index_document(document), 0)
+
+        self.assertEqual(indexer_class.return_value.delete_document.call_count, 2)
+        indexer_class.return_value.delete_document.assert_called_with(document.pk)
+
+    def test_index_document_without_extractable_pdf_text_warns_and_deletes_chunks(self):
+        pdf = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=72, height=72)
+        writer.write(pdf)
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                document = Document.objects.create(
+                    titreDocument="PDF scanné",
+                    fichier=SimpleUploadedFile(
+                        "scanned.pdf",
+                        pdf.getvalue(),
+                        content_type="application/pdf",
+                    ),
+                )
+                with patch("DocumentApp.rag.QdrantIndexer") as indexer_class:
+                    with self.assertLogs("DocumentApp.rag", level="WARNING") as logs:
+                        self.assertEqual(index_document(document), 0)
+
+        self.assertIn(str(document.pk), "\n".join(logs.output))
+        indexer_class.return_value.delete_document.assert_called_once_with(document.pk)
+
+
+class DocumentIndexingSignalTests(TestCase):
+    def test_creation_indexes_saved_document_after_commit(self):
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                with patch("DocumentApp.signals.index_document") as index_mock:
+                    with self.captureOnCommitCallbacks(execute=True):
+                        document = Document.objects.create(
+                            titreDocument="Document signal",
+                            fichier=SimpleUploadedFile(
+                                "signal.txt",
+                                b"Content long enough to make a useful searchable chunk.",
+                            ),
+                        )
+
+        index_mock.assert_called_once()
+        indexed_document = index_mock.call_args.args[0]
+        self.assertEqual(indexed_document.pk, document.pk)
+        self.assertIsNot(indexed_document, document)
+
+    def test_file_update_indexes_after_commit(self):
+        document = Document.objects.create(titreDocument="Document modifié")
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                with patch("DocumentApp.signals.index_document") as index_mock:
+                    with self.captureOnCommitCallbacks(execute=True):
+                        document.fichier = SimpleUploadedFile(
+                            "updated.txt",
+                            b"Updated content long enough to index as a chunk.",
+                        )
+                        document.save(update_fields=["fichier"])
+
+        index_mock.assert_called_once()
+        self.assertEqual(index_mock.call_args.args[0].pk, document.pk)
+
+    def test_metadata_update_without_file_is_not_indexed(self):
+        document = Document.objects.create(titreDocument="Document initial")
+        with patch("DocumentApp.signals.index_document") as index_mock:
+            with self.captureOnCommitCallbacks(execute=True):
+                document.titreDocument = "Document renommé"
+                document.save(update_fields=["titreDocument"])
+
+        index_mock.assert_not_called()
+
+    def test_delete_removes_chunks_after_commit(self):
+        document = Document.objects.create(titreDocument="Document à supprimer")
+        document_id = document.pk
+        with patch("DocumentApp.signals.delete_document_from_index") as delete_mock:
+            with self.captureOnCommitCallbacks(execute=True):
+                document.delete()
+
+        delete_mock.assert_called_once_with(document_id)
+
+    def test_indexing_failure_does_not_fail_document_save(self):
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                with patch(
+                    "DocumentApp.signals.index_document",
+                    side_effect=RuntimeError("indexation indisponible"),
+                ):
+                    with self.assertLogs("DocumentApp.signals", level="ERROR"):
+                        with self.captureOnCommitCallbacks(execute=True):
+                            document = Document.objects.create(
+                                titreDocument="Sauvegarde conservée",
+                                fichier=SimpleUploadedFile(
+                                    "failure.txt",
+                                    b"Content long enough to trigger indexing.",
+                                ),
+                            )
+
+        self.assertTrue(Document.objects.filter(pk=document.pk).exists())
+
+
+class QdrantCollectionEnsureTests(TestCase):
+    def setUp(self):
+        self.client = MagicMock()
+        self.client.collection_exists.return_value = False
+        self.client.get_embedding_size.return_value = 384
+
+    def _indexer(self):
+        with patch("rag.embedder.create_qdrant_client", return_value=self.client), patch(
+            "rag.embedder.get_embedding_model"
+        ):
+            return QdrantIndexer()
+
+    def test_collection_is_created_with_configured_model_dimension_and_cosine(self):
+        indexer = self._indexer()
+
+        indexer.ensure_collection()
+
+        self.client.create_collection.assert_called_once()
+        kwargs = self.client.create_collection.call_args.kwargs
+        self.assertEqual(kwargs["collection_name"], "dochub_documents")
+        self.assertEqual(kwargs["vectors_config"].size, 384)
+        self.assertEqual(kwargs["vectors_config"].distance, models.Distance.COSINE)
+
+    def test_first_chunk_upsert_automatically_creates_collection(self):
+        indexer = self._indexer()
+        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]):
+            indexed = indexer.upsert_chunks(
+                [
+                    {
+                        "id": "point-1",
+                        "text": "Contenu indexable.",
+                        "metadata": {"document_id": 1},
+                    }
+                ]
+            )
+
+        self.assertEqual(indexed, 1)
+        self.client.create_collection.assert_called_once()
+        self.client.upsert.assert_called_once()
+
+    def test_existing_collection_is_not_recreated(self):
+        self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors=models.VectorParams(
+                        size=384,
+                        distance=models.Distance.COSINE,
+                    )
+                )
+            )
+        )
+        indexer = self._indexer()
+
+        indexer.ensure_collection()
+
+        self.client.create_collection.assert_not_called()
+        self.client.get_collection.assert_called_once_with(
+            collection_name="dochub_documents"
+        )
+
+    def test_collection_already_exists_race_is_ignored(self):
+        from qdrant_client.http.exceptions import UnexpectedResponse
+
+        self.client.create_collection.side_effect = UnexpectedResponse(
+            409,
+            "Conflict",
+            b"Collection already exists",
+            {},
+        )
+        self.client.get_collection.return_value = SimpleNamespace(
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors=models.VectorParams(
+                        size=384,
+                        distance=models.Distance.COSINE,
+                    )
+                )
+            )
+        )
+        indexer = self._indexer()
+
+        indexer.ensure_collection()
+
+        self.client.create_collection.assert_called_once()
+        self.client.get_collection.assert_called_once_with(
+            collection_name="dochub_documents"
+        )
+
+    def test_existing_dimension_mismatch_is_logged_and_not_modified(self):
+        self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors=models.VectorParams(
+                        size=128,
+                        distance=models.Distance.COSINE,
+                    )
+                )
+            )
+        )
+        indexer = self._indexer()
+
+        with self.assertLogs("rag.embedder", level="ERROR") as logs:
+            with self.assertRaises(CollectionDimensionMismatch):
+                indexer.ensure_collection()
+
+        self.assertIn("dimension 128", "\n".join(logs.output))
+        self.assertIn("dimension 384", "\n".join(logs.output))
+        self.client.create_collection.assert_not_called()
+
+    def test_document_deletion_only_removes_chunks_without_creating_a_collection(self):
+        indexer = self._indexer()
+
+        indexer.delete_document(27)
+
+        self.client.collection_exists.assert_called_once_with(
+            collection_name="dochub_documents"
+        )
+        self.client.create_collection.assert_not_called()
+        self.client.delete.assert_not_called()
+
+    def test_document_deletion_filters_only_the_target_document_chunks(self):
+        self.client.collection_exists.return_value = True
+        indexer = self._indexer()
+
+        indexer.delete_document(27)
+
+        selector = self.client.delete.call_args.kwargs["points_selector"]
+        self.assertEqual(selector.filter.must[0].key, "document_id")
+        self.assertEqual(
+            selector.filter.must[0].match.value,
+            27,
+        )
+
+
+class QdrantAdminViewTests(TestCase):
+    def setUp(self):
+        self.admin = make_user(
+            email=f"qdrant-admin-{uuid.uuid4().hex}@test.invalid",
+            role=User.Role.ADMIN,
+        )
+        self.simple_user = make_user(
+            email=f"qdrant-user-{uuid.uuid4().hex}@test.invalid",
+        )
+        self.collections_url = reverse("DocumentApp:qdrant_collections")
+        self.detail_url = reverse(
+            "DocumentApp:qdrant_detail",
+            args=["dochub_documents"],
+        )
+        self.action_url = reverse(
+            "DocumentApp:qdrant_action",
+            args=["dochub_documents"],
+        )
+        self.collection = {
+            "name": "dochub_documents",
+            "points_count": 1,
+            "dimension": 384,
+            "distance": "Cosine",
+            "status": "green",
+            "vector_names": [],
+        }
+
+    def _mock_collection_control(self):
+        return (
+            patch(
+                "DocumentApp.views_qdrant.qdrant_admin.ensure_active_collection",
+                return_value={**self.collection, "expected_dimension": 384},
+            ),
+            patch(
+                "DocumentApp.views_qdrant.qdrant_admin.list_collections",
+                return_value=[self.collection],
+            ),
+            patch(
+                "DocumentApp.views_qdrant.qdrant_admin.indexed_document_ids",
+                return_value=set(),
+            ),
+        )
+
+    def test_anonymous_is_redirected_to_login(self):
+        response = self.client.get(self.collections_url)
+        self.assertRedirects(
+            response,
+            f"{reverse('users:login')}?next={self.collections_url}",
+        )
+
+    def test_simple_user_is_refused(self):
+        self.client.force_login(self.simple_user)
+        response = self.client.get(self.collections_url)
+        self.assertRedirects(response, reverse("DocumentApp:liste"))
+
+    def test_admin_can_open_collections_page(self):
+        self.client.force_login(self.admin)
+        ensure, collections, indexed = self._mock_collection_control()
+        with ensure as ensure_mock, collections, indexed:
+            response = self.client.get(self.collections_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Contrôle Qdrant")
+        self.assertContains(response, "présente")
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        ensure_mock.assert_called_once()
+
+    def test_collection_detail_renders_csrf_forms(self):
+        self.client.force_login(self.admin)
+        collection = {
+            "name": "dochub_documents",
+            "points_count": 1,
+            "dimension": {"texte": 384},
+            "distance": {"texte": "Cosine"},
+            "dimension_display": "texte: 384",
+            "distance_display": "texte: Cosine",
+            "status": "green",
+            "vector_names": ["texte"],
+        }
+        with patch(
+            "DocumentApp.views_qdrant.qdrant_admin.collection_details",
+            return_value=collection,
+        ), patch(
+            "DocumentApp.views_qdrant.qdrant_admin.sample_points",
+            return_value={"points": [], "offset": 0, "next_offset": None},
+        ):
+            response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "texte: 384")
+        self.assertEqual(
+            response.content.decode().count('name="csrfmiddlewaretoken"'),
+            2,
+        )
+
+    def test_qdrant_unavailable_shows_message_instead_of_server_error(self):
+        self.client.force_login(self.admin)
+        with self.assertLogs("DocumentApp.views_qdrant", level="ERROR"):
+            with patch(
+                "DocumentApp.views_qdrant.qdrant_admin.ensure_active_collection",
+                side_effect=RuntimeError("Qdrant indisponible"),
+            ):
+                response = self.client.get(self.collections_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Impossible de joindre Qdrant")
+
+    def test_control_page_creates_missing_active_collection(self):
+        self.client.force_login(self.admin)
+        ensure, collections, indexed = self._mock_collection_control()
+        with ensure as ensure_mock, collections, indexed:
+            response = self.client.get(self.collections_url)
+
+        self.assertEqual(response.status_code, 200)
+        ensure_mock.assert_called_once()
+        self.assertContains(response, "Collection active :")
+        self.assertContains(response, "dochub_documents")
+        self.assertContains(response, "présente")
+
+    def test_documents_without_file_are_separate_from_unindexed_documents(self):
+        self.client.force_login(self.admin)
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                with patch(
+                    "DocumentApp.views_qdrant.qdrant_admin.ensure_active_collection",
+                    return_value={**self.collection, "expected_dimension": 384},
+                ), patch(
+                    "DocumentApp.views_qdrant.qdrant_admin.list_collections",
+                    return_value=[self.collection],
+                ), patch(
+                    "DocumentApp.views_qdrant.qdrant_admin.indexed_document_ids",
+                    return_value=set(),
+                ):
+                    missing_file = Document.objects.create(
+                        titreDocument="Document sans fichier"
+                    )
+                    with patch("DocumentApp.signals.index_document"):
+                        unindexed = Document.objects.create(
+                            titreDocument="Document non indexé",
+                            fichier=SimpleUploadedFile(
+                                "unindexed.txt",
+                                b"Content long enough to make this a document.",
+                            ),
+                        )
+                    response = self.client.get(self.collections_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["documents_without_file"][0]["id"], missing_file.pk)
+        self.assertEqual(
+            response.context["unindexed_documents"][0]["id"],
+            unindexed.pk,
+        )
+        self.assertContains(response, "Document sans fichier")
+        self.assertContains(response, "Document non indexé")
+
+    def test_dimension_mismatch_is_shown_as_a_warning(self):
+        self.client.force_login(self.admin)
+        ensure, collections, indexed = self._mock_collection_control()
+        with ensure as ensure_mock, collections, indexed:
+            ensure_mock.side_effect = CollectionDimensionMismatch(
+                "La collection active utilise une dimension incompatible."
+            )
+            response = self.client.get(self.collections_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "dimension incompatible")
+
+    def test_invalid_collection_name_in_url_is_not_found(self):
+        self.client.force_login(self.admin)
+        response = self.client.get("/documents/qdrant/invalid.name/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_control_page_has_no_collection_creation_form(self):
+        self.client.force_login(self.admin)
+        ensure, collections, indexed = self._mock_collection_control()
+        with ensure, collections, indexed:
+            response = self.client.get(self.collections_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Créer une collection")
+        self.assertNotContains(response, "Vider")
+        self.assertNotContains(response, "Supprimer")
+
+    def test_reindex_route_refuses_get(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(self.action_url).status_code, 405)
+
+    def test_control_page_automatically_creates_absent_collection(self):
+        self.client.force_login(self.admin)
+        collection_state = {"exists": False, "vectors": None}
+        client = MagicMock()
+        client.get_embedding_size.return_value = 384
+        client.collection_exists.side_effect = lambda **kwargs: collection_state["exists"]
+
+        def create_collection(**kwargs):
+            collection_state["exists"] = True
+            collection_state["vectors"] = kwargs["vectors_config"]
+            return True
+
+        def get_collection(**kwargs):
+            return SimpleNamespace(
+                points_count=0,
+                status="green",
+                config=SimpleNamespace(
+                    params=SimpleNamespace(
+                        vectors=collection_state["vectors"],
+                        sparse_vectors=None,
+                    )
+                ),
+            )
+
+        client.create_collection.side_effect = create_collection
+        client.get_collection.side_effect = get_collection
+        client.get_collections.return_value = SimpleNamespace(
+            collections=[SimpleNamespace(name="dochub_documents")]
+        )
+        client.scroll.return_value = ([], None)
+
+        with patch.dict(
+            "os.environ",
+            {
+                "QDRANT_COLLECTION": "dochub_documents",
+                "RAG_EMBEDDING_MODEL": "test-model",
+            },
+        ), patch("DocumentApp.qdrant_admin._client", return_value=client):
+            response = self.client.get(self.collections_url)
+
+        self.assertEqual(response.status_code, 200)
+        client.create_collection.assert_called_once()
+        vectors_config = client.create_collection.call_args.kwargs["vectors_config"]
+        self.assertEqual(vectors_config.size, 384)
+        self.assertEqual(vectors_config.distance, models.Distance.COSINE)
+        self.assertContains(response, "Collection active :")
+        self.assertContains(response, "dochub_documents")
+        self.assertContains(response, "présente")
+
+
+class QdrantAdminServiceTests(TestCase):
+    def test_search_selects_named_vector_by_embedding_dimension(self):
+        vector_configs = {
+            "image": models.VectorParams(size=4, distance=models.Distance.COSINE),
+            "texte": models.VectorParams(size=3, distance=models.Distance.COSINE),
+        }
+        collection = SimpleNamespace(
+            config=SimpleNamespace(
+                params=SimpleNamespace(vectors=vector_configs)
+            )
+        )
+        point = SimpleNamespace(id="point-1", score=0.9, payload={"text": "contenu"})
+        query_calls = []
+
+        def query_points(**kwargs):
+            query_calls.append(kwargs)
+            return SimpleNamespace(points=[point])
+
+        client = SimpleNamespace(
+            get_collection=lambda **kwargs: collection,
+            query_points=query_points,
+        )
+        embedding_model = SimpleNamespace(embed=lambda texts: [[0.1, 0.2, 0.3]])
+
+        with patch("DocumentApp.qdrant_admin._client", return_value=client), patch(
+            "DocumentApp.qdrant_admin.get_embedding_model",
+            return_value=embedding_model,
+        ) as model_factory:
+            first = qdrant_admin.search("collection-1", "question", 2)
+            second = qdrant_admin.search("collection-1", "question", 2)
+
+        self.assertEqual(first[0]["payload"], {"text": "contenu"})
+        self.assertEqual(second[0]["score"], 0.9)
+        self.assertEqual(model_factory.call_count, 2)
+        self.assertEqual(query_calls[0]["using"], "texte")
+
+    def test_sample_points_scrolls_without_vectors(self):
+        point_a = SimpleNamespace(id=1, payload={"a": 1})
+        point_b = SimpleNamespace(id=2, payload={"b": 2})
+        calls = []
+
+        def scroll(**kwargs):
+            calls.append(kwargs)
+            return [point_a, point_b], None
+
+        client = SimpleNamespace(scroll=scroll)
+        with patch("DocumentApp.qdrant_admin._client", return_value=client):
+            page = qdrant_admin.sample_points("collection-1", limit=1, offset=0)
+
+        self.assertEqual(page["points"], [{"id": 1, "payload": {"a": 1}}])
+        self.assertEqual(page["next_offset"], 1)
+        self.assertFalse(calls[0]["with_vectors"])
+
+    def test_indexed_document_ids_scrolls_with_only_document_id_payload(self):
+        calls = []
+        batches = [
+            ([SimpleNamespace(payload={"document_id": 4})], "next"),
+            (
+                [
+                    SimpleNamespace(payload={"document_id": 4}),
+                    SimpleNamespace(payload={"document_id": 9}),
+                ],
+                None,
+            ),
+        ]
+
+        def scroll(**kwargs):
+            calls.append(kwargs)
+            return batches.pop(0)
+
+        with patch(
+            "DocumentApp.qdrant_admin._client",
+            return_value=SimpleNamespace(scroll=scroll),
+        ):
+            document_ids = qdrant_admin.indexed_document_ids("dochub_documents")
+
+        self.assertEqual(document_ids, {4, 9})
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["with_payload"], ["document_id"])
+        self.assertFalse(calls[0]["with_vectors"])
+
+    def test_search_creates_missing_active_collection(self):
+        collection = SimpleNamespace(
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors={"texte": models.VectorParams(
+                        size=3,
+                        distance=models.Distance.COSINE,
+                    )}
+                )
+            )
+        )
+        client = MagicMock()
+        client.collection_exists.return_value = False
+        client.get_embedding_size.return_value = 3
+        client.get_collection.return_value = collection
+        client.query_points.return_value = SimpleNamespace(points=[])
+        embedding_model = SimpleNamespace(embed=lambda texts: [[0.1, 0.2, 0.3]])
+
+        with patch.dict(
+            "os.environ",
+            {
+                "QDRANT_COLLECTION": "collection-1",
+                "RAG_EMBEDDING_MODEL": "test-model",
+            },
+        ), patch("DocumentApp.qdrant_admin._client", return_value=client), patch(
+            "DocumentApp.qdrant_admin.get_embedding_model",
+            return_value=embedding_model,
+        ):
+            qdrant_admin.search("collection-1", "question", 2)
+
+        client.create_collection.assert_called_once()
+        self.assertEqual(
+            client.create_collection.call_args.kwargs["vectors_config"].distance,
+            models.Distance.COSINE,
+        )
+
+    def test_embedding_model_instance_is_cached(self):
+        from rag import embedder
+
+        embedder._cached_embedding_model.cache_clear()
+        try:
+            with patch("rag.embedder.TextEmbedding") as model_factory:
+                first = embedder.get_embedding_model("test-model")
+                second = embedder.get_embedding_model("test-model")
+            self.assertIs(first, second)
+            model_factory.assert_called_once_with(model_name="test-model")
+        finally:
+            embedder._cached_embedding_model.cache_clear()
