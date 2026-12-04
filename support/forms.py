@@ -8,8 +8,9 @@ class TicketForm(forms.ModelForm):
 
     class Meta:
         model = Ticket
-        fields = ["titre", "categorie", "priorite", "description"]
+        fields = ["titre", "categorie", "priorite", "description", "capture"]
         labels = {
+            "capture": forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.gif,.webp", "id": "ticket-capture"}),
             "titre": "Titre de la demande",
             "categorie": "Catégorie",
             "priorite": "Niveau de priorité",
@@ -57,6 +58,13 @@ class TicketForm(forms.ModelForm):
                 f"La description ne peut pas dépasser 5000 caractères (actuellement : {len(description)})."
             )
         return description
+
+    def clean_capture(self):
+        capture = self.cleaned_data.get("capture")
+        # On ne contrôle la taille que pour un nouveau fichier envoyé
+        if capture and "capture" in self.changed_data and capture.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("L'image ne doit pas dépasser 5 Mo.")
+        return capture
 
 
 class CommentaireForm(forms.ModelForm):

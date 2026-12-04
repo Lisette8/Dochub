@@ -1,6 +1,16 @@
 from django.conf import settings
 from django.db import models
 
+import uuid
+
+from django.core.validators import FileExtensionValidator
+
+
+def capture_upload_to(instance, filename):
+    # Nom aléatoire : l'adresse de l'image ne se devine pas
+    return f"tickets/{uuid.uuid4().hex}.{filename.rsplit('.', 1)[-1].lower()}"
+
+
 # Create your models here.
 class Ticket(models.Model):
 
@@ -67,6 +77,11 @@ class Ticket(models.Model):
     )
 
     archive = models.BooleanField("archivé", default=False)
+    capture = models.FileField(
+        "capture d'écran", upload_to=capture_upload_to, blank=True,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "gif", "webp"])],
+    )
+
     created_at = models.DateTimeField("créé le", auto_now_add=True)
     updated_at = models.DateTimeField("modifié le", auto_now=True)
 

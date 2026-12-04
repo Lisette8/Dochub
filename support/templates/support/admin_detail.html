@@ -65,6 +65,12 @@
   <div class="card">
     <h2>Description</h2>
     <div>{{ ticket.description|linebreaks }}</div>
+    {% if ticket.capture %}
+    <div class="capture-box">
+      <img src="{{ ticket.capture.url }}" alt="Capture d'écran du ticket" class="capture">
+      <button type="button" class="btn secondary capture-btn" onclick="const i = this.previousElementSibling; i.requestFullscreen ? i.requestFullscreen() : window.open(i.src)">{% include "partials/icon.html" with name="external-link" %} Agrandir</button>
+    </div>
+    {% endif %}
   </div>
 
   <div class="card">
