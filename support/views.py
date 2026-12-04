@@ -10,15 +10,25 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from .forms import (
     AdminCommentaireForm, AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm,
 )
-from .models import Ticket
+from .models import Commentaire, Ticket
 
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Q, Value, When
 
 from users.permissions import AdminRequiredMixin
 from users.models import User
 
 
-
+CLOS = [Ticket.Statut.RESOLU, Ticket.Statut.FERME]
+CARTES = {  # statut: (libellé, icône, fond, texte, explication)
+    "OUVERT": ("Ouverts", "support", "#FEE2E2", "#E11D48", "À traiter"),
+    "EN_COURS": ("En cours", "clock", "#FEF3C7", "#D97706", "Pris en charge"),
+    "EN_ATTENTE": ("En attente", "users", "#E0F2FE", "#0284C7", "Réponse du client attendue"),
+    "RESOLU": ("Résolus", "check", "#DCFCE7", "#16A34A", "Problème traité"),
+}
+# Aucune réponse publique d'un autre que l'auteur du ticket
+SANS_REPONSE = ~Exists(
+    Commentaire.objects.filter(ticket=OuterRef("pk"), interne=False).exclude(auteur=OuterRef("auteur"))
+)
 
 class TicketListView(LoginRequiredMixin, ListView):
     model = Ticket
@@ -137,6 +147,8 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
                     qs = qs.filter(created_at__date__gte=d["depuis"])
                 if d["jusqua"]:
                     qs = qs.filter(created_at__date__lte=d["jusqua"])
+                if d["sans_reponse"]:
+                    qs = qs.exclude(statut__in=CLOS).filter(SANS_REPONSE)
                 if d["tri"] == "priorite":
                     rang = Case(
                         *[When(priorite=p, then=Value(i)) for i, p in enumerate(Ticket.Priorite.values)],
@@ -153,6 +165,9 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
         params = self.request.GET.copy()
         params.pop("page", None)
         context["querystring"] = params.urlencode()  # garde les filtres d'une page à l'autre
+        par_statut = dict(Ticket.objects.order_by().values_list("statut").annotate(Count("id")))
+        context["compteurs"] = [(valeur, *carte, par_statut.get(valeur, 0)) for valeur, carte in CARTES.items()]
+        context["nb_sans_reponse"] = Ticket.objects.exclude(statut__in=CLOS).filter(SANS_REPONSE).count()
         return context
 
 

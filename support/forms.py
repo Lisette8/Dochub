@@ -188,6 +188,7 @@ class TicketFiltreForm(forms.Form):
     assigne = forms.ChoiceField(required=False, label="Assigné à")
     depuis = forms.DateField(required=False, label="Du", widget=forms.DateInput(attrs={"type": "date"}))
     jusqua = forms.DateField(required=False, label="Au", widget=forms.DateInput(attrs={"type": "date"}))
+    sans_reponse = forms.BooleanField(required=False)
 
     tri = forms.ChoiceField(
         required=False, label="Trier par",

@@ -13,6 +13,27 @@
   <a class="btn secondary" href="{% url 'admin:support_ticket_changelist' %}">Ouvrir l'admin Django</a>
 </div>
 
+<div class="grid grid-4" style="margin-bottom:16px">
+  {% for valeur, libelle, icone, fond, texte, aide, n in compteurs %}
+  <a class="card stat{% if request.GET.statut == valeur %} actif{% endif %}" href="?statut={{ valeur }}">
+    <div class="stat-top">
+      {{ libelle }}
+      <span class="stat-icon" style="background:{{ fond }}; color:{{ texte }};">{% include "partials/icon.html" with name=icone %}</span>
+    </div>
+    <div class="stat-value">{{ n }}</div>
+    <div class="stat-hint">{{ aide }}</div>
+  </a>
+  {% endfor %}
+  <a class="card stat{% if request.GET.sans_reponse %} actif{% endif %}" href="?sans_reponse=1">
+    <div class="stat-top">
+      Sans réponse
+      <span class="stat-icon" style="background:#EEF2FF; color:#6366F1;">{% include "partials/icon.html" with name="bell" %}</span>
+    </div>
+    <div class="stat-value">{{ nb_sans_reponse }}</div>
+    <div class="stat-hint">Aucune réponse du support</div>
+  </a>
+</div>
+
 <div class="card" style="margin-bottom:16px; padding:14px 16px">
   <form method="get" class="filtres">
     {% include "partials/field.html" with field=filtre.q %}
