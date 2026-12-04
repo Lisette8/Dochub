@@ -12,18 +12,41 @@
     <a class="ev-back" href="{% url 'evenements:liste' %}?mois={{ mois_param }}">{% include "partials/icon.html" with name="arrow-left" %} Retour aux événements</a>
   {% endif %}
 
+  {# ================= Bandeaux d'état (EV-01) ================= #}
+  {% if evenement.est_brouillon %}
+    <div class="ev-bandeau brouillon">
+      {% include "partials/icon.html" with name="edit" %}
+      <div><strong>Brouillon</strong> — cet événement n'est visible que par les administrateurs. Publiez-le pour ouvrir les inscriptions.</div>
+    </div>
+  {% elif evenement.est_annule %}
+    <div class="ev-bandeau annule">
+      {% include "partials/icon.html" with name="x" %}
+      <div>
+        <strong>Événement annulé</strong>{% if evenement.date_annulation %} le {{ evenement.date_annulation|date:"d/m/Y à H:i" }}{% endif %}.
+        {% if evenement.motif_annulation %}Motif : {{ evenement.motif_annulation }}{% endif %}
+      </div>
+    </div>
+  {% endif %}
+
   {# ================= En-tête ================= #}
   <div class="ev-head">
-    <div class="ev-date lg{% if not evenement.est_a_venir %} passe{% endif %}">
-      <span class="jour">{{ evenement.date_evenement|date:"j" }}</span>
+    <div class="ev-date lg{% if not evenement.est_a_venir or evenement.est_annule %} passe{% endif %}">
+      <span class="jour">{{ evenement.date_evenement|date:"j"|default:"–" }}</span>
       <span class="mois">{{ evenement.date_evenement|mois_court }}</span>
     </div>
     <div class="ev-head-body">
-      <h1>{{ evenement.titre }}</h1>
+      <div class="ev-head-badges">
+        <span class="badge ev-cat {{ evenement|couleur }}">{{ evenement.categorie_libelle }}</span>
+        <span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>
+        {% if est_inscrit %}<span class="badge inscrit">✓ Inscrit</span>
+        {% elif ma_participation.est_proposee %}<span class="badge proposee">Place disponible pour vous</span>
+        {% elif ma_participation.est_en_attente %}<span class="badge attente">Liste d'attente · {{ ma_participation.position_attente|ordinal }}</span>{% endif %}
+      </div>
+      <h1{% if evenement.est_annule %} class="barre"{% endif %}>{{ evenement.titre }}</h1>
       <div class="ev-meta">
-        <span>{% include "partials/icon.html" with name="calendar" %} {{ evenement.date_evenement|date:"l j F Y" }}</span>
+        <span>{% include "partials/icon.html" with name="calendar" %} {{ evenement.date_evenement|date:"l j F Y"|default:"Date à définir" }}</span>
         <span>{% include "partials/icon.html" with name="clock" %} {{ evenement|horaire }}</span>
-        <span>{% include "partials/icon.html" with name="pin" %} {{ evenement.lieu }}</span>
+        <span>{% include "partials/icon.html" with name="pin" %} {{ evenement.lieu }}{% if evenement.mode != "PRESENTIEL" and evenement.lieu != "En ligne" %} · {{ evenement.get_mode_display }}{% endif %}</span>
       </div>
     </div>
   </div>
@@ -33,7 +56,6 @@
     <div class="ev-col">
       <section class="card ev-hover">
         <h2>Description</h2>
-        <p class="sub">Présentation de l'événement</p>
         {% if evenement.description %}
           <div class="ev-description">{{ evenement.description|linebreaks }}</div>
         {% else %}
@@ -48,8 +70,9 @@
         <section class="card ev-hover">
           <h2>Participants</h2>
           <p class="sub">
-            {% if evenement.capacite is None %}Places illimitées
-            {% elif evenement.est_complet %}Plus aucune place disponible
+            {% if evenement.est_annule %}Inscriptions fermées : l'événement est annulé
+            {% elif evenement.capacite is None %}Places illimitées
+            {% elif evenement.est_complet %}Complet — {% if evenement.nombre_en_attente %}{{ evenement.nombre_en_attente }} personne{{ evenement.nombre_en_attente|pluralize }} en liste d'attente{% else %}liste d'attente ouverte{% endif %}
             {% else %}{{ evenement.places_restantes }} place{{ evenement.places_restantes|pluralize }} restante{{ evenement.places_restantes|pluralize }}{% endif %}
           </p>
           <div class="ev-participation">
@@ -64,12 +87,11 @@
       {% if autres_a_venir %}
         <section class="card ev-hover">
           <h2>Autres événements à venir</h2>
-          <p class="sub">À ne pas manquer</p>
           <div class="ev-other-list">
             {% for evt in autres_a_venir %}
               <a class="ev-other" href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">
                 <div class="ev-date">
-                  <span class="jour">{{ evt.date_evenement|date:"j" }}</span>
+                  <span class="jour">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
                   <span class="mois">{{ evt.date_evenement|mois_court }}</span>
                 </div>
                 <div class="ev-item-body">
@@ -87,9 +109,12 @@
     <div class="ev-col">
       <aside class="card ev-hover">
         <h2>Informations</h2>
-        <p class="sub">Détails pratiques</p>
 
-        {% if evenement.est_a_venir %}
+        {% if evenement.est_annule %}
+          <div class="ev-countdown passe">{% include "partials/icon.html" with name="x" %} Événement annulé</div>
+        {% elif not evenement.date_evenement %}
+          <div class="ev-countdown passe">{% include "partials/icon.html" with name="clock" %} Date à définir</div>
+        {% elif evenement.est_a_venir %}
           <div class="ev-countdown">{% include "partials/icon.html" with name="clock" %} Dans {{ evenement.date_evenement|timeuntil }}</div>
         {% elif evenement.est_en_cours %}
           <div class="ev-countdown">{% include "partials/icon.html" with name="clock" %} En cours, se termine dans {{ evenement.date_fin|timeuntil }}</div>
@@ -98,10 +123,27 @@
         {% endif %}
 
         <dl class="info-list ev-info">
-          <div><dt>Date</dt><dd>{{ evenement.date_evenement|date:"d/m/Y" }}</dd></div>
+          <div><dt>Date</dt><dd>{{ evenement.date_evenement|date:"d/m/Y"|default:"À définir" }}</dd></div>
           <div><dt>Horaire</dt><dd>{{ evenement|horaire }}</dd></div>
+          <div><dt>Catégorie</dt><dd>{{ evenement.categorie_libelle }}</dd></div>
+          <div><dt>Mode</dt><dd>{{ evenement.get_mode_display }}</dd></div>
+          {% if evenement.programme_hybride %}
+            <div class="ev-programme-ligne"><dt>Programme</dt><dd>
+              <ul class="ev-programme">
+                {% for j in evenement.programme_hybride %}
+                  <li><span>{{ j.date|date:"D d/m" }}</span> <span class="badge mode-{{ j.mode|lower }}">{{ j.libelle }}</span></li>
+                {% endfor %}
+              </ul>
+            </dd></div>
+          {% endif %}
           <div><dt>Lieu</dt><dd>{{ evenement.lieu }}</dd></div>
-          <div><dt>Statut</dt><dd><span class="badge {% if evenement.est_a_venir %}avenir{% elif evenement.est_en_cours %}encours{% else %}passe{% endif %}">{{ evenement.statut }}</span></dd></div>
+          {% if evenement.lien_visio %}
+            <div><dt>Connexion</dt><dd>
+              {% if user.is_admin or est_inscrit %}<a href="{{ evenement.lien_visio }}" target="_blank" rel="noopener">Rejoindre en ligne</a>
+              {% else %}<span class="muted">Visible après inscription</span>{% endif %}
+            </dd></div>
+          {% endif %}
+          <div><dt>Statut</dt><dd><span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span></dd></div>
           <div><dt>Capacité</dt><dd>{% if evenement.capacite is None %}Illimitée{% else %}{{ evenement.capacite }} place{{ evenement.capacite|pluralize }}{% endif %}</dd></div>
           {% if evenement.cree_par %}<div><dt>Organisé par</dt><dd>{{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}</dd></div>{% endif %}
           <div><dt>Publié le</dt><dd>{{ evenement.created_at|date:"d/m/Y" }}</dd></div>
@@ -114,6 +156,45 @@
           </div>
         {% endif %}
       </aside>
+
+      {% if user.is_admin %}
+        {# ================= Cycle de vie (EV-01) ================= #}
+        <aside class="card ev-hover">
+          <h2>Publication</h2>
+
+          {% if evenement.est_brouillon %}
+            <form method="post" action="{% url 'evenements:publier' evenement.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ page_courante }}">
+              <button type="submit" class="btn block">{% include "partials/icon.html" with name="check" %} Publier l'événement</button>
+            </form>
+
+          {% elif evenement.est_annule %}
+            <form method="post" action="{% url 'evenements:retablir' evenement.pk %}"
+                  data-confirm="L'événement sera de nouveau publié et les inscrits seront prévenus."
+                  data-confirm-titre="Rétablir l'événement ?" data-confirm-cible="{{ evenement.titre }}"
+                  data-confirm-ok="Rétablir" data-confirm-ton="info" data-confirm-icone="♻️">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ page_courante }}">
+              <button type="submit" class="btn block">{% include "partials/icon.html" with name="check" %} Rétablir l'événement</button>
+            </form>
+
+          {% else %}
+            <form method="post" action="{% url 'evenements:annuler' evenement.pk %}" class="ev-annulation"
+                  data-confirm="{% if evenement.nombre_participants %}Les {{ evenement.nombre_participants }} inscrit{{ evenement.nombre_participants|pluralize }} seront prévenu{{ evenement.nombre_participants|pluralize }} par notification.{% else %}L'événement restera visible avec le statut « Annulé ».{% endif %}"
+                  data-confirm-titre="Annuler l'événement ?" data-confirm-cible="{{ evenement.titre }}"
+                  data-confirm-ok="Oui, annuler l'événement" data-confirm-retour="Retour" data-confirm-icone="⚠️">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ page_courante }}">
+              <div class="ev-field">
+                <label class="ev-label" for="{{ form_annulation.motif.id_for_label }}"><span>{{ form_annulation.motif.label }}</span></label>
+                {{ form_annulation.motif }}
+              </div>
+              <button type="submit" class="btn danger block">{% include "partials/icon.html" with name="x" %} Annuler l'événement</button>
+            </form>
+          {% endif %}
+        </aside>
+      {% endif %}
     </div>
   </div>
 </div>

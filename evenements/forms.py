@@ -5,30 +5,55 @@ from .models import Evenement
 
 # Format des champs <input type="datetime-local"> du navigateur
 FORMAT_DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
+PREFIXE_JOUR = "jour_"   # champs radio du programme hybride : jour_2026-12-05 = EN_LIGNE
 
 
 class EvenementForm(forms.ModelForm):
     """Formulaire de création / modification d'un événement (interface DocHub, réservé à l'admin).
 
-    Les règles métier (titre, lieu, date passée à la création, heure de fin,
-    capacité inférieure au nombre d'inscrits) sont dans Evenement.clean() :
-    un ModelForm les appelle automatiquement.
+    - Brouillon : seul le titre est obligatoire.
+    - Publication : tous les champs sont obligatoires (règles dans
+      Evenement.erreurs_publication(), appelées par Evenement.clean()),
+      et la capacité doit être renseignée OU « Capacité illimitée » cochée.
+
+    Le statut n'est pas un champ du formulaire : la vue le fixe selon le bouton
+    cliqué (« Enregistrer en brouillon » / « Créer et publier ») avant la validation.
+
+    Programme hybride : le JavaScript du template crée un groupe de boutons radio
+    par jour de l'événement (jour_AAAA-MM-JJ). Ils sont lus dans clean().
     """
+
+    capacite_illimitee = forms.BooleanField(
+        label="Capacité illimitée", required=False,
+    )
+    # Champ caché : sert uniquement à afficher les erreurs du programme hybride
+    planning_hybride = forms.CharField(required=False, widget=forms.HiddenInput)
 
     class Meta:
         model = Evenement
-        fields = ["titre", "description", "date_evenement", "date_fin", "lieu", "capacite"]
+        fields = [
+            "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
+            "mode", "lieu", "lien_visio", "capacite",
+        ]
         labels = {
             "titre": "Titre",
+            "categorie": "Catégorie",
+            "categorie_autre": "Précisez la catégorie",
             "description": "Description",
             "date_evenement": "Date et heure de début",
             "date_fin": "Date et heure de fin",
+            "mode": "Mode",
             "lieu": "Lieu",
+            "lien_visio": "Lien de visioconférence",
             "capacite": "Capacité (places)",
         }
         widgets = {
             "titre": forms.TextInput(attrs={
                 "placeholder": "Ex. : Atelier Git & Scrum", "maxlength": 200, "autocomplete": "off",
+            }),
+            "categorie_autre": forms.TextInput(attrs={
+                "placeholder": "Ex. : Portes ouvertes, Cérémonie, Compétition sportive…",
+                "maxlength": 100, "autocomplete": "off",
             }),
             "description": forms.Textarea(attrs={
                 "rows": 4, "placeholder": "Objectif, programme, public concerné, matériel à apporter…",
@@ -39,19 +64,63 @@ class EvenementForm(forms.ModelForm):
             "date_fin": forms.DateTimeInput(
                 format=FORMAT_DATETIME_LOCAL, attrs={"type": "datetime-local"},
             ),
+            "mode": forms.RadioSelect,
             "lieu": forms.TextInput(attrs={
-                "placeholder": "Ex. : Salle B12, Amphi A, en ligne (lien Teams)…",
+                "placeholder": "Ex. : Salle B12, Amphi A…",
                 "maxlength": 255, "autocomplete": "off",
             }),
-            "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Illimitée"}),
+            "lien_visio": forms.URLInput(attrs={
+                "placeholder": "https://teams.microsoft.com/…", "autocomplete": "off",
+            }),
+            "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Nombre de places"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Statut au moment de l'ouverture du formulaire (avant que la vue ne le change)
+        self.statut_initial = self.instance.statut if self.instance.pk else None
+
         # Accepte le format envoyé par <input type="datetime-local">
         for nom in ("date_evenement", "date_fin"):
             self.fields[nom].input_formats = [FORMAT_DATETIME_LOCAL, "%Y-%m-%dT%H:%M:%S"]
 
+        # Rien n'est obligatoire au niveau du formulaire, sauf le titre et les choix :
+        # les champs obligatoires pour PUBLIER sont vérifiés par le modèle.
+        for nom in ("categorie_autre", "description", "date_evenement", "date_fin",
+                    "lieu", "lien_visio", "capacite"):
+            self.fields[nom].required = False
+
+        # Événement existant publié / annulé sans capacité = capacité illimitée
+        if (self.instance.pk and self.instance.capacite is None
+                and self.instance.statut != Evenement.Statut.BROUILLON):
+            self.initial.setdefault("capacite_illimitee", True)
+
+    # ------------------------------------------------------------------
+    # Programme hybride
+    # ------------------------------------------------------------------
+    def _planning_soumis(self):
+        """Lit les boutons radio jour_AAAA-MM-JJ envoyés par le navigateur."""
+        return {
+            cle[len(PREFIXE_JOUR):]: valeur
+            for cle, valeur in self.data.items()
+            if cle.startswith(PREFIXE_JOUR)
+        }
+
+    @property
+    def planning_courant(self):
+        """Programme à afficher dans le formulaire (saisie en cours, sinon valeur enregistrée)."""
+        if self.is_bound:
+            return self._planning_soumis()
+        planning = self.instance.planning_hybride
+        return planning if isinstance(planning, dict) else {}
+
+    @property
+    def va_publier(self):
+        return self.instance.statut == Evenement.Statut.PUBLIE
+
+    # ------------------------------------------------------------------
+    # Validations du formulaire
+    # ------------------------------------------------------------------
     def clean_date_fin(self):
         """La date de fin ne peut pas être dans le passé (ex. : la date d'hier).
 
@@ -76,7 +145,42 @@ class EvenementForm(forms.ModelForm):
     def clean_capacite(self):
         capacite = self.cleaned_data.get("capacite")
         if capacite is not None and capacite < 1:
-            raise forms.ValidationError(
-                "La capacité doit être d'au moins 1 place (laissez vide pour une capacité illimitée)."
-            )
+            raise forms.ValidationError("La capacité doit être d'au moins 1 place.")
         return capacite
+
+    def clean(self):
+        cleaned = super().clean()
+
+        # Capacité : un nombre de places, ou « illimitée » (les deux s'excluent)
+        if cleaned.get("capacite_illimitee"):
+            cleaned["capacite"] = None
+            self.errors.pop("capacite", None)
+        elif self.va_publier and cleaned.get("capacite") is None and "capacite" not in self.errors:
+            self.add_error(
+                "capacite",
+                "La capacité est obligatoire pour publier : indiquez un nombre de places "
+                "ou cochez « Capacité illimitée ».",
+            )
+
+        # Publication d'un nouvel événement ou d'un brouillon : la date doit être à venir
+        debut = cleaned.get("date_evenement")
+        devient_publie = self.va_publier and self.statut_initial in (None, Evenement.Statut.BROUILLON)
+        if devient_publie and debut and debut < timezone.now() and "date_evenement" not in self.errors:
+            self.add_error("date_evenement", "Impossible de publier un événement dont la date est passée.")
+
+        # Programme hybride : contrôlé et nettoyé ensuite par Evenement.clean()
+        self.instance.planning_hybride = self._planning_soumis()
+        return cleaned
+
+
+class AnnulationForm(forms.Form):
+    """Motif (facultatif) communiqué aux inscrits lors de l'annulation d'un événement."""
+
+    motif = forms.CharField(
+        label="Motif de l'annulation",
+        required=False,
+        max_length=255,
+        widget=forms.TextInput(attrs={
+            "placeholder": "Ex. : intervenant indisponible, salle fermée…", "autocomplete": "off",
+        }),
+    )
