@@ -22,6 +22,7 @@ from .account_actions import ACTION_LABELS, run_account_action
 from .admin_forms import UserAdminChangeForm, UserAdminCreationForm
 from .models import User
 from .permissions import user_is_admin
+from .emails import ECHEC_ENVOI
 from .services import send_activation_email
 
 # DocHub gère les droits par rôle (Utilisateur / Administrateur), pas par groupes.
@@ -48,7 +49,7 @@ class UserAdmin(BaseUserAdmin):
 
     fieldsets = [
         (None, {"fields": ["email", "password"]}),
-        ("Informations personnelles", {"fields": ["first_name", "last_name"]}),
+        ("Informations personnelles", {"fields": ["first_name", "last_name", "photo"]}),
         ("Rôle", {"fields": ["role"],
                   "description": "Utilisateur = compte normal. Administrateur = gère la plateforme et l'admin Django."}),
         ("Statut du compte", {"fields": ["statut", "suspendu_jusqua", "motif_statut"],
@@ -109,8 +110,10 @@ class UserAdmin(BaseUserAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if not change and getattr(form, "sends_activation_email", False):
-            send_activation_email(request, obj)
-            self.message_user(request, f"Un e-mail d'activation a été envoyé à {obj.email}.", messages.INFO)
+            if send_activation_email(request, obj):
+                self.message_user(request, f"Un e-mail d'activation a été envoyé à {obj.email}.", messages.INFO)
+            else:
+                self.message_user(request, ECHEC_ENVOI, messages.WARNING)
 
     # ---------- Actions groupées (règles communes avec les pages DocHub : account_actions.py) ----------
 

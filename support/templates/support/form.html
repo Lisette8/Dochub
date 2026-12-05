@@ -2,9 +2,9 @@
 {% load static %}
 {% block title %}{% if object %}Modifier le ticket #{{ object.pk }}{% else %}Nouveau ticket{% endif %} — DocHub{% endblock %}
 {% block nav_support %}active{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'support/css/support.css' %}?v=2">{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'support/css/support.css' %}">
 
 <div style="max-width: 780px; margin: 0 auto;">
   <div style="margin-bottom: 16px; font-size: 0.85rem; color: var(--muted);">
@@ -41,7 +41,7 @@
   {% endif %}
 
   <div class="card" style="padding: 24px;">
-    <form method="post" novalidate id="support-ticket-form">
+      <form method="post" enctype="multipart/form-data" novalidate id="support-ticket-form">
       {% csrf_token %}
 
       {# Titre du ticket #}
@@ -104,6 +104,21 @@
           </div>
         {% else %}
           <div class="cell-hint" style="margin-top: 4px; font-size: 0.8rem;">Minimum 15 caractères, maximum 5000 caractères. Donnez tous les détails utiles pour accélérer la résolution.</div>
+        {% endif %}
+      </div>
+
+      {# Capture d'écran #}
+      <div class="field{% if form.capture.errors %} has-error{% endif %}" style="margin-bottom: 24px;">
+        <label for="{{ form.capture.id_for_label }}" style="font-weight: 600; font-size: 0.88rem; margin-bottom: 6px; display: block;">
+          Capture d'écran <span class="cell-hint">(facultatif)</span>
+        </label>
+        {{ form.capture }}
+        {% if form.capture.errors %}
+          <div class="field-error" style="color: var(--danger); font-size: 0.82rem; margin-top: 6px; font-weight: 500;">
+            {% for err in form.capture.errors %}{{ err }}{% endfor %}
+          </div>
+        {% else %}
+          <div class="cell-hint" style="margin-top: 4px; font-size: 0.8rem;">Formats PNG, JPG, GIF ou WebP, 5 Mo maximum.</div>
         {% endif %}
       </div>
 

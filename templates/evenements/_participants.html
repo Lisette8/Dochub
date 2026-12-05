@@ -9,9 +9,11 @@
         {% if evt.capacite is None %}· capacité illimitée
         {% elif evt.est_complet %}· complet ({{ evt.capacite }} places)
         {% else %}· {{ evt.places_restantes }} place{{ evt.places_restantes|pluralize }} restante{{ evt.places_restantes|pluralize }} sur {{ evt.capacite }}{% endif %}
+        {% if evt.nombre_en_attente or evt.nombre_proposees %}· {{ evt.nombre_en_attente|add:evt.nombre_proposees }} en liste d'attente{% endif %}
       </p>
     </div>
     <div class="ev-card-head-actions">
+      <a class="btn secondary ev-btn-sm" href="{% url 'evenements:participants' evt.pk %}" title="Recherche, filtres et exports CSV / PDF">{% include "partials/icon.html" with name="file" %} Liste &amp; exports</a>
       {% if url_fermer %}
         <a class="btn secondary ev-btn-sm" href="{% url 'evenements:detail' evt.pk %}">Ouvrir la fiche</a>
         <a class="ev-close" href="{{ url_fermer }}" title="Fermer" aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</a>

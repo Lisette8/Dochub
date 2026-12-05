@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Mot de passe oublié — DocHub{% endblock %}
+{% block body %}
+<div class="auth">
+  {% include "users/_auth_hero.html" %}
+  <section class="auth-panel">
+    <form class="auth-form" method="post" novalidate>
+      {% csrf_token %}
+      <h2>Mot de passe oublié</h2>
+      <p class="lead">Saisissez l'adresse de votre compte : nous vous envoyons un code pour choisir un nouveau mot de passe.</p>
+      {% include "partials/messages.html" %}
+      {% include "partials/field.html" with field=form.email %}
+      <button type="submit" class="btn block">Recevoir un code</button>
+      <p class="auth-foot"><a href="{% url 'users:login' %}">Retour à la connexion</a></p>
+    </form>
+  </section>
+</div>
+{% endblock %}

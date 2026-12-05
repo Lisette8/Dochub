@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load actualites_tags %}
 {% block title %}Tableau de bord — DocHub{% endblock %}
 {% block nav_dashboard %}active{% endblock %}
 {% block content %}
@@ -8,6 +9,21 @@
     <p>{% if user.is_admin %}Vue d'ensemble de la plateforme{% else %}Votre espace personnel DocHub{% endif %}</p>
   </div>
 </div>
+
+{% actualites_epinglees as epinglees %}
+{% if epinglees %}
+<div class="card" style="margin-bottom:16px">
+  <h2>À la une</h2>
+  <p class="sub">Les actualités importantes</p>
+  {% for a in epinglees %}
+  <div style="padding:10px 0;{% if not forloop.last %}border-bottom:1px solid var(--border){% endif %}">
+    <span class="badge">{{ a.get_categorie_display }}</span>
+    <a href="{% url 'actualites:detail' a.pk %}"><strong>{{ a.titre }}</strong></a>
+    <div class="cell-hint">{{ a.created_at|date:"d/m/Y" }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 {% if user.is_admin %}
 <div class="grid grid-4" style="margin-bottom:16px">

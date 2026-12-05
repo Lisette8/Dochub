@@ -1,0 +1,45 @@
+
+{% extends "base.html" %}
+{% load evenements_extras %}
+{% block title %}Notifications — Événements — DocHub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
+{% block nav_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <div class="page-head">
+    <div>
+      <h1>Notifications</h1>
+    </div>
+    {% if nb_non_lues %}
+      <form method="post" action="{% url 'evenements:notifications_tout_lire' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn secondary">{% include "partials/icon.html" with name="check" %} Tout marquer comme lu</button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% include "evenements/_onglets.html" with onglet="notifications" %}
+
+  <section class="card ev-hover ev-notifs">
+    <h2>{% if nb_non_lues %}{{ nb_non_lues }} non lue{{ nb_non_lues|pluralize }}{% else %}Tout est lu{% endif %}</h2>
+
+    {% for n in notifications %}
+      <form method="post" action="{% url 'evenements:notification_ouvrir' n.pk %}" class="ev-notif{% if not n.lue %} non-lue{% endif %} t-{{ n.type|lower }}">
+        {% csrf_token %}
+        <button type="submit" class="ev-notif-btn">
+          <span class="ev-notif-icone">{% include "partials/icon.html" with name=n|icone_notification %}</span>
+          <span class="ev-notif-corps">
+            <span class="ev-notif-titre">{{ n.titre }}</span>
+            <span class="ev-notif-message">{{ n.message|linebreaksbr }}</span>
+            <span class="ev-notif-date">{{ n.get_type_display }} · {{ n.created_at|timesince }}</span>
+          </span>
+          {% if not n.lue %}<span class="ev-notif-point" aria-label="Non lue"></span>{% endif %}
+        </button>
+      </form>
+    {% empty %}
+      <p class="ev-empty">Aucune notification.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

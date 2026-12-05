@@ -11,6 +11,8 @@ from users.permissions import AdminRequiredMixin
 from .forms import ActualiteForm
 from .models import Actualite
 
+from django.shortcuts import get_object_or_404, redirect
+from django.views import View
 
 # ---------- Interface utilisateur ----------
 
@@ -22,10 +24,22 @@ class ActualiteListView(LoginRequiredMixin, ListView):
     paginate_by = 9
 
     def get_queryset(self):
-        # Seules les actualités publiées sont visibles, les épinglées en premier
-        return Actualite.objects.filter(
+        qs = Actualite.objects.filter(
             statut=Actualite.Statut.PUBLIE
         ).order_by("-epinglee", "-created_at")
+        q = self.request.GET.get("q", "").strip()
+        categorie = self.request.GET.get("categorie", "")
+        if q:
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
+        if categorie in Actualite.Categorie.values:
+            qs = qs.filter(categorie=categorie)
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["params"] = self.request.GET
+        context["categories"] = Actualite.Categorie.choices
+        return context
 
 
 class ActualiteDetailView(LoginRequiredMixin, DetailView):
@@ -96,3 +110,39 @@ class GestionDeleteView(AdminRequiredMixin, DeleteView):
     def form_valid(self, form):
         messages.success(self.request, "L'actualité a bien été supprimée.")
         return super().form_valid(form)
+
+class GestionPublicationView(AdminRequiredMixin, View):
+    """Bascule une actualité entre Publié et Brouillon (POST uniquement)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        actualite = get_object_or_404(Actualite, pk=pk)
+        if actualite.statut == Actualite.Statut.PUBLIE:
+            actualite.statut = Actualite.Statut.BROUILLON
+            actualite.epinglee = False  # un brouillon ne peut pas être épinglé
+            messages.success(request, "L'actualité a été dépubliée.")
+        else:
+            actualite.statut = Actualite.Statut.PUBLIE
+            messages.success(request, "L'actualité a été publiée.")
+        actualite.save()
+        return redirect("actualites:gestion_liste")
+
+class GestionEpinglageView(AdminRequiredMixin, View):
+    """Épingle ou désépingle une actualité publiée (POST uniquement)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        actualite = get_object_or_404(Actualite, pk=pk)
+        if actualite.statut != Actualite.Statut.PUBLIE:
+            messages.error(request, "Seule une actualité publiée peut être épinglée.")
+        elif actualite.epinglee:
+            actualite.epinglee = False
+            actualite.save()
+            messages.success(request, "L'actualité n'est plus épinglée.")
+        else:
+            actualite.epinglee = True
+            actualite.save()
+            messages.success(request, "L'actualité est épinglée sur la page d'accueil.")
+        return redirect("actualites:gestion_liste")

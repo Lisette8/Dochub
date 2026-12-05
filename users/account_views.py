@@ -22,6 +22,7 @@ from .account_actions import ACTION_LABELS, available_actions, exclude_self, run
 from .account_forms import AccountCreateForm, AccountPasswordForm, AccountUpdateForm
 from .models import User
 from .permissions import admin_required
+from .emails import ECHEC_ENVOI
 from .services import send_activation_email
 
 # paramètre « tri » de l'URL -> champs de la base (seules ces valeurs sont acceptées)
@@ -120,8 +121,10 @@ def user_create(request):
         _log(request, compte, ADDITION, form)
         messages.success(request, f"Le compte de {compte.get_full_name()} a été créé.")
         if form.sends_activation_email:
-            send_activation_email(request, compte)
-            messages.info(request, f"Un e-mail d'activation a été envoyé à {compte.email}.")
+            if send_activation_email(request, compte):
+                messages.info(request, f"Un e-mail d'activation a été envoyé à {compte.email}.")
+            else:
+                messages.warning(request, ECHEC_ENVOI)
         return redirect("users:user_list")
     return render(request, "users/user_form.html", {"form": form})
 
@@ -165,8 +168,10 @@ def user_password(request, pk):
         form.save()
         _log(request, compte, CHANGE, form)
         if form.removes_password:
-            send_activation_email(request, compte)
-            messages.success(request, f"Mot de passe retiré. Un e-mail d'activation a été envoyé à {compte.email}.")
+            if send_activation_email(request, compte):
+                messages.success(request, f"Mot de passe retiré. Un e-mail d'activation a été envoyé à {compte.email}.")
+            else:
+                messages.warning(request, f"Mot de passe retiré. {ECHEC_ENVOI}")
         else:
             messages.success(request, f"Le mot de passe de {compte.get_full_name()} a été modifié.")
         if pk == request.user.pk:

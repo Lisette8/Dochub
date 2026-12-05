@@ -2,9 +2,9 @@
 {% load static %}
 {% block title %}Modifier le ticket #{{ ticket.pk }} — DocHub{% endblock %}
 {% block nav_support_admin %}active{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'support/css/support.css' %}?v=2">{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'support/css/support.css' %}">
 
 <div style="max-width: 780px; margin: 0 auto;">
   <div style="margin-bottom: 16px; font-size: 0.85rem; color: var(--muted);">

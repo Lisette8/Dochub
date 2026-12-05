@@ -1,18 +1,25 @@
 """Pages "Événements" de l'interface DocHub.
 
 Partie commune (tout utilisateur connecté) :
-- liste          : calendrier du mois (vue "Mois", par défaut) ou liste complète
-                   (vue "Liste"), avec le panneau "À venir" à droite (US-13).
-- detail         : fiche complète d'un événement (US-13).
-- inscription    : inscription d'un Utilisateur à un événement (US-28).
-- desinscription : annulation de son inscription (US-28).
+- liste            : calendrier du mois (vue "Mois", par défaut) ou liste complète
+                     (vue "Liste"), recherche et filtres (recherche.py), panneau "À venir" (US-13, EV-03).
+- suggestions      : recherche instantanée (JSON) pour la barre de recherche.
+- detail           : fiche complète d'un événement (US-13).
+- inscription      : inscription d'un Utilisateur, ou liste d'attente si complet (EV-02, EV-07).
+- desinscription   : annulation de son inscription ou de sa place en attente (EV-02, EV-07).
+- confirmer_place / refuser_place : réponse à une place proposée (EV-07).
+- mes_inscriptions : inscriptions à venir et passées de l'utilisateur (EV-02).
+- notifications    : notifications in-app (EV-04).
+- avis_enregistrer / avis_supprimer : avis et note après l'événement (EV-11).
 
 Partie administration (rôle Administrateur uniquement) :
-- gestion        : tableau de tous les événements, avec statistiques (US-12).
-- creer          : création d'un événement (US-12).
-- modifier       : modification d'un événement (US-12).
-- supprimer      : suppression d'un événement, avec confirmation (US-12).
-- presence       : marquer un participant présent / absent.
+- gestion          : tableau de tous les événements, avec statistiques (US-12).
+- creer / modifier : création et modification, en brouillon ou publié (EV-01).
+- publier / annuler / retablir : changements de statut, inscrits prévenus (EV-01, EV-04).
+- supprimer        : suppression avec confirmation, inscrits prévenus.
+- participants     : liste filtrable, liste d'attente + export CSV / Excel / PDF (EV-05, EV-07).
+- presence         : marquer un participant présent / absent.
+- retirer          : retirer un participant d'un événement.
 
 L'administrateur organise les événements : il ne peut pas s'y inscrire,
 mais il voit le nombre et le détail des participants de chaque événement.
@@ -24,21 +31,26 @@ from datetime import datetime
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
-from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
 from users.permissions import admin_required
 
-from .forms import EvenementForm
-from .models import Evenement, Participation, avec_nb_inscrits
+from . import avis as avis_service
+from . import inscriptions, recherche, services
+from .forms import AnnulationForm, AvisForm, EvenementForm
+from .models import Evenement, Notification, Participation, avec_nb_inscrits, avec_notes
+from .templatetags.evenements_extras import couleur
 
 NB_PAR_JOUR = 2          # étiquettes affichées par case du calendrier
 NB_AUTRES = 3            # "Autres événements à venir" sur la page détail
+NB_NOTIFICATIONS = 50    # notifications affichées
 
 NOMS_MOIS = [
     "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -46,16 +58,20 @@ NOMS_MOIS = [
 ]
 JOURS_SEMAINE = ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"]
 
-FILTRES = {
+FILTRES_GESTION = {
     "tous": "Tous",
     "a_venir": "À venir",
     "passes": "Passés",
+    "brouillons": "Brouillons",
+    "annules": "Annulés",
 }
+FILTRES_PRESENCE = {"tous": "Tous", "presents": "Présents", "absents": "Non pointés"}
 
 MSG_ADMIN_INSCRIPTION = (
     "En tant qu'administrateur, vous organisez les événements : "
     "vous ne pouvez pas vous y inscrire."
 )
+S = Participation.Statut
 
 
 # ----------------------------------------------------------------------
@@ -66,16 +82,49 @@ def _evenements():
     return avec_nb_inscrits(Evenement.objects.all())
 
 
+def _evenements_visibles(user):
+    """EV-01 : un Utilisateur ne voit jamais les brouillons ; l'administrateur voit tout."""
+    qs = _evenements()
+    if not user.is_admin:
+        qs = qs.exclude(statut=Evenement.Statut.BROUILLON)
+    return qs
+
+
 def _ids_inscrits(user):
-    """Identifiants des événements auxquels l'utilisateur est inscrit (une requête)."""
+    """Identifiants des événements auxquels l'utilisateur est inscrit (confirmé)."""
     return set(
-        Participation.objects.filter(utilisateur=user).values_list("evenement_id", flat=True)
+        Participation.objects.filter(utilisateur=user, statut=S.CONFIRMEE)
+        .values_list("evenement_id", flat=True)
     )
 
 
+def _mes_participations(user):
+    """{id_evenement: participation} des participations actives de l'utilisateur
+    (inscrit, liste d'attente, place proposée)."""
+    if user.is_admin:
+        return {}
+    return {
+        p.evenement_id: p
+        for p in Participation.objects.filter(utilisateur=user).exclude(statut=S.ANNULEE)
+    }
+
+
 def _participants(evenement):
-    """Inscrits d'un événement, avec leur compte utilisateur (une requête)."""
-    return evenement.participations.select_related("utilisateur").order_by("date_inscription")
+    """Inscrits confirmés d'un événement, avec leur compte utilisateur (une requête)."""
+    return (evenement.participations.filter(statut=S.CONFIRMEE)
+            .select_related("utilisateur").order_by("date_inscription", "pk"))
+
+
+def _liste_attente(evenement):
+    """Places proposées puis liste d'attente, dans l'ordre d'arrivée."""
+    return (evenement.participations.filter(statut__in=[S.PROPOSEE, S.LISTE_ATTENTE])
+            .select_related("utilisateur").order_by("date_inscription", "pk"))
+
+
+def _categorie_demandee(request):
+    """Lit ?categorie=CODE ; renvoie le code s'il existe, sinon ""."""
+    valeur = request.GET.get("categorie", "")
+    return valeur if valeur in Evenement.Categorie.values else ""
 
 
 def _mois_demande(request):
@@ -137,21 +186,67 @@ def _url_retour(request, defaut):
     return defaut
 
 
+def _categories(categorie_active):
+    return [
+        {"code": code, "libelle": libelle, "css": f"cat-{code.lower()}", "active": code == categorie_active}
+        for code, libelle in Evenement.Categorie.choices
+    ]
+
+
 # ----------------------------------------------------------------------
 # Pages communes
 # ----------------------------------------------------------------------
 @login_required
 def liste(request):
-    maintenant = timezone.now()
+    services.declencher_rappels_si_necessaire()
+    inscriptions.expirer_propositions()
+
+    user = request.user
     vue = "liste" if request.GET.get("vue") == "liste" else "mois"
     annee, mois = _mois_demande(request)
     aujourd_hui = timezone.localdate()
+    maintenant = timezone.now()
+    params = request.GET
+    r = recherche.Recherche(request)
 
-    # Paramètres de la page sans "participants" : sert à construire les liens
-    # "Voir les participants" en gardant le mois / la vue / le filtre affichés.
-    params = request.GET.copy()
-    params.pop("participants", None)
-    base_query = params.urlencode()
+    visibles = _evenements_visibles(user)
+    filtres_sans_categorie = r.filtrer(visibles, user, avec_categories=False)
+
+    # Portée affichée : le mois du calendrier, ou toute la liste
+    if vue == "mois":
+        debut = _debut_mois(annee, mois)
+        fin = _debut_mois(*_decaler_mois(annee, mois, 1))
+        portee = filtres_sans_categorie.filter(date_evenement__gte=debut, date_evenement__lt=fin)
+    else:
+        portee = filtres_sans_categorie
+    portee = r.filtrer_places(portee)
+
+    # Puces de catégories (compteurs = ce qui est affiché, sans tenir compte des catégories cochées)
+    autres_libelles = (visibles.filter(categorie=Evenement.Categorie.AUTRE)
+                       .values_list("categorie_autre", flat=True))
+    cats_defaut, cats_perso = recherche.facettes_categories(r, params, portee, list(autres_libelles))
+    if r.categories or r.perso:
+        ids = set(filtres_sans_categorie.filter(r.condition_categories()).values_list("pk", flat=True))
+        evenements = [e for e in portee if e.pk in ids]
+    else:
+        evenements = portee
+
+    # Nombre total de résultats (toutes dates confondues) quand une recherche est active
+    nb_resultats = None
+    if r.nb_actifs:
+        nb_resultats = len(r.filtrer_places(r.filtrer(visibles, user)))
+
+    # Panneau de droite : prochains événements, avec les mêmes filtres (sauf la période)
+    a_venir = r.filtrer_places(
+        r.filtrer(visibles, user, avec_periode=False)
+        .filter(date_evenement__gte=maintenant).exclude(statut=Evenement.Statut.ANNULE)
+        .order_by("date_evenement")
+    )
+
+    # Paramètres de la page sans "participants" : liens "Voir les participants"
+    sans_participants = params.copy()
+    sans_participants.pop("participants", None)
+    recherche_query = recherche.parametres_recherche(params)
 
     context = {
         "vue": vue,
@@ -159,17 +254,40 @@ def liste(request):
         "mois_titre": f"{NOMS_MOIS[mois - 1]} {annee}",
         "mois_precedent": "%04d-%02d" % _decaler_mois(annee, mois, -1),
         "mois_suivant": "%04d-%02d" % _decaler_mois(annee, mois, 1),
+        "mois_courant": aujourd_hui.strftime("%Y-%m"),
         "est_mois_courant": (annee, mois) == (aujourd_hui.year, aujourd_hui.month),
-        # Panneau de droite : TOUS les événements à venir (défilement dans le panneau)
-        "a_venir": _evenements().filter(date_evenement__gte=maintenant),
-        "inscrits": set() if request.user.is_admin else _ids_inscrits(request.user),
+        "a_venir": a_venir,
+        "inscrits": set() if user.is_admin else _ids_inscrits(user),
+        "mes_participations": _mes_participations(user),
         "page_courante": request.get_full_path(),
-        "base_query": base_query,
+        "base_query": sans_participants.urlencode(),
         "selection": None,
+        # Recherche et filtres
+        "r": r,
+        "rq": f"&{recherche_query}" if recherche_query else "",
+        "categories": cats_defaut,
+        "categories_perso": cats_perso,
+        "periodes": recherche.facette(params, "periode", recherche.PERIODES, r.periode),
+        "modes": recherche.facette(params, "mode", [("", "Tous")] + list(Evenement.Mode.choices),
+                                   r.mode, recherche.ICONES_MODE),
+        "places": recherche.facette(params, "places", recherche.PLACES, r.places),
+        "statuts": recherche.facette(params, "statut", recherche.STATUTS, r.statut) if user.is_admin else [],
+        "tris": recherche.TRIS,
+        "filtres_actifs": recherche.filtres_actifs(r, params),
+        "url_mes": recherche.query(params, mes=None if r.mes else "1"),
+        "url_effacer": recherche.query(params, retirer=recherche.PARAMETRES),
+        "nb_resultats": nb_resultats,
+        "nb_affiches": len(evenements),
+        "url_toutes_categories": recherche.query(params, retirer=("categorie", "perso")),
+        # Champs cachés des formulaires (recherche / tri) : gardent les autres filtres
+        "champs_recherche": [(cle, valeur) for cle in params for valeur in params.getlist(cle)
+                             if cle not in ("q", "participants", "filtre")],
+        "champs_tri": [(cle, valeur) for cle in params for valeur in params.getlist(cle)
+                       if cle not in ("tri", "participants", "filtre")],
     }
 
     # Administrateur : participants de l'événement choisi (?participants=<id>)
-    if request.user.is_admin:
+    if user.is_admin:
         try:
             id_selection = int(request.GET.get("participants", ""))
         except ValueError:
@@ -181,128 +299,278 @@ def liste(request):
                 context["participants"] = _participants(selection)
 
     if vue == "mois":
-        debut = _debut_mois(annee, mois)
-        fin = _debut_mois(*_decaler_mois(annee, mois, 1))
-        evenements_du_mois = list(
-            _evenements().filter(date_evenement__gte=debut, date_evenement__lt=fin)
-        )
         context.update({
             "jours_semaine": JOURS_SEMAINE,
-            "semaines": _construire_calendrier(annee, mois, evenements_du_mois),
-            "nb_evenements_mois": len(evenements_du_mois),
+            "semaines": _construire_calendrier(annee, mois, evenements),
         })
     else:
-        filtre = request.GET.get("filtre", "tous")
-        if filtre not in FILTRES:
-            filtre = "tous"
-
-        tous = _evenements()
-        if filtre == "a_venir":
-            qs = tous.filter(date_evenement__gte=maintenant)
-        elif filtre == "passes":
-            qs = tous.filter(date_evenement__lt=maintenant).order_by("-date_evenement")
-        else:
-            qs = tous
-
-        nb_a_venir = Evenement.objects.filter(date_evenement__gte=maintenant).count()
-        nb_total = Evenement.objects.count()
-        context.update({
-            "filtre": filtre,
-            "filtres": [
-                {"code": "tous", "libelle": FILTRES["tous"], "nombre": nb_total},
-                {"code": "a_venir", "libelle": FILTRES["a_venir"], "nombre": nb_a_venir},
-                {"code": "passes", "libelle": FILTRES["passes"], "nombre": nb_total - nb_a_venir},
-            ],
-            # Tous les événements : la liste défile dans la carte (plus de pagination)
-            "evenements": qs,
-        })
+        context["evenements"] = r.trier(evenements)
 
     return render(request, "evenements/liste.html", context)
 
 
 @login_required
+def suggestions(request):
+    """Recherche instantanée : les 6 premiers événements correspondant à ?q=… (JSON)."""
+    texte = recherche.normaliser_libelle(request.GET.get("q", ""))
+    if len(texte) < 2:
+        return JsonResponse({"resultats": []})
+    r = recherche.Recherche(request)
+    r.q = texte
+    qs = r.filtrer(_evenements_visibles(request.user), request.user,
+                   avec_categories=False, avec_periode=False)
+    maintenant = timezone.now()
+    # À venir d'abord (du plus proche au plus lointain), puis les passés (du plus récent)
+    evenements = sorted(
+        qs.order_by("-date_evenement")[:200],
+        key=lambda e: (e.date_evenement is None,
+                       e.date_evenement is not None and e.date_evenement < maintenant,
+                       abs((e.date_evenement - maintenant).total_seconds()) if e.date_evenement else 0),
+    )[:6]
+    resultats = []
+    for e in evenements:
+        date_locale = timezone.localtime(e.date_evenement) if e.date_evenement else None
+        resultats.append({
+            "titre": e.titre,
+            "url": reverse("evenements:detail", args=[e.pk]),
+            "categorie": e.categorie_libelle,
+            "css": couleur(e),
+            "date": date_locale.strftime("%d/%m/%Y · %H:%M") if date_locale else "Date à définir",
+            "lieu": e.lieu or "",
+            "etat": e.etat,
+        })
+    return JsonResponse({"resultats": resultats})
+
+
+@login_required
 def detail(request, pk):
-    evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
+    inscriptions.expirer_propositions()
+    evenement = get_object_or_404(
+        _evenements_visibles(request.user).select_related("cree_par"), pk=pk
+    )
     autres_a_venir = (
-        _evenements()
-        .filter(date_evenement__gte=timezone.now())
+        _evenements_visibles(request.user)
+        .filter(date_evenement__gte=timezone.now(), statut=Evenement.Statut.PUBLIE)
         .exclude(pk=evenement.pk)[:NB_AUTRES]
     )
     est_admin = request.user.is_admin
+    inscrits = set() if est_admin else _ids_inscrits(request.user)
+    mes_participations = _mes_participations(request.user)
+    avis = avis_service.contexte_fiche(evenement, request.user)
+    if avis.get("peut_noter"):
+        mon_avis = avis["mon_avis"]
+        avis["form"] = AvisForm(initial={
+            "note": mon_avis.note if mon_avis else None,
+            "commentaire": mon_avis.commentaire if mon_avis else "",
+        })
     return render(request, "evenements/detail.html", {
         "evenement": evenement,
         "autres_a_venir": autres_a_venir,
-        "inscrits": set() if est_admin else _ids_inscrits(request.user),
+        "inscrits": inscrits,
+        "mes_participations": mes_participations,
+        "ma_participation": mes_participations.get(evenement.pk),
+        "est_inscrit": evenement.pk in inscrits,
         "participants": _participants(evenement) if est_admin else None,
-        "mois_param": timezone.localtime(evenement.date_evenement).strftime("%Y-%m"),
+        "mois_param": (timezone.localtime(evenement.date_evenement).strftime("%Y-%m")
+                       if evenement.date_evenement else timezone.localdate().strftime("%Y-%m")),
         "page_courante": request.get_full_path(),
+        "form_annulation": AnnulationForm() if est_admin else None,
+        "avis": avis,
     })
 
 
+@login_required
+def mes_inscriptions(request):
+    """EV-02 : inscriptions de l'utilisateur, à venir puis passées."""
+    if request.user.is_admin:
+        return redirect("evenements:gestion")
+    inscriptions.expirer_propositions()
+    maintenant = timezone.now()
+    participations = (
+        Participation.objects.filter(utilisateur=request.user)
+        .exclude(statut=S.ANNULEE)
+        .exclude(evenement__statut=Evenement.Statut.BROUILLON)
+        .select_related("evenement", "avis")
+    )
+    a_venir = list(participations.filter(evenement__date_evenement__gte=maintenant)
+                   .order_by("evenement__date_evenement"))
+    passees = list(participations.filter(evenement__date_evenement__lt=maintenant, statut=S.CONFIRMEE)
+                   .order_by("-evenement__date_evenement"))
+    return render(request, "evenements/mes_inscriptions.html", {
+        "a_venir": a_venir,
+        "passees": passees,
+        "nb_confirmees": sum(1 for p in a_venir if p.est_confirmee),
+        "nb_attente": sum(1 for p in a_venir if not p.est_confirmee),
+        "nb_presences": sum(1 for p in passees if p.present),
+        "page_courante": request.get_full_path(),
+        "inscrits": {p.evenement_id for p in a_venir if p.est_confirmee},
+        "mes_participations": {p.evenement_id: p for p in a_venir},
+    })
+
+
+@login_required
+def notifications(request):
+    """EV-04 : notifications in-app de l'utilisateur connecté."""
+    services.declencher_rappels_si_necessaire()
+    inscriptions.expirer_propositions()
+    liste_notifs = list(
+        Notification.objects.filter(destinataire=request.user)
+        .select_related("evenement")[:NB_NOTIFICATIONS]
+    )
+    return render(request, "evenements/notifications.html", {
+        "notifications": liste_notifs,
+        "nb_non_lues": sum(1 for n in liste_notifs if not n.lue),
+    })
+
+
+@login_required
+@require_POST
+def notifications_tout_lire(request):
+    nb = Notification.objects.filter(destinataire=request.user, lue=False).update(lue=True)
+    if nb:
+        messages.success(request, f"{nb} notification{'s' if nb > 1 else ''} marquée{'s' if nb > 1 else ''} comme lue{'s' if nb > 1 else ''}.")
+    return redirect("evenements:notifications")
+
+
+@login_required
+@require_POST
+def notification_ouvrir(request, pk):
+    """Marque la notification comme lue puis ouvre l'événement concerné (s'il existe encore)."""
+    notif = get_object_or_404(Notification, pk=pk, destinataire=request.user)
+    if not notif.lue:
+        notif.lue = True
+        notif.save(update_fields=["lue"])
+    if notif.evenement_id and _evenements_visibles(request.user).filter(pk=notif.evenement_id).exists():
+        url = reverse("evenements:detail", args=[notif.evenement_id])
+        if notif.type == Notification.Type.AVIS_DEMANDE:
+            url += "#avis"   # EV-11 : ouvre directement le bloc d'avis
+        return redirect(url)
+    return redirect("evenements:notifications")
+
+
 # ----------------------------------------------------------------------
-# Inscriptions (Utilisateur uniquement, POST uniquement)
+# Inscriptions et liste d'attente (Utilisateur, POST uniquement) — EV-02 / EV-07
+# La logique métier est dans inscriptions.py.
 # ----------------------------------------------------------------------
+def _ordinal(n):
+    return "1re" if n == 1 else f"{n}e"
+
+
 @require_POST
 def inscription(request, pk):
-    """Inscrit l'utilisateur connecté à l'événement (US-28)."""
+    """Inscrit l'utilisateur connecté, ou le place en liste d'attente si c'est complet."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse("evenements:detail", args=[pk]))
-
     retour = _url_retour(request, reverse("evenements:detail", args=[pk]))
-
-    # L'administrateur organise : il ne s'inscrit pas (règle vérifiée côté serveur)
-    if request.user.is_admin:
-        messages.error(request, MSG_ADMIN_INSCRIPTION)
+    try:
+        participation = inscriptions.inscrire(pk, request.user)
+    except Evenement.DoesNotExist:
+        raise Http404("Événement introuvable.")
+    except inscriptions.InscriptionImpossible as erreur:
+        messages.error(request, str(erreur))
         return redirect(retour)
 
-    with transaction.atomic():
-        # Verrou sur la ligne de l'événement : deux inscriptions simultanées
-        # ne peuvent pas dépasser la capacité.
-        evenement = get_object_or_404(Evenement.objects.select_for_update(), pk=pk)
-
-        if not evenement.est_a_venir:
-            messages.error(request, "Impossible de s'inscrire : cet événement a déjà commencé.")
-            return redirect(retour)
-
-        if Participation.objects.filter(evenement=evenement, utilisateur=request.user).exists():
-            messages.error(request, "Vous êtes déjà inscrit à cet événement.")
-            return redirect(retour)
-
-        if evenement.capacite is not None and evenement.participations.count() >= evenement.capacite:
-            messages.error(request, "Désolé, cet événement est complet.")
-            return redirect(retour)
-
-        try:
-            with transaction.atomic():
-                Participation.objects.create(evenement=evenement, utilisateur=request.user)
-        except IntegrityError:
-            messages.error(request, "Vous êtes déjà inscrit à cet événement.")
-            return redirect(retour)
-
-    messages.success(request, f"Inscription confirmée à « {evenement.titre} ».")
+    titre = participation.evenement.titre
+    if participation.est_confirmee:
+        messages.success(request, f"Inscription confirmée à « {titre} ».")
+    else:
+        messages.info(
+            request,
+            f"« {titre} » est complet : vous êtes {_ordinal(participation.position_attente)} sur la "
+            "liste d'attente. Vous serez prévenu si une place se libère.",
+        )
     return redirect(retour)
 
 
 @require_POST
 def desinscription(request, pk):
-    """Annule l'inscription de l'utilisateur connecté (US-28)."""
+    """Annule l'inscription, la place en liste d'attente ou la place proposée."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse("evenements:detail", args=[pk]))
-
     evenement = get_object_or_404(Evenement, pk=pk)
     retour = _url_retour(request, reverse("evenements:detail", args=[evenement.pk]))
-
-    if not evenement.est_a_venir:
-        messages.error(request, "Impossible d'annuler : cet événement a déjà commencé.")
+    try:
+        ancien = inscriptions.desinscrire(evenement.pk, request.user)
+    except inscriptions.InscriptionImpossible as erreur:
+        messages.error(request, str(erreur))
         return redirect(retour)
 
-    supprimees, _ = Participation.objects.filter(
-        evenement=evenement, utilisateur=request.user
-    ).delete()
-    if supprimees:
-        messages.success(request, f"Votre inscription à « {evenement.titre} » a été annulée.")
-    else:
+    if ancien is None:
         messages.error(request, "Vous n'étiez pas inscrit à cet événement.")
+    elif ancien == S.LISTE_ATTENTE:
+        messages.success(request, f"Vous avez quitté la liste d'attente de « {evenement.titre} ».")
+    elif ancien == S.PROPOSEE:
+        messages.success(request, f"Place refusée : elle est proposée à la personne suivante.")
+    else:
+        messages.success(request, f"Votre inscription à « {evenement.titre} » a été annulée.")
+    return redirect(retour)
+
+
+@require_POST
+def confirmer_place(request, pk):
+    """EV-07 : la personne accepte la place qui lui est proposée."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse("evenements:detail", args=[pk]))
+    retour = _url_retour(request, reverse("evenements:detail", args=[pk]))
+    inscriptions.expirer_propositions()
+    try:
+        participation = inscriptions.confirmer(pk, request.user)
+    except Evenement.DoesNotExist:
+        raise Http404("Événement introuvable.")
+    except inscriptions.InscriptionImpossible as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    messages.success(request, f"Place confirmée : vous êtes inscrit à « {participation.evenement.titre} ».")
+    return redirect(retour)
+
+
+@require_POST
+def refuser_place(request, pk):
+    """EV-07 : la personne refuse la place proposée (elle passe au suivant)."""
+    return desinscription(request, pk)
+
+
+# ----------------------------------------------------------------------
+# Avis et note après l'événement (Utilisateur présent, POST uniquement) — EV-11
+# La logique métier est dans avis.py.
+# ----------------------------------------------------------------------
+@require_POST
+def avis_enregistrer(request, pk):
+    """Crée l'avis de l'utilisateur, ou modifie celui qu'il a déjà donné (7 jours)."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse("evenements:detail", args=[pk]))
+    retour = reverse("evenements:detail", args=[pk]) + "#avis"
+    form = AvisForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, form.premiere_erreur())
+        return redirect(retour)
+    try:
+        _, cree = avis_service.enregistrer_avis(
+            pk, request.user, form.cleaned_data["note"], form.cleaned_data["commentaire"],
+        )
+    except Evenement.DoesNotExist:
+        raise Http404("Événement introuvable.")
+    except avis_service.AvisImpossible as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    messages.success(request, "Merci, votre avis est enregistré." if cree else "Votre avis a été modifié.")
+    return redirect(retour)
+
+
+@require_POST
+def avis_supprimer(request, pk):
+    """Supprime l'avis de l'utilisateur (pendant les 7 jours qui suivent sa création)."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse("evenements:detail", args=[pk]))
+    retour = reverse("evenements:detail", args=[pk]) + "#avis"
+    try:
+        avis_service.supprimer_avis(pk, request.user)
+    except Evenement.DoesNotExist:
+        raise Http404("Événement introuvable.")
+    except avis_service.AvisImpossible as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    messages.success(request, "Votre avis a été supprimé.")
     return redirect(retour)
 
 
@@ -314,53 +582,86 @@ def gestion(request):
     """Tableau de tous les événements avec leurs participants (CRUD : lecture)."""
     maintenant = timezone.now()
     filtre = request.GET.get("filtre", "tous")
-    if filtre not in FILTRES:
+    if filtre not in FILTRES_GESTION:
         filtre = "tous"
     recherche = request.GET.get("q", "").strip()
+    categorie = _categorie_demandee(request)
 
-    tous = _evenements()
+    tous = avec_notes(_evenements())
     qs = tous
     if filtre == "a_venir":
         qs = qs.filter(date_evenement__gte=maintenant)
     elif filtre == "passes":
         qs = qs.filter(date_evenement__lt=maintenant).order_by("-date_evenement")
+    elif filtre == "brouillons":
+        qs = qs.filter(statut=Evenement.Statut.BROUILLON)
+    elif filtre == "annules":
+        qs = qs.filter(statut=Evenement.Statut.ANNULE)
+    if categorie:
+        qs = qs.filter(categorie=categorie)
     if recherche:
         qs = qs.filter(Q(titre__icontains=recherche) | Q(lieu__icontains=recherche))
 
     evenements = list(qs)
     nb_total = Evenement.objects.count()
     nb_a_venir = Evenement.objects.filter(date_evenement__gte=maintenant).count()
-    a_venir = list(tous.filter(date_evenement__gte=maintenant))
+    nb_passes = Evenement.objects.filter(date_evenement__lt=maintenant).count()
+    nb_brouillons = Evenement.objects.filter(statut=Evenement.Statut.BROUILLON).count()
+    nb_annules = Evenement.objects.filter(statut=Evenement.Statut.ANNULE).count()
+    a_venir_publies = list(tous.filter(date_evenement__gte=maintenant, statut=Evenement.Statut.PUBLIE))
 
     return render(request, "evenements/gestion.html", {
         "evenements": evenements,
         "filtre": filtre,
         "recherche": recherche,
+        "categorie": categorie,
+        "categories": _categories(categorie),
         "filtres": [
-            {"code": "tous", "libelle": FILTRES["tous"], "nombre": nb_total},
-            {"code": "a_venir", "libelle": FILTRES["a_venir"], "nombre": nb_a_venir},
-            {"code": "passes", "libelle": FILTRES["passes"], "nombre": nb_total - nb_a_venir},
+            {"code": "tous", "libelle": FILTRES_GESTION["tous"], "nombre": nb_total},
+            {"code": "a_venir", "libelle": FILTRES_GESTION["a_venir"], "nombre": nb_a_venir},
+            {"code": "passes", "libelle": FILTRES_GESTION["passes"], "nombre": nb_passes},
+            {"code": "brouillons", "libelle": FILTRES_GESTION["brouillons"], "nombre": nb_brouillons},
+            {"code": "annules", "libelle": FILTRES_GESTION["annules"], "nombre": nb_annules},
         ],
         "stats": {
             "total": nb_total,
             "a_venir": nb_a_venir,
-            "inscriptions": Participation.objects.count(),
-            "complets": sum(1 for e in a_venir if e.est_complet),
+            "inscriptions": Participation.objects.filter(statut=S.CONFIRMEE).count(),
+            "en_attente": Participation.objects.filter(statut__in=[S.LISTE_ATTENTE, S.PROPOSEE]).count(),
+            "complets": sum(1 for e in a_venir_publies if e.est_complet),
+            "brouillons": nb_brouillons,
+            "annules": nb_annules,
         },
         "page_courante": request.get_full_path(),
     })
 
 
+def _statut_demande(request, evenement):
+    """Bouton cliqué dans le formulaire : « brouillon » ou « publier »."""
+    action = request.POST.get("action")
+    if action == "brouillon":
+        return Evenement.Statut.BROUILLON
+    if action == "publier":
+        return Evenement.Statut.PUBLIE
+    return evenement.statut
+
+
 @admin_required
 def creer(request):
-    """Création d'un événement depuis l'interface DocHub."""
+    """Création d'un événement depuis l'interface DocHub (EV-01)."""
     form = EvenementForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        evenement = form.save(commit=False)
-        evenement.cree_par = request.user
-        evenement.save()
-        messages.success(request, f"L'événement « {evenement.titre} » a été créé.")
-        return redirect("evenements:detail", pk=evenement.pk)
+    if request.method == "POST":
+        form.instance.statut = _statut_demande(request, form.instance)
+        if form.is_valid():
+            evenement = form.save(commit=False)
+            evenement.cree_par = request.user
+            evenement.save()
+            if evenement.est_brouillon:
+                messages.success(request, f"Brouillon « {evenement.titre} » enregistré : il n'est visible "
+                                          "que par les administrateurs. Complétez-le puis publiez-le.")
+            else:
+                messages.success(request, f"L'événement « {evenement.titre} » a été créé et publié.")
+            return redirect("evenements:detail", pk=evenement.pk)
     return render(request, "evenements/formulaire.html", {
         "form": form,
         "evenement": None,
@@ -370,13 +671,28 @@ def creer(request):
 
 @admin_required
 def modifier(request, pk):
-    """Modification d'un événement existant."""
+    """Modification d'un événement existant ; les inscrits sont prévenus des changements (EV-04)."""
     evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
+    avant = services.capturer(evenement)
     form = EvenementForm(request.POST or None, instance=evenement)
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, f"L'événement « {evenement.titre} » a été modifié.")
-        return redirect("evenements:detail", pk=evenement.pk)
+    if request.method == "POST":
+        if evenement.est_brouillon and request.POST.get("action") == "publier":
+            form.instance.statut = Evenement.Statut.PUBLIE
+        if form.is_valid():
+            evenement = form.save()
+            nb = services.apres_enregistrement(avant, evenement)
+            # Capacité augmentée : les nouvelles places vont à la liste d'attente (EV-07)
+            nb_proposees = inscriptions.remplir_places(evenement.pk)
+            if nb_proposees:
+                messages.info(request, f"{nb_proposees} place(s) proposée(s) à la liste d'attente.")
+            if avant and avant["statut"] == Evenement.Statut.BROUILLON and evenement.est_publie:
+                texte = f"L'événement « {evenement.titre} » a été publié."
+            else:
+                texte = f"L'événement « {evenement.titre} » a été modifié."
+            if nb:
+                texte += f" {nb} inscrit{'s' if nb > 1 else ''} {'ont' if nb > 1 else 'a'} été prévenu{'s' if nb > 1 else ''}."
+            messages.success(request, texte)
+            return redirect("evenements:detail", pk=evenement.pk)
     return render(request, "evenements/formulaire.html", {
         "form": form,
         "evenement": evenement,
@@ -385,15 +701,172 @@ def modifier(request, pk):
 
 
 @admin_required
+@require_POST
+def publier(request, pk):
+    """Brouillon -> Publié (EV-01)."""
+    evenement = get_object_or_404(Evenement, pk=pk)
+    if not evenement.est_brouillon:
+        messages.error(request, "Seul un brouillon peut être publié.")
+        return redirect(_url_retour(request, reverse("evenements:detail", args=[pk])))
+
+    # Tous les champs doivent être remplis : sinon on ouvre le formulaire pour les compléter
+    manquants = evenement.champs_manquants_publication()
+    if evenement.capacite is None:
+        manquants.append("Capacité (ou « Capacité illimitée »)")
+    if manquants:
+        messages.error(
+            request,
+            "Impossible de publier : complétez d'abord " + ", ".join(manquants)
+            + ", puis cliquez sur « Enregistrer et publier ».",
+        )
+        return redirect("evenements:modifier", pk=pk)
+
+    services.publier(evenement)
+    messages.success(request, f"« {evenement.titre} » est publié : les utilisateurs peuvent s'inscrire.")
+    return redirect(_url_retour(request, reverse("evenements:detail", args=[pk])))
+
+
+@admin_required
+@require_POST
+def annuler(request, pk):
+    """Publié -> Annulé, avec motif ; les inscrits sont prévenus (EV-01, EV-04)."""
+    evenement = get_object_or_404(Evenement, pk=pk)
+    form = AnnulationForm(request.POST)
+    if evenement.est_annule:
+        messages.error(request, "Cet événement est déjà annulé.")
+    elif not form.is_valid():
+        messages.error(request, "Motif invalide (255 caractères maximum).")
+    else:
+        nb = services.annuler(evenement, form.cleaned_data["motif"])
+        texte = f"L'événement « {evenement.titre} » est annulé."
+        if nb:
+            texte += f" {nb} inscrit{'s' if nb > 1 else ''} {'ont' if nb > 1 else 'a'} été prévenu{'s' if nb > 1 else ''}."
+        messages.success(request, texte)
+    return redirect(_url_retour(request, reverse("evenements:detail", args=[pk])))
+
+
+@admin_required
+@require_POST
+def retablir(request, pk):
+    """Annulé -> Publié ; les inscrits sont prévenus (EV-01, EV-04)."""
+    evenement = get_object_or_404(Evenement, pk=pk)
+    manquants = evenement.champs_manquants_publication()
+    if not evenement.est_annule:
+        messages.error(request, "Seul un événement annulé peut être rétabli.")
+    elif manquants:
+        messages.error(request, "Impossible de rétablir : complétez d'abord " + ", ".join(manquants) + ".")
+        return redirect("evenements:modifier", pk=pk)
+    else:
+        services.publier(evenement)
+        inscriptions.remplir_places(evenement.pk)
+        messages.success(request, f"L'événement « {evenement.titre} » est rétabli.")
+    return redirect(_url_retour(request, reverse("evenements:detail", args=[pk])))
+
+
+@admin_required
 def supprimer(request, pk):
     """Suppression d'un événement : page de confirmation (GET), puis suppression (POST)."""
     evenement = get_object_or_404(_evenements(), pk=pk)
     if request.method == "POST":
         titre = evenement.titre
+        nb = services.notifier_suppression(evenement)
         evenement.delete()   # les participations sont supprimées avec (CASCADE)
-        messages.success(request, f"L'événement « {titre} » a été supprimé.")
+        texte = f"L'événement « {titre} » a été supprimé."
+        if nb:
+            texte += f" {nb} inscrit{'s' if nb > 1 else ''} {'ont' if nb > 1 else 'a'} été prévenu{'s' if nb > 1 else ''}."
+        messages.success(request, texte)
         return redirect("evenements:gestion")
     return render(request, "evenements/supprimer.html", {"evenement": evenement})
+
+
+# ----------------------------------------------------------------------
+# Participants et exports — EV-05
+# ----------------------------------------------------------------------
+def _participants_filtres(request, evenement):
+    """Participants filtrés par ?q= (nom, prénom, e-mail) et ?presence=presents|absents."""
+    recherche = request.GET.get("q", "").strip()
+    presence = request.GET.get("presence", "tous")
+    if presence not in FILTRES_PRESENCE:
+        presence = "tous"
+    qs = _participants(evenement)
+    if recherche:
+        qs = qs.filter(
+            Q(utilisateur__first_name__icontains=recherche)
+            | Q(utilisateur__last_name__icontains=recherche)
+            | Q(utilisateur__email__icontains=recherche)
+        )
+    if presence == "presents":
+        qs = qs.filter(present=True)
+    elif presence == "absents":
+        qs = qs.filter(present=False)
+    return qs, recherche, presence
+
+
+@admin_required
+def participants(request, pk):
+    """Page complète des participants d'un événement : recherche, filtre de présence,
+    liste d'attente (EV-07) et exports CSV / Excel / PDF (EV-05)."""
+    inscriptions.expirer_propositions()
+    evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
+    qs, recherche, presence = _participants_filtres(request, evenement)
+    qs = qs.select_related("avis")   # EV-11 : colonne « Avis »
+    tous = _participants(evenement)
+    nb_total = tous.count()
+    nb_presents = tous.filter(present=True).count()
+    params = request.GET.copy()
+    params.pop("format", None)
+    attente = list(_liste_attente(evenement))
+    for rang, p in enumerate(attente, start=1):
+        p.rang = rang
+    return render(request, "evenements/participants.html", {
+        "evenement": evenement,
+        "evt": evenement,
+        "participants": qs,
+        "attente": attente,
+        "recherche": recherche,
+        "presence": presence,
+        "filtres_presence": [
+            {"code": "tous", "libelle": FILTRES_PRESENCE["tous"], "nombre": nb_total},
+            {"code": "presents", "libelle": FILTRES_PRESENCE["presents"], "nombre": nb_presents},
+            {"code": "absents", "libelle": FILTRES_PRESENCE["absents"], "nombre": nb_total - nb_presents},
+        ],
+        "taux_presence": round(nb_presents * 100 / nb_total) if nb_total else 0,
+        "stats_avis": avis_service.statistiques(evenement),
+        "export_query": params.urlencode(),
+        "page_courante": request.get_full_path(),
+    })
+
+
+def _nom_fichier(evenement, extension):
+    date = (timezone.localtime(evenement.date_evenement).strftime("%Y-%m-%d")
+            if evenement.date_evenement else "sans-date")
+    return f"participants-{slugify(evenement.titre)[:50] or 'evenement'}-{date}.{extension}"
+
+
+TYPES_EXPORT = {
+    "csv": "text/csv; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
+
+
+@admin_required
+def export_participants(request, pk, format):
+    """Export des participants CONFIRMÉS (filtres de la page conservés) en CSV, Excel ou PDF.
+    Excel et PDF ajoutent la liste d'attente."""
+    if format not in TYPES_EXPORT:
+        raise Http404("Format inconnu.")
+    evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
+    qs, _, _ = _participants_filtres(request, evenement)
+    if format == "csv":
+        contenu = services.export_csv(evenement, qs)
+    elif format == "xlsx":
+        contenu = services.export_xlsx(evenement, qs, _liste_attente(evenement))
+    else:
+        contenu = services.export_pdf(evenement, qs, _liste_attente(evenement))
+    reponse = HttpResponse(contenu, content_type=TYPES_EXPORT[format])
+    reponse["Content-Disposition"] = f'attachment; filename="{_nom_fichier(evenement, format)}"'
+    return reponse
 
 
 @admin_required
@@ -401,7 +874,7 @@ def supprimer(request, pk):
 def presence(request, pk):
     """Marque un participant présent ou absent (bascule)."""
     participation = get_object_or_404(
-        Participation.objects.select_related("utilisateur", "evenement"), pk=pk
+        Participation.objects.select_related("utilisateur", "evenement"), pk=pk, statut=S.CONFIRMEE
     )
     participation.present = not participation.present
     participation.save(update_fields=["present"])
@@ -412,3 +885,16 @@ def presence(request, pk):
         request, reverse("evenements:detail", args=[participation.evenement_id])
     ))
 
+
+@admin_required
+@require_POST
+def retirer(request, pk):
+    """Retire un participant (ex. : inscription en double, demande par e-mail) et le prévient."""
+    participation = get_object_or_404(
+        Participation.objects.select_related("utilisateur", "evenement").exclude(statut=S.ANNULEE), pk=pk
+    )
+    evenement, utilisateur = participation.evenement, participation.utilisateur
+    inscriptions.desinscrire(evenement.pk, utilisateur, par_admin=True)
+    nom = utilisateur.get_full_name() or utilisateur.email
+    messages.success(request, f"{nom} a été retiré de « {evenement.titre} ».")
+    return redirect(_url_retour(request, reverse("evenements:participants", args=[evenement.pk])))

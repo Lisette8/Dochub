@@ -95,7 +95,8 @@ class UserAdminChangeForm(_SelfProtectionMixin, UserChangeForm):
 
     class Meta(UserChangeForm.Meta):
         model = User
-        fields = ["email", "first_name", "last_name", "role", "statut", "suspendu_jusqua", "motif_statut"]
+        fields = ["email", "first_name", "last_name", "photo", "role", "statut", "suspendu_jusqua",
+                  "motif_statut"]
 
     def clean_first_name(self):
         return clean_person_name(self.cleaned_data["first_name"])

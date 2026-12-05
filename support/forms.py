@@ -8,8 +8,9 @@ class TicketForm(forms.ModelForm):
 
     class Meta:
         model = Ticket
-        fields = ["titre", "categorie", "priorite", "description"]
+        fields = ["titre", "categorie", "priorite", "description", "capture"]
         labels = {
+            "capture": forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.gif,.webp", "id": "ticket-capture"}),
             "titre": "Titre de la demande",
             "categorie": "Catégorie",
             "priorite": "Niveau de priorité",
@@ -57,6 +58,13 @@ class TicketForm(forms.ModelForm):
                 f"La description ne peut pas dépasser 5000 caractères (actuellement : {len(description)})."
             )
         return description
+
+    def clean_capture(self):
+        capture = self.cleaned_data.get("capture")
+        # On ne contrôle la taille que pour un nouveau fichier envoyé
+        if capture and "capture" in self.changed_data and capture.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("L'image ne doit pas dépasser 5 Mo.")
+        return capture
 
 
 class CommentaireForm(forms.ModelForm):
@@ -119,6 +127,10 @@ class AdminTicketModifierForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        actuel = self.instance.statut
+        self.fields["statut"].choices = [
+            (s, Ticket.Statut(s).label) for s in [actuel, *Ticket.TRANSITIONS[actuel]]
+        ]
         self.fields["assigne_a"].queryset = User.objects.filter(role=User.Role.ADMIN)
         self.fields["assigne_a"].empty_label = "Non assigné"
         self.fields["assigne_a"].required = False
@@ -133,7 +145,7 @@ class AdminTicketModifierForm(forms.ModelForm):
             )
         if len(titre) > 200:
             raise forms.ValidationError(
-                f"Le titre ne peut pas dépasser 200 caractères (actuellement : {len(titre)})."
+                f"Le titre ne peut pas dépasser 200 caractères (actuellements : {len(titre)})."
             )
         return titre
 
@@ -179,9 +191,31 @@ class TicketFiltreForm(forms.Form):
         label="Catégorie",
         choices=[("", "Toutes")] + Ticket.Categorie.choices,
     )
-    assigne = forms.ModelChoiceField(
-        required=False,
-        label="Assigné à",
-        empty_label="Tous",
-        queryset=User.objects.filter(role=User.Role.ADMIN),
+
+    archives = forms.ChoiceField(
+        required=False, label="Archivage",
+        choices=[("", "Actifs"), ("oui", "Archivés"), ("tous", "Tous")])
+
+    assigne = forms.ChoiceField(required=False, label="Assigné à")
+    depuis = forms.DateField(required=False, label="Du", widget=forms.DateInput(attrs={"type": "date"}))
+    jusqua = forms.DateField(required=False, label="Au", widget=forms.DateInput(attrs={"type": "date"}))
+    sans_reponse = forms.BooleanField(required=False)
+
+    tri = forms.ChoiceField(
+        required=False, label="Trier par",
+        choices=[("recents", "Plus récents"), ("anciens", "Plus anciens"), ("priorite", "Priorité")]
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        admins = User.objects.filter(role=User.Role.ADMIN)
+        self.fields["assigne"].choices = [("", "Tous"), ("none", "Non assigné")] + [
+            (str(a.pk), a.get_full_name()) for a in admins
+        ]
+
+class AdminCommentaireForm(CommentaireForm):
+    """Réponse de l'admin : peut être marquée comme note interne."""
+
+    class Meta(CommentaireForm.Meta):
+        fields = ["contenu", "interne"]
+        labels = {**CommentaireForm.Meta.labels, "interne": "Note interne (invisible pour le client)"}

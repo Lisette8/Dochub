@@ -2,7 +2,7 @@ from django.urls import path
 from django.views.generic import RedirectView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from . import account_views, views
+from . import account_views, compte_views, views
 
 app_name = "users"
 
@@ -13,6 +13,11 @@ urlpatterns = [
     path("deconnexion/", views.LogoutView.as_view(), name="logout"),
     path("inscription/", views.register, name="register"),
     path("activer/<uidb64>/<token>/", views.ActivateView.as_view(), name="activate"),
+    # Sprint 2 : mot de passe oublié (code à 6 chiffres) et paramètres du compte
+    path("mot-de-passe-oublie/", compte_views.mot_de_passe_oublie, name="mot_de_passe_oublie"),
+    path("mot-de-passe-oublie/code/", compte_views.code_reinitialisation, name="code_reinitialisation"),
+    path("compte/parametres/", compte_views.parametres, name="parametres"),
+    path("compte/photo/supprimer/", compte_views.supprimer_photo, name="supprimer_photo"),
     # Gestion des comptes dans l'interface DocHub (administrateurs)
     path("utilisateurs/", account_views.user_list, name="user_list"),
     path("utilisateurs/ajouter/", account_views.user_create, name="user_create"),
