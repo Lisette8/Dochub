@@ -1,0 +1,49 @@
+.spinner-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  color: currentColor;
+}
+
+.spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: .2rem solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: dochub-spinner-rotate .8s linear infinite;
+}
+
+.spinner--small {
+  width: .95rem;
+  height: .95rem;
+  border-width: .14rem;
+}
+
+.spinner--large {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-width: .25rem;
+}
+
+.spinner__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes dochub-spinner-rotate {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { display: none; }
+}

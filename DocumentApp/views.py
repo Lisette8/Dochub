@@ -1,3 +1,5 @@
+import os
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -110,9 +112,7 @@ class AdminDocumentCreateView(AdminRequiredMixin, CreateView):
             form.instance.auteur = self.request.user
         except Exception:
             pass
-        response = super().form_valid(form)
-        messages.success(self.request, f"Le document « {self.object.titreDocument} » a été déposé avec succès.")
-        return response
+        return super().form_valid(form)
 
     def get_success_url(self):
         return reverse("DocumentApp:gestion")
@@ -126,9 +126,7 @@ class AdminDocumentUpdateView(AdminRequiredMixin, UpdateView):
     pk_url_kwarg = "pk"
 
     def form_valid(self, form):
-        response = super().form_valid(form)
-        messages.success(self.request, f"Les métadonnées du document « {self.object.titreDocument} » ont été modifiées.")
-        return response
+        return super().form_valid(form)
 
     def get_success_url(self):
         return reverse("DocumentApp:gestion")
@@ -148,13 +146,6 @@ class AdminDocumentDeleteView(AdminRequiredMixin, DeleteView):
     pk_url_kwarg = "pk"
     template_name = "DocumentApp/gestion_confirm_delete.html"
     success_url = reverse_lazy("DocumentApp:gestion")
-
-    def post(self, request, *args, **kwargs):
-        doc = self.get_object()
-        titre = doc.titreDocument
-        response = super().post(request, *args, **kwargs)
-        messages.success(request, f"Le document « {titre} » a été supprimé.")
-        return response
 
 @login_required
 def document_download(request, pk):
@@ -232,6 +223,9 @@ class DocumentListView(LoginRequiredMixin, ListView):
         context["thematiques"] = Document.Thematique.choices
         context["total"] = context["paginator"].count
         context["filtered"] = bool(params["q"] or params["type"] or params["thematique"])
+        context["show_document_list"] = os.environ.get(
+            "USER_SHOW_DOCUMENT_LIST", "false"
+        ).strip().lower() in {"1", "true", "yes", "on"}
         return context
 
 

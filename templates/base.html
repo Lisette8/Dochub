@@ -126,6 +126,8 @@
 
         <a href="{% url 'DocumentApp:gestion' %}" class="{% block nav_documents_admin %}{% endblock %}">{% include "partials/icon.html" with name="file" %} Documents</a>
 
+        <a href="{% url 'DocumentApp:qdrant_collections' %}" class="{% block nav_qdrant_admin %}{% endblock %}">{% include "partials/icon.html" with name="file" %} Collections vectorielles</a>
+
         <a href="{% url 'evenements:gestion' %}" class="{% block nav_admin_evenements %}{% endblock %}">{% include "partials/icon.html" with name="calendar" %} Événements</a>
 
         <a href="{% url 'actualites:gestion_liste' %}" class="{% block nav_actualites_admin %}{% endblock %}">{% include "partials/icon.html" with name="news" %} Actualités</a>

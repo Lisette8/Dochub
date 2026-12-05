@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Contrôle Qdrant — DocHub{% endblock %}
+{% block nav_qdrant_admin %}active{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'css/spinner.css' %}">
+  <link rel="stylesheet" href="{% static 'css/qdrant_search.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Contrôle Qdrant</h1>
+    <p>État de l’indexation automatique des documents DocHub.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+  <h2>
+    Collection active :
+    {% if active_present %}
+      <a href="{% url 'DocumentApp:qdrant_detail' active_collection %}">{{ active_collection }}</a>
+    {% else %}
+      {{ active_collection }}
+    {% endif %}
+  </h2>
+  {% if qdrant_available %}
+    <p>État : {% if active_present %}présente{% else %}absente{% endif %}</p>
+    {% if active %}
+      <p>
+        {{ active.points_count }} point{{ active.points_count|pluralize }} ·
+        Dimension {{ active.dimension_display }} ·
+        Distance {{ active.distance_display }} ·
+        Statut {{ active.status }}
+      </p>
+    {% endif %}
+    {% if expected_dimension %}
+      <p>Dimension attendue du modèle : {{ expected_dimension }}</p>
+    {% endif %}
+  {% else %}
+    <p>État : indisponible</p>
+  {% endif %}
+  {% if dimension_warning %}
+    <p class="message warning">{{ dimension_warning }}</p>
+  {% endif %}
+  {% if active_present and not dimension_warning and qdrant_available %}
+    <form method="post" action="{% url 'DocumentApp:qdrant_action' active_collection %}" class="qdrant-reindex-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="reindex">
+      <button class="btn secondary" type="submit">Réindexer tous les documents</button>
+    </form>
+  {% endif %}
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+  <h2>Documents</h2>
+  <p>Documents en base Django : {{ documents_count }}</p>
+  {% if index_data_available %}
+    <p>Documents distincts indexés dans Qdrant : {{ indexed_documents_count }}</p>
+    <h3>Documents non indexés</h3>
+    <ul>
+      {% for document in unindexed_documents %}
+        <li>{{ document.title }} (ID {{ document.id }})</li>
+      {% empty %}
+        <li class="empty">Aucun document non indexé.</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Le statut d’indexation ne peut pas être déterminé sans collection active disponible.</p>
+  {% endif %}
+  <h3>Documents sans fichier</h3>
+  <ul>
+    {% for document in documents_without_file %}
+      <li>{{ document.title }} (ID {{ document.id }})</li>
+    {% empty %}
+      <li class="empty">Aucun document sans fichier.</li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+  <h2>Tester une recherche</h2>
+  <form method="post" class="filtres qdrant-search-form" data-search-url="{% url 'DocumentApp:qdrant_search' %}">
+    {% csrf_token %}
+    <div class="field">
+      <label for="search-query">Requête</label>
+      <input id="search-query" type="search" name="query" value="{{ search_query }}" maxlength="500" required>
+    </div>
+    <div class="field">
+      <label for="search-top-k">Nombre de passages</label>
+      <select id="search-top-k" name="top_k">
+        {% for count in search_top_k_choices %}
+          <option value="{{ count }}"{% if search_top_k == count %} selected{% endif %}>{{ count }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="search-type">Type</label>
+      <select id="search-type" name="type_document">
+        <option value="">Tous les types</option>
+        {% for value, label in type_document_choices %}
+          <option value="{{ value }}"{% if search_type_document == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="search-thematique">Thématique</label>
+      <select id="search-thematique" name="thematique">
+        <option value="">Toutes les thématiques</option>
+        {% for value, label in thematique_choices %}
+          <option value="{{ value }}"{% if search_thematique == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field qdrant-search-form__threshold">
+      <label for="search-ignore-threshold">
+        <input id="search-ignore-threshold" type="checkbox" name="ignore_threshold"{% if search_ignore_threshold %} checked{% endif %}>
+        Ignorer le seuil
+      </label>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Rechercher</button>
+    </div>
+  </form>
+  <div class="qdrant-search-output">
+    <div class="qdrant-search-loading" hidden>
+      {% include "partials/_spinner.html" with spinner_size="large" spinner_sr_text="Recherche en cours" spinner_label="Recherche en cours…" %}
+      <p class="qdrant-search-loading__note" hidden></p>
+    </div>
+    <div class="qdrant-search-results" aria-live="polite" aria-busy="false">
+      {% if search_response %}
+        {% include "qdrant/_search_results.html" with search_response=search_response %}
+      {% endif %}
+    </div>
+  </div>
+  {% if search_query and not search_response %}
+    <p class="message error">La recherche n’a pas pu aboutir.</p>
+  {% endif %}
+</div>
+
+<div class="card table-card">
+  <h2>Autres collections du cluster</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Nom</th>
+          <th>Points</th>
+          <th>Dimension</th>
+          <th>Distance</th>
+          <th>Statut</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for collection in other_collections %}
+        <tr>
+          <td>
+            <a href="{% url 'DocumentApp:qdrant_detail' collection.name %}"><strong>{{ collection.name }}</strong></a>
+            {% if collection.name == active_collection %}<span class="badge admin">Active</span>{% endif %}
+          </td>
+          <td>{{ collection.points_count }}</td>
+          <td>{{ collection.dimension_display }}</td>
+          <td>{{ collection.distance_display }}</td>
+          <td>{{ collection.status }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty">Aucune autre collection disponible.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<script src="{% static 'js/rag_common.js' %}" defer></script>
+<script src="{% static 'js/qdrant_search.js' %}" defer></script>
+{% endblock %}

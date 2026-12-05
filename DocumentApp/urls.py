@@ -1,9 +1,34 @@
-from django.urls import path
-from . import views
+from django.urls import path, re_path
+
+from . import assistant_views, views, views_qdrant
 
 app_name = "DocumentApp"
 
 urlpatterns = [
+    path("assistant/", assistant_views.assistant, name="assistant"),
+    path("assistant/ask/", assistant_views.assistant_ask, name="assistant_ask"),
+
+    path(
+        "qdrant/search/",
+        views_qdrant.QdrantSearchView.as_view(),
+        name="qdrant_search",
+    ),
+    re_path(
+        r"^qdrant/$",
+        views_qdrant.QdrantCollectionsView.as_view(),
+        name="qdrant_collections",
+    ),
+    re_path(
+        r"^qdrant/(?P<name>[A-Za-z0-9_-]{1,64})/action/$",
+        views_qdrant.QdrantCollectionActionView.as_view(),
+        name="qdrant_action",
+    ),
+    re_path(
+        r"^qdrant/(?P<name>[A-Za-z0-9_-]{1,64})/$",
+        views_qdrant.QdrantCollectionDetailView.as_view(),
+        name="qdrant_detail",
+    ),
+
     # Espace utilisateur (consultation des documents)
     path("", views.DocumentListView.as_view(), name="liste"),
     path("document-liste/", views.DocumentListView.as_view(), name="document_list"),
