@@ -1,0 +1,5 @@
+{# Badge d'évolution par rapport à la période précédente (valeur précédente lisible sur papier). Variable : kpi. #}
+{% if kpi.comparable %}{% if kpi.variation is None %}<span class="stats-delta neutre" title="Aucune donnée sur la période précédente">pas de comparaison</span>
+{% elif kpi.variation == 0 %}<span class="stats-delta neutre" title="Période précédente : {{ kpi.precedent }}">stable</span> <small class="stats-delta-ref">comme la période précédente</small>
+{% elif kpi.variation > 0 %}<span class="stats-delta bon" title="Période précédente : {{ kpi.precedent }}">↑ +{{ kpi.variation }} %</span> <small class="stats-delta-ref">contre {{ kpi.precedent }} avant</small>
+{% else %}<span class="stats-delta mauvais" title="Période précédente : {{ kpi.precedent }}">↓ {{ kpi.variation }} %</span> <small class="stats-delta-ref">contre {{ kpi.precedent }} avant</small>{% endif %}{% endif %}

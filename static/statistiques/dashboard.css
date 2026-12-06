@@ -1,0 +1,239 @@
+/* Statistiques — tableau de bord analytique aligné sur la maquette officielle (p. 2, 4, 9, 13).
+   Réutilise les variables de dochub.css : --nuit, --bleu, --indigo, --lavande, --brume, --card, --border, --muted. */
+
+/* ---------- En-tête et filtres (inchangés depuis le Sprint 2) ---------- */
+.stats-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.stats-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.stats-filtre { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 20px; }
+.stats-pills { display: inline-flex; background: #F3F4F6; border-radius: 10px; padding: 4px; gap: 2px; }
+.stats-pill { padding: 7px 14px; border-radius: 8px; font-size: .88rem; font-weight: 500; color: var(--text-2); text-decoration: none; }
+.stats-pill:hover { color: var(--text); background: #E5E7EB; }
+.stats-pill.active { background: #fff; color: var(--indigo); box-shadow: 0 1px 3px rgba(0,0,0,.08); font-weight: 600; }
+.stats-dates { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+.stats-dates label { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); font-weight: 500; }
+.stats-dates input[type=date] { width: 160px; height: 38px; }
+.stats-dates .btn { height: 38px; }
+
+/* ---------- Sections ---------- */
+.stats-section { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 28px 0 12px; font-size: .76rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.stats-section span { font-weight: 500; letter-spacing: 0; text-transform: none; font-size: .82rem; }
+.stats .card { box-shadow: none; }
+.stats-card { padding: 22px 24px; min-width: 0; }
+.stats-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px 20px; flex-wrap: wrap; margin-bottom: 16px; }
+.stats-card-head h3, .stats-rapports-head h3 { margin: 0; font-size: 1.05rem; color: var(--text); }
+.stats-card-head .sub, .stats-rapports-head .sub { margin: 3px 0 0; }
+.stats-head-droite { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.stats-grid { display: grid; gap: 18px; }
+.stats-grid-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.stats-grid-1-1 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stats-explication { margin: 14px 0 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.stats-vide { color: var(--muted); margin: 6px 0 0; }
+
+/* ---------- KPI (maquette p. 13) ---------- */
+.stats-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.stats-kpi { padding: 20px 22px; min-width: 0; }
+.stats-kpi header { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: .9rem; font-weight: 600; color: var(--text-2); }
+.stats-ico { width: 38px; height: 38px; flex: none; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--c-soft); color: var(--c); }
+.stats-kpi-val { margin: 14px 0 4px; font-size: 2rem; font-weight: 700; letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.stats-kpi p { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }  /* texte continu, badges en ligne */
+.stats-delta { display: inline-flex; padding: 1px 7px; border-radius: 999px; font-size: .74rem; font-weight: 600; }
+.stats-delta.bon { background: var(--success-soft); color: var(--success); }
+.stats-delta.mauvais { background: var(--danger-soft); color: #B91C1C; }
+.stats-delta.neutre { background: #F3F4F6; color: var(--muted); }
+.stats-kpi p.stats-kpi-def { margin: 0 0 6px; font-size: .76rem; color: var(--muted); }
+.stats-kpi .stats-kpi-val { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.stats-kpi-val .stats-delta { font-size: .76rem; letter-spacing: 0; }
+.stats-delta-ref { font-size: .76rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.stats-aide { font-weight: 400; color: var(--muted); font-size: .8rem; margin-left: 4px; margin-right: auto; cursor: help; }
+.stats-kpi header { cursor: help; }
+.stats-kpi-jauge { margin: 4px 0 8px; }
+.stats-kpi .stats-kpi-jauge i { background: var(--c); }
+.stats-chiffres-forts { gap: 34px; margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #F5F3FF; }
+.stats-chiffres-forts dd { font-size: 1.6rem; line-height: 1.15; color: #6B21A8; }
+.stats-chiffres-forts small { display: block; font-size: .74rem; color: var(--muted); }
+.stats-partiel-item + .stats-partiel-item::before { content: ", "; }
+.stats-avertissement { margin: -4px 0 12px; padding: 8px 12px; border-radius: 8px; background: #EEF0FD; color: var(--nuit); font-size: .82rem; }
+
+.stats-totaux { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; margin-top: 12px; padding: 10px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-size: .86rem; color: var(--text-2); }
+.stats-totaux b { color: var(--nuit); font-variant-numeric: tabular-nums; }
+.stats-totaux small { color: var(--muted); }
+.stats-totaux-titre { font-weight: 700; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+/* ---------- Légendes, sélecteur de granularité, chiffres d'en-tête ---------- */
+.stats-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: .84rem; color: var(--text-2); }
+.stats-legend li { display: inline-flex; align-items: center; gap: 7px; }
+.stats-legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.stats-legend i, .stats-chiffres i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); display: inline-block; }
+.stats-legend i.trait { width: 16px; height: 0; border-radius: 0; background: none; border-top: 3px solid var(--c); }
+.stats-legend i.trait.tirets { border-top-style: dashed; border-top-width: 2px; }
+.stats-legend i.trait.fin { border-top-width: 1.5px; }
+.stats-legend.petite { font-size: .78rem; }
+.stats-gran { display: inline-flex; gap: 2px; padding: 3px; background: #F3F4F6; border-radius: 9px; }
+.stats-gran a { padding: 5px 11px; border-radius: 7px; font-size: .8rem; font-weight: 500; color: var(--text-2); text-decoration: none; }
+.stats-gran a:hover { color: var(--text); }
+.stats-gran span.desactive { padding: 5px 11px; font-size: .8rem; font-weight: 500; color: #C4C7CF; cursor: not-allowed; }
+.stats-partiel { color: var(--muted); font-style: italic; }
+.stats-hbars.evenements .stats-hbar i { background: #9333EA; }
+.stats-gran a.active { background: #fff; color: var(--indigo); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.stats-chiffres { display: flex; gap: 22px; margin: 0; }
+.stats-chiffres dt { display: flex; align-items: center; gap: 6px; font-size: .76rem; color: var(--muted); }
+.stats-chiffres dd { margin: 2px 0 0; font-size: 1.15rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---------- Zones de graphique ---------- */
+.stats-canvas { position: relative; height: 260px; }
+.stats-canvas.large { height: 320px; }
+.stats-canvas.compact { height: 240px; }
+.stats-canvas.mini { height: 64px; margin-top: 10px; }
+.stats-canvas-vide { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: var(--muted); font-size: .88rem; background: rgba(255, 255, 255, .8); pointer-events: none; }
+
+/* ---------- Statuts du support (maquette p. 4 et 9) ---------- */
+.statut-ouvert { --s: #2563EB; --s-fond: #DBEAFE; --s-texte: #1D4ED8; }
+.statut-en_cours { --s: #D97706; --s-fond: #FEF3C7; --s-texte: #B45309; }
+.statut-en_attente { --s: #9333EA; --s-fond: #F3E8FF; --s-texte: #7E22CE; }
+.statut-resolu { --s: #16A34A; --s-fond: #DCFCE7; --s-texte: #15803D; }
+.statut-ferme { --s: #64748B; --s-fond: #E5E7EB; --s-texte: #475569; }
+.stats-pastille { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; background: var(--s-fond, #F3F4F6); color: var(--s-texte, var(--text-2)); }
+.stats-statuts { margin: 0; padding: 0; list-style: none; }
+.stats-statuts li { padding: 8px 0 10px; }
+.stats-statuts li > div:first-child { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+.stats-statuts b { font-variant-numeric: tabular-nums; color: var(--text); }
+.stats-statuts small { font-weight: 500; color: var(--muted); margin-left: 4px; }
+.stats-jauge { height: 7px; background: #EEF0F6; border-radius: 99px; overflow: hidden; }
+.stats-jauge i { display: block; height: 100%; border-radius: 99px; background: var(--s); }
+
+/* ---------- Mini-histogrammes des publications ---------- */
+.stats-minis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stats-mini { padding: 16px 18px 12px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.stats-mini > span { font-size: .88rem; font-weight: 600; color: var(--text-2); }
+.stats-mini > b { display: block; margin-top: 6px; font-size: 1.5rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.stats-mini-max { display: block; font-size: .74rem; color: var(--muted); }
+.stats-mini-axe { display: flex; justify-content: space-between; margin-top: 4px; font-size: .7rem; color: var(--muted); border-top: 1px solid var(--border); padding-top: 3px; }
+
+/* ---------- Barres horizontales (documents par thématique) ---------- */
+.stats-hbars { margin: 0; padding: 0; list-style: none; }
+.stats-hbars li { display: grid; grid-template-columns: 150px 1fr 36px; align-items: center; gap: 12px; padding: 7px 0; font-size: .88rem; color: var(--text-2); }
+.stats-hbar { height: 10px; background: #EEF0F6; border-radius: 99px; overflow: hidden; }
+.stats-hbar i { display: block; height: 100%; border-radius: 99px; background: #0D9488; }
+.stats-hbars b { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats-hbars.evenements li { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 64px; }
+.stats-hbars b small { font-weight: 500; color: var(--muted); }
+.stats-ev-titre { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-ev-titre small { margin-left: 6px; color: var(--muted); }
+.stats-vide.petite { font-size: .78rem; }
+
+/* ---------- Éléments réservés au rapport imprimé ---------- */
+.print-only { display: none; }
+.stats-definitions dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; margin: 0; }
+.stats-definitions dt { font-weight: 700; color: var(--nuit); }
+.stats-definitions dd { margin: 0; color: var(--text-2); }
+
+/* ---------- Classements (maquette p. 13) ---------- */
+.stats-top { margin: 0; padding: 0; list-style: none; }
+.stats-top li { display: grid; grid-template-columns: 22px minmax(0, 1.2fr) minmax(0, 1fr) 42px; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.stats-top li:last-child { border-bottom: 0; }
+.stats-rang { font-size: .88rem; font-weight: 600; color: var(--muted); }
+.stats-top a { font-size: .92rem; font-weight: 500; line-height: 1.3; color: var(--text); text-decoration: none; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }  /* titre sur 2 lignes, complet au survol */
+.stats-top a:hover { color: var(--indigo); }
+.stats-pop { display: flex; height: 7px; background: #EEF0F6; border-radius: 99px; overflow: hidden; }
+.stats-pop i { display: block; height: 100%; }
+.stats-pop i.c { background: var(--c, var(--indigo)); }
+.stats-top b { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* ---------- Tableau des rapports (maquette p. 13) ---------- */
+.stats-rapports-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 30px 0 12px; }
+.stats-table-card { padding: 0; overflow: hidden; }
+.stats-table-wrap { overflow-x: auto; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.stats-table th { padding: 13px 20px; text-align: left; font-size: .76rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); }
+.stats-table td { padding: 14px 20px; border-bottom: 1px solid var(--border); color: var(--text-2); }
+.stats-table tr:last-child td { border-bottom: 0; }
+.stats-table td a { color: var(--text); font-weight: 600; text-decoration: none; }
+.stats-table td a:hover { color: var(--indigo); }
+.stats-table .muet { color: var(--muted); }
+.stats-format { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #F3F4F6; font-size: .74rem; font-weight: 600; color: var(--text-2); }
+.stats-actions-ligne { white-space: nowrap; }
+.stats-actions-ligne a { display: inline-flex; width: 32px; height: 32px; margin-right: 4px; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 8px; color: var(--text-2) !important; }
+.stats-actions-ligne a:hover { border-color: var(--lavande); color: var(--indigo) !important; }
+.stats-actions-ligne a.danger { color: var(--danger) !important; }
+.stats-actions-ligne .icon { width: 15px; height: 15px; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1200px) { .stats-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) {
+  .stats-grid-2-1, .stats-grid-1-1 { grid-template-columns: 1fr; }
+  .stats-minis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .stats-kpis { grid-template-columns: 1fr; }
+  .stats-hbars li { grid-template-columns: 110px 1fr 30px; }
+  .stats-top li { grid-template-columns: 22px 1fr 40px; }
+  .stats-pop { display: none; }
+}
+
+/* ---------- Rapport imprimé / PDF (US-54) : n'affecte jamais l'écran ---------- */
+@media print {
+  /* Marges à 0 : le navigateur n'a plus de place pour ses en-têtes et pieds de page (URL, date, n° de page).
+     Les marges sont remises dans le contenu, répétées sur chaque page grâce à box-decoration-break. */
+  @page { size: A4 landscape; margin: 0; }
+  body { margin: 0 !important; }
+  .content { padding: 9mm 12mm !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .sidebar, .topbar, .no-print, .messages { display: none !important; }
+  .print-only { display: block; }
+  .app, main { display: block !important; margin: 0 !important; padding: 0 !important; width: auto !important; }
+  .content { display: block !important; margin: 0 !important; width: auto !important; }
+  body { background: #fff !important; font-size: 11px; }
+  /* Sans cela le navigateur n'imprime ni les barres de progression ni les badges (couleurs de fond) */
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  /* Le canevas garde sa taille d'écran : on le contraint à son cadre d'impression */
+  .stats-canvas canvas { width: 100% !important; height: 100% !important; }
+  .stats-kpi, .stats-card, .stats-totaux { box-shadow: none !important; }
+
+  /* En-tête du rapport aux couleurs DocHub */
+  .stats-rapport-entete { display: flex; align-items: center; gap: 16px; margin-bottom: 4px; padding: 7px 14px;
+    border-radius: 10px; background: #0B0B2E; color: #fff; }
+  .stats-rapport-entete h1 { margin: 0; font-size: 1.25rem; color: #fff; }
+  .stats-rapport-entete p { margin: 2px 0 0; color: #C7D2FE; font-size: .8rem; }
+  .stats-rapport-logo { display: flex; align-items: center; gap: 8px; padding-right: 16px; border-right: 1px solid #4F46E5;
+    font-weight: 700; font-size: 1.05rem; }
+  .stats-rapport-logo .logo-mark { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center;
+    border-radius: 8px; background: #4F46E5; }
+
+  /* Pagination : 1) indicateurs + activité 2) support + publications 3) documents, événements, classements, définitions */
+  .stats-saut-apres { break-after: page; }
+  .stats-section { margin: 10px 0 6px; break-after: avoid; }
+  .stats-card, .stats-kpi, .stats-grid, .stats-definitions { break-inside: avoid; }
+  .stats-card, .stats-kpi { padding: 8px 12px; }
+  .stats-avertissement { margin: 0 0 6px; padding: 4px 10px; }
+  .stats-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .stats-kpi-val { font-size: 1.35rem; margin-top: 6px; }
+  .stats-ico { width: 28px; height: 28px; }
+  .stats-canvas { height: 140px; }
+  .stats-grid-2-1 .stats-canvas { height: 180px; }  /* titre « Nombre de tickets » entier */
+  .stats-canvas.large { height: 200px; }
+  .stats-canvas.mini { height: 50px; }
+  .stats-kpi p.stats-kpi-def { margin-bottom: 3px; font-size: .7rem; }
+  .stats-kpi p { font-size: .72rem; line-height: 1.35; }
+  .stats-kpi-jauge { margin: 2px 0 4px; }
+  /* Page 3 : documents, événements et classements ensemble */
+  .stats-hbars.evenements li:nth-child(n+6) { display: none; }
+  .stats-chiffres-forts { margin-bottom: 6px; padding: 5px 10px; gap: 24px; }
+  .stats-chiffres-forts dd { font-size: 1.15rem; }
+  .stats-top a { font-size: .78rem; }
+  .stats-kpi-val { margin: 4px 0 2px; }
+  .stats-mini { padding: 8px 12px; }
+  .stats-mini > b { font-size: 1.2rem; margin-top: 2px; }
+  .stats-definitions { break-before: page; }
+  .stats-grid { gap: 10px; }
+  .stats-grid-2-1 { grid-template-columns: 2fr 1fr; }
+  .stats-grid-1-1 { grid-template-columns: 1fr 1fr; }
+  .stats-minis { grid-template-columns: repeat(4, 1fr); }
+  .stats-explication { margin-top: 6px; font-size: .78rem; }
+  .stats-card-head { margin-bottom: 8px; }
+  .stats-top li, .stats-hbars li { padding: 2px 0; }
+  .stats-top a { display: block; -webkit-line-clamp: unset; line-clamp: none; }  /* titres complets sur papier */
+  .stats-ev-titre { white-space: normal; }
+  .stats-statuts li { padding: 3px 0 5px; }
+  .stats-definitions { margin-top: 6px; font-size: .78rem; }
+  a { color: inherit !important; text-decoration: none !important; }
+}

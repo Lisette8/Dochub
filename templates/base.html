@@ -140,19 +140,12 @@
     </nav>
 
     <div class="sidebar-user">
-
-      {% include "partials/avatar.html" with u=user %}
-      <div class="who">
-        <div class="name">{{ user.get_full_name }}</div>
-        <div class="role">{{ user.get_role_display }}</div>
-
       <div class="who-row">
-        <span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span>
+        {% include "partials/avatar.html" with u=user %}
         <div class="who">
           <div class="name" title="{{ user.get_full_name }}">{{ user.get_full_name|default:user.email }}</div>
           <span class="role{% if user.is_admin %} admin{% endif %}">{{ user.get_role_display }}</span>
         </div>
-
       </div>
       <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
         <button type="submit" class="sidebar-logout">{% include "partials/icon.html" with name="logout" %} Se déconnecter</button>
@@ -178,18 +171,6 @@
           <a role="menuitem" href="{% url 'users:parametres' %}">{% include "partials/icon.html" with name="settings" %} Paramètres du compte</a>
           <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
             <button type="submit" role="menuitem">{% include "partials/icon.html" with name="logout" %} Déconnexion</button>
-
-      <details class="user-menu">
-        <summary aria-label="Mon compte" title="Mon compte"><span class="avatar">{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}</span></summary>
-        <div class="user-menu-panel">
-          <div class="user-menu-head">
-            <div class="name">{{ user.get_full_name|default:user.email }}</div>
-            <div class="mail">{{ user.email }}</div>
-          </div>
-          <a class="menu-item" href="{% url 'users:dashboard' %}">{% include "partials/icon.html" with name="home" %} Tableau de bord</a>
-          <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}
-            <button type="submit" class="menu-item danger">{% include "partials/icon.html" with name="logout" %} Se déconnecter</button>
-
           </form>
         </div>
       </details>

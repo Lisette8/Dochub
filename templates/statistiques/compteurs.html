@@ -1,138 +1,279 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Statistiques — DocHub{% endblock %}
 {% block nav_stats %}active{% endblock %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% static 'statistiques/dashboard.css' %}?v=8">{% endblock %}
+
 {% block content %}
 {% include "statistiques/_styles.html" %}
-<div class="page-head">
+<div class="stats">
+
+{# ============ En-tête du rapport imprimé (X1) : invisible à l'écran ============ #}
+<header class="stats-rapport-entete print-only">
+  <div class="stats-rapport-logo">{% include "partials/logo.html" %}<span>DocHub</span></div>
+  <div>
+    <h1>Rapport statistique</h1>
+    <p>Période du {{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }} · comparée au {{ d.debut_precedent|date:"d/m/Y" }} – {{ d.fin_precedent|date:"d/m/Y" }} · regroupement par {{ granularite }}</p>
+    <p>Généré le {{ genere_le|date:"d/m/Y à H:i" }} par {{ request.user.get_full_name|default:request.user.email }}</p>
+  </div>
+</header>
+
+{# ============ En-tête, filtres et exports (inchangés) ============ #}
+<div class="page-head no-print">
   <div>
     <h1>Statistiques</h1>
-    <p>Vue globale de l'activité</p>
+    <p>Activité de la plateforme du {{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }}</p>
   </div>
-  <div style="display:flex; gap:10px;">
-    <a href="{% url 'statistiques:rapport_list' %}" class="btn secondary">
-      Consulter les rapports
+  <div class="stats-actions no-print">
+    <a href="{% url 'statistiques:export_csv' %}?{{ request.GET.urlencode }}" class="btn secondary">
+      {% include "partials/icon.html" with name="download" %} Exporter CSV
     </a>
+    <button type="button" class="btn secondary" onclick="window.print()">Imprimer / PDF</button>
+    <a href="{% url 'statistiques:rapport_list' %}" class="btn secondary">Rapports</a>
     <a href="{% url 'statistiques:rapport_generer' %}" class="btn">
       {% include "partials/icon.html" with name="plus" %} Nouveau rapport
     </a>
   </div>
 </div>
 
-{# Compteurs globaux (US-15) avec couleurs personnalisées inspirées de la maquette #}
-<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:16px; margin-bottom:24px;">
-  {# 1. Utilisateurs : Violet / Indigo #}
-  <div class="card stat">
-    <div class="stat-top">
-      Utilisateurs
-      <span class="stat-icon" style="background:#EEF2FF; color:#6366F1;">
-        {% include "partials/icon.html" with name="users" %}
-      </span>
-    </div>
-    <div class="stat-value">{{ stats.utilisateurs }}</div>
-    <div class="stat-hint">{{ stats.admins }} administrateur{{ stats.admins|pluralize }}</div>
+<div class="card stats-filtre no-print">
+  <div class="stats-pills" role="group" aria-label="Période">
+    {% for cle, libelle in periodes.items %}
+      <a href="?periode={{ cle }}" class="stats-pill{% if periode == cle %} active{% endif %}"{% if periode == cle %} aria-current="true"{% endif %}>{{ libelle }}</a>
+    {% endfor %}
   </div>
-
-  {# 2. Documents : Cyan / Turquoise (comme Téléchargements) #}
-  <div class="card stat">
-    <div class="stat-top">
-      Documents
-      <span class="stat-icon" style="background:#E0F2FE; color:#0284C7;">
-        {% include "partials/icon.html" with name="file" %}
-      </span>
-    </div>
-    <div class="stat-value">{{ stats.documents }}</div>
-    <div class="stat-hint">Supports & ressources</div>
-  </div>
-
-  {# 3. Actualités : Vert Émeraude (comme Tickets résolus) #}
-  <div class="card stat">
-    <div class="stat-top">
-      Actualités
-      <span class="stat-icon" style="background:#DCFCE7; color:#16A34A;">
-        {% include "partials/icon.html" with name="news" %}
-      </span>
-    </div>
-    <div class="stat-value">{{ stats.actualites }}</div>
-    <div class="stat-hint">Publications diffusées</div>
-  </div>
-
-  {# 4. Événements : Ambre / Orange chaud (comme Délai moyen) #}
-  <div class="card stat">
-    <div class="stat-top">
-      Événements
-      <span class="stat-icon" style="background:#FEF3C7; color:#D97706;">
-        {% include "partials/icon.html" with name="calendar" %}
-      </span>
-    </div>
-    <div class="stat-value">{{ stats.evenements }}</div>
-    <div class="stat-hint">Sessions & rencontres</div>
-  </div>
-
-  {# 5. Tickets de support : Rose / Corail doux #}
-  <div class="card stat">
-    <div class="stat-top">
-      Tickets ouverts
-      <span class="stat-icon" style="background:#FEE2E2; color:#E11D48;">
-        {% include "partials/icon.html" with name="support" %}
-      </span>
-    </div>
-    <div class="stat-value">{{ stats.tickets_ouverts }}</div>
-    <div class="stat-hint">En attente de traitement</div>
-  </div>
+  <form method="get" class="stats-dates">
+    <label>Du <input type="date" name="du" value="{{ debut|date:'Y-m-d' }}" max="{{ aujourd_hui|date:'Y-m-d' }}"></label>
+    <label>au <input type="date" name="au" value="{{ fin|date:'Y-m-d' }}" max="{{ aujourd_hui|date:'Y-m-d' }}"></label>
+    <button type="submit" class="btn{% if periode != 'perso' %} secondary{% endif %}">Appliquer</button>
+  </form>
 </div>
 
-{# Derniers rapports générés #}
-<div class="card">
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-    <div>
-      <h2 style="margin:0;">Derniers rapports générés</h2>
-      <p class="sub" style="margin:4px 0 0;">Historique récent des synthèses d'activité</p>
-    </div>
-    <a href="{% url 'statistiques:rapport_list' %}" class="btn secondary" style="font-size:0.85rem; padding:6px 12px;">
-      Voir tous les rapports →
-    </a>
-  </div>
+{# ============ KPI analytiques : période sélectionnée (maquette p. 13) ============ #}
+<h2 class="stats-section">Sur la période <span>du {{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }} · comparée au {{ d.debut_precedent|date:"d/m/Y" }} – {{ d.fin_precedent|date:"d/m/Y" }}</span></h2>
+{% if d.comparable_le %}<p class="stats-avertissement">Le journal d'activité existe depuis le {{ d.debut_journal|date:"d/m/Y" }} : l'évolution des utilisateurs actifs et des téléchargements sera disponible pour cette durée à partir du {{ d.comparable_le|date:"d/m/Y" }}.</p>{% endif %}
+<div class="stats-kpis">
+  <article class="card stats-kpi" style="--c:#4F46E5; --c-soft:#EEF0FD">
+    <header title="Comptes ayant au moins une connexion, une lecture d'actualité ou un téléchargement sur la période (administrateurs inclus).">Utilisateurs actifs <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="users" %}</span></header>
+    <div class="stats-kpi-val">{{ k.actifs.valeur }} {% include "statistiques/_variation.html" with kpi=k.actifs %}</div>
+    <p>{% if d.comptes.pct is not None %}{{ d.comptes.pct }} % des comptes · {% endif %}dont {{ d.comptes.admins }} admin{{ d.comptes.admins|pluralize }}</p>
+  </article>
+  <article class="card stats-kpi" style="--c:#0D9488; --c-soft:#E6F6F4">
+    <header title="Fichiers de documents envoyés avec succès ; chaque téléchargement est compté.">Téléchargements <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="download" %}</span></header>
+    <div class="stats-kpi-val">{{ k.telechargements.valeur }} {% include "statistiques/_variation.html" with kpi=k.telechargements %}</div>
+    <p>fichiers de documents</p>
+  </article>
+  <article class="card stats-kpi" style="--c:#16A34A; --c-soft:#E8F7EE">
+    <header title="Tickets créés sur la période dont le statut actuel est Résolu ou Fermé.">Tickets traités <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="support" %}</span></header>
+    <div class="stats-kpi-val">{{ k.tickets_traites.valeur }}</div>
+    <p>sur {{ k.tickets_crees.valeur }} créé{{ k.tickets_crees.valeur|pluralize }}</p>
+  </article>
+  <article class="card stats-kpi" style="--c:#4F46E5; --c-soft:#EEF0FD">
+    <header title="Tickets traités ÷ tickets créés sur la période. Non comparé à la période précédente : les tickets plus anciens ont eu plus de temps pour être traités.">Taux de traitement <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="support" %}</span></header>
+    <div class="stats-kpi-val">{% if k.taux_traitement.valeur is not None %}{{ k.taux_traitement.valeur }} %{% else %}—{% endif %}</div>
+    <div class="stats-jauge stats-kpi-jauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ k.taux_traitement.valeur|default:0 }}"><i style="width: {{ k.taux_traitement.valeur|default:0 }}%"></i></div>
+    <p>traités ÷ créés · non comparé</p>
+  </article>
+</div>
 
+{# Compteurs globaux du Sprint 1 (US-15) : totaux actuels, indépendants de la période #}
+<div class="stats-totaux">
+  <span class="stats-totaux-titre">Totaux à ce jour</span>
+  <span><b>{{ stats.utilisateurs }}</b> comptes <small>dont {{ stats.admins }} admin{{ stats.admins|pluralize }}</small></span>
+  <span><b>{{ stats.documents }}</b> documents</span>
+  <span><b>{{ stats.actualites }}</b> actualités publiées{% if stats.actualites_brouillons %} <small>+ {{ stats.actualites_brouillons }} brouillon{{ stats.actualites_brouillons|pluralize }}</small>{% endif %}</span>
+  <span><b>{{ stats.evenements }}</b> événements publiés{% if stats.evenements_annules %} <small>+ {{ stats.evenements_annules }} annulé{{ stats.evenements_annules|pluralize }}</small>{% endif %}</span>
+  <span title="Statut Ouvert, En cours ou En attente de l'utilisateur"><b>{{ stats.tickets_a_traiter }}</b> tickets à traiter</span>
+</div>
+
+{# ============ Engagement des utilisateurs ============ #}
+<h2 class="stats-section">Engagement des utilisateurs</h2>
+<section class="card stats-card stats-saut-apres">
+  <div class="stats-card-head">
+    <div>
+      <h3>Activité des utilisateurs</h3>
+      <p class="sub">Connexions, lectures d'actualités et téléchargements de documents, par {{ granularite }}</p>
+    </div>
+    <div class="stats-head-droite">
+      <ul class="stats-legend">
+        <li><i class="trait" style="--c:#4F46E5"></i>Connexions <b>{{ k.connexions.valeur }}</b></li>
+        <li><i class="trait" style="--c:#D97706"></i>Lectures d'actualités <b>{{ k.lectures.valeur }}</b></li>
+        <li><i class="trait" style="--c:#0D9488"></i>Téléchargements <b>{{ k.telechargements.valeur }}</b></li>
+        {% if d.moyenne_mobile %}<li><i class="trait fin" style="--c:#94A3B8"></i>Moyenne des connexions sur 7 jours</li>{% endif %}
+      </ul>
+      <nav class="stats-gran no-print" aria-label="Regrouper par">
+        {% for cle, libelle, possible, raison in granularites %}
+          {% if possible %}<a href="?{% if params_sans_g %}{{ params_sans_g }}&amp;{% endif %}g={{ cle }}" class="{% if granularite == cle %}active{% endif %}"{% if granularite == cle %} aria-current="true"{% endif %}>{{ libelle }}</a>
+          {% else %}<span class="desactive" title="{{ raison }}">{{ libelle }}</span>{% endif %}
+        {% endfor %}
+      </nav>
+    </div>
+  </div>
+  <div class="stats-canvas large"><canvas id="chart-activite" role="img" aria-label="Activité des utilisateurs par {{ granularite }}"></canvas></div>
+  <p class="stats-explication">{{ constats.activite }}
+    {% if d.mesure_partielle %}<span class="stats-partiel">Mesure depuis le {{ d.debut_journal|date:"d/m/Y" }} : rien n'est tracé avant cette date.</span>{% endif %}
+    {% if True in d.partiels_activite %}<span class="stats-partiel">* Période incomplète (zone colorée) : {% for note in d.notes_activite %}{% if note %}{% if not forloop.first %}{% endif %}<span class="stats-partiel-item">{{ d.labels|slice:forloop.counter|last }}{% if "en cours" in note %} (en cours){% endif %}</span>{% endif %}{% endfor %}.</span>{% endif %}</p>
+</section>
+
+{# ============ Performance du support (maquette p. 4 et 9) ============ #}
+<h2 class="stats-section">Performance du support</h2>
+<div class="stats-grid stats-grid-2-1">
+  <section class="card stats-card">
+    <div class="stats-card-head">
+      <div>
+        <h3>Tickets créés et traités</h3>
+        <p class="sub">Tickets classés par {{ granularite }} de création, avec leur statut actuel</p>
+      </div>
+      <dl class="stats-chiffres">
+        <div><dt><i style="--c:#4F46E5"></i>Créés</dt><dd>{{ k.tickets_crees.valeur }}</dd></div>
+        <div><dt><i style="--c:#16A34A"></i>Dont traités à ce jour</dt><dd>{{ k.tickets_traites.valeur }}</dd></div>
+        <div><dt>Taux de traitement</dt><dd>{% if k.taux_traitement.valeur is not None %}{{ k.taux_traitement.valeur }} %{% else %}—{% endif %}</dd></div>
+      </dl>
+    </div>
+    <div class="stats-canvas"><canvas id="chart-tickets" role="img" aria-label="Tickets créés et traités par {{ granularite }}"></canvas></div>
+    <p class="stats-explication">{{ constats.tickets }}{% if True in d.partiels %} <span class="stats-partiel">* Période incomplète (zone colorée) : {% for note in d.notes %}{% if note %}{% if not forloop.first %}{% endif %}<span class="stats-partiel-item">{{ d.labels|slice:forloop.counter|last }}{% if "en cours" in note %} (en cours){% endif %}</span>{% endif %}{% endfor %}.</span>{% endif %}</p>
+  </section>
+  <section class="card stats-card">
+    <div class="stats-card-head"><div><h3>Tickets par statut</h3><p class="sub">Statut actuel des {{ d.repartitions.tickets_total }} ticket{{ d.repartitions.tickets_total|pluralize }} créé{{ d.repartitions.tickets_total|pluralize }} sur la période</p></div></div>
+    {% if d.repartitions.tickets_total %}
+    <ul class="stats-statuts">
+      {% for r in d.repartitions.tickets %}
+      <li class="statut-{{ r.valeur|lower }}">
+        <div><span class="stats-pastille">{{ r.libelle }}</span><b>{{ r.n }} <small>{{ r.pct }} %</small></b></div>
+        <div class="stats-jauge"><i style="width: {{ r.pct }}%"></i></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="stats-vide">Aucun ticket créé sur cette période.</p>{% endif %}
+  </section>
+</div>
+
+{# ============ Publications et inscriptions ============ #}
+<h2 class="stats-section">Publications et nouveaux comptes</h2>
+<section class="card stats-card stats-saut-apres">
+  <div class="stats-card-head"><div><h3>Nouveaux contenus et comptes</h3><p class="sub">Par {{ granularite }} de création · actualités et événements comptés s'ils sont publiés aujourd'hui · chaque mini-graphique a sa propre échelle (maximum indiqué)</p></div></div>
+  <div class="stats-minis">
+    {% for p in d.publications %}
+    <div class="stats-mini" style="--c:{{ p.couleur }}">
+      <span>{{ p.nom }}</span>
+      <b>+{{ p.total }}</b>
+      <small class="stats-mini-max">{% if p.max %}max. {{ p.max }} par {{ granularite }}{% else %}aucun sur la période{% endif %}</small>
+      <div class="stats-canvas mini"><canvas class="stats-mini-chart" data-index="{{ forloop.counter0 }}" role="img" aria-label="{{ p.nom }} par {{ granularite }}"></canvas></div>
+      <div class="stats-mini-axe"><span>{{ d.labels|first }}</span><span>{{ d.labels|last }}</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="stats-explication">{{ constats.publications }}{% if True in d.partiels %} <span class="stats-partiel">* Période incomplète (zone colorée) : {% for note in d.notes %}{% if note %}{% if not forloop.first %}{% endif %}<span class="stats-partiel-item">{{ d.labels|slice:forloop.counter|last }}{% if "en cours" in note %} (en cours){% endif %}</span>{% endif %}{% endfor %}.</span>{% endif %}</p>
+</section>
+
+{# ============ Répartition des contenus et événements ============ #}
+<h2 class="stats-section">Documents et événements</h2>
+<div class="stats-grid stats-grid-1-1">
+  <section class="card stats-card">
+    <div class="stats-card-head"><div><h3>Documents par thématique</h3><p class="sub">Tous les documents, quelle que soit la période</p></div></div>
+    {% if d.repartitions.documents %}
+    <ul class="stats-hbars">
+      {% for r in d.repartitions.documents %}
+      <li><span>{{ r.libelle }}</span><div class="stats-hbar"><i style="width: {{ r.pct }}%"></i></div><b>{{ r.n }}</b></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <p class="stats-explication">{{ constats.documents }}</p>
+  </section>
+  <section class="card stats-card">
+    <div class="stats-card-head"><div><h3>Participation aux événements</h3><p class="sub">Événements publiés dont la date tombe dans la période · places confirmées / capacité, ou inscriptions si sans limite</p></div></div>
+    {% if d.participations.nb %}
+    <dl class="stats-chiffres stats-chiffres-forts">
+      <div><dt><i style="--c:#9333EA"></i>Taux de remplissage</dt><dd>{% if d.participations.taux is not None %}{{ d.participations.taux }} %{% else %}—{% endif %}</dd>
+        <small>{% if d.participations.capacite %}{{ d.participations.confirmees_limites }} / {{ d.participations.capacite }} places{% else %}aucun événement à places limitées{% endif %}</small></div>
+      <div><dt>Inscriptions confirmées</dt><dd>{{ d.participations.confirmees }}</dd>
+        <small>sur {{ d.participations.nb }} événement{{ d.participations.nb|pluralize }}{% if d.participations.nb_illimites %}, dont {{ d.participations.confirmees_illimites }} sans limite{% endif %}</small></div>
+    </dl>
+    {% endif %}
+    {% if d.participations.lignes %}
+    <ul class="stats-hbars evenements">
+      {% for e in d.participations.lignes %}
+      <li title="{{ e.titre }} · {{ e.date|date:'d/m/Y' }}{% if e.attente %} · {{ e.attente }} en liste d'attente{% endif %}">
+        <span class="stats-ev-titre">{{ e.titre }}<small>{{ e.date|date:"d/m" }}{% if e.a_venir %} · à venir{% endif %}{% if e.attente %} · {{ e.attente }} en liste d'attente{% endif %}</small></span>
+        <div class="stats-hbar">{% if e.taux is not None %}<i style="width: {{ e.taux }}%"></i>{% endif %}</div>
+        <b>{% if e.capacite is not None %}{{ e.confirmees }}/{{ e.capacite }}{% else %}{{ e.confirmees }} <small>sans limite</small>{% endif %}</b>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if d.participations.nb > d.participations.lignes|length %}<p class="stats-vide petite no-print">Les {{ d.participations.lignes|length }} plus récents sur {{ d.participations.nb }}.</p>{% endif %}
+    {% if d.participations.nb > 5 %}<p class="stats-vide petite print-only">Les 5 plus récents sur {{ d.participations.nb }} (liste détaillée dans l'export CSV).</p>{% endif %}
+    {% endif %}
+    <p class="stats-explication">{{ constats.participations }}</p>
+  </section>
+</div>
+
+{# ============ Contenus populaires (US-53, maquette p. 13) ============ #}
+<h2 class="stats-section">Contenus populaires</h2>
+<div class="stats-grid stats-grid-1-1">
+  {% for bloc in tops %}
+  <section class="card stats-card" style="--c:{{ bloc.couleur }}">
+    <div class="stats-card-head"><div><h3>{{ bloc.titre }}</h3><p class="sub">{{ bloc.aide }} · barre comparée au premier du classement</p></div></div>
+    {% if bloc.lignes %}
+    <ol class="stats-top">
+      {% for o in bloc.lignes %}
+      <li>
+        <span class="stats-rang">{{ forloop.counter }}</span>
+        <a href="{% url bloc.url o.pk %}" title="{{ o.titre }}">{{ o.titre }}</a>
+        <div class="stats-pop" title="{{ o.n }} {% if o.n > 1 %}{{ bloc.unite.1 }}{% else %}{{ bloc.unite.0 }}{% endif %}"><i class="c" style="width: {{ o.pct }}%"></i></div>
+        <b>{{ o.n }}</b>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="stats-vide">Aucun{% if forloop.first %} téléchargement{% else %}e lecture{% endif %} enregistré{% if not forloop.first %}e{% endif %} sur la période.</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+{# ============ Définitions (rapport imprimé / PDF uniquement) ============ #}
+<section class="stats-definitions print-only">
+  <h2 class="stats-section">Définitions</h2>
+  <dl>
+    <div><dt>Utilisateur actif</dt><dd>Compte ayant au moins une connexion, une lecture d'actualité ou un téléchargement de document sur la période. Les administrateurs sont inclus et leur nombre est précisé. La part est calculée sur les comptes ouverts.</dd></div>
+    <div><dt>Lecture d'actualité</dt><dd>Ouverture d'une actualité publiée, comptée une fois par lecteur et par actualité sur 30 minutes.</dd></div>
+    <div><dt>Téléchargement</dt><dd>Fichier de document envoyé avec succès ; chaque téléchargement est compté.</dd></div>
+    <div><dt>Tickets traités</dt><dd>Tickets créés sur la période dont le statut actuel est Résolu ou Fermé. Taux de traitement = traités ÷ créés ; il n'est pas comparé à la période précédente, car les tickets plus anciens ont eu plus de temps pour être traités.</dd></div>
+    <div><dt>Tickets à traiter</dt><dd>Statut actuel Ouvert, En cours ou En attente de l'utilisateur, toutes dates confondues.</dd></div>
+    <div><dt>Évolution</dt><dd>Comparaison avec la période précédente de même durée. « ↑ +86 % contre 22 avant » : variation et valeur de la période précédente. « Stable » : même valeur ; « pas de comparaison » : aucune donnée avant.</dd></div>
+    <div><dt>Période incomplète</dt><dd>Jour, semaine ou mois coupé par les dates choisies ou encore en cours, signalé par une zone verticale légèrement colorée et un astérisque (*) sur la date. Les courbes restent continues.</dd></div>
+    <div><dt>Taux de remplissage</dt><dd>Places confirmées ÷ capacité, calculé uniquement sur les événements à places limitées. Les événements sans limite affichent leur nombre d'inscriptions confirmées et ne comptent pas dans le taux.</dd></div>
+    <div><dt>Nouveaux contenus</dt><dd>Classés par date de création (ou d'inscription pour les comptes). Actualités et événements : seulement ceux dont le statut actuel est Publié, la base n'enregistrant pas de date de publication.</dd></div>
+  </dl>
+  {% if d.debut_journal %}<p class="stats-explication">Journal d'activité tenu depuis le {{ d.debut_journal|date:"d/m/Y" }}.</p>{% endif %}
+</section>
+
+{# ============ Historique des rapports (maquette p. 13) ============ #}
+<div class="stats-rapports-head no-print">
+  <div>
+    <h3>Rapports</h3>
+    <p class="sub">Générés à partir des statistiques — PDF, HTML ou TXT</p>
+  </div>
+  <a href="{% url 'statistiques:rapport_list' %}" class="btn secondary no-print" style="font-size:0.85rem; padding:6px 12px;">Voir tous les rapports →</a>
+</div>
+<section class="card stats-table-card no-print">
   {% if derniers_rapports %}
-  <div style="overflow-x:auto;">
-    <table style="width:100%; border-collapse:collapse; text-align:left;">
-      <thead>
-        <tr style="border-bottom:1px solid var(--border); color:var(--muted); font-size:0.85rem;">
-          <th style="padding:10px 12px;">Titre</th>
-          <th style="padding:10px 12px;">Période</th>
-          <th style="padding:10px 12px;">Format</th>
-          <th style="padding:10px 12px;">Statut</th>
-          <th style="padding:10px 12px;">Généré le</th>
-          <th style="padding:10px 12px; text-align:right;">Action</th>
-        </tr>
-      </thead>
+  <div class="stats-table-wrap">
+    <table class="stats-table">
+      <thead><tr><th>Rapport</th><th>Période</th><th>Format</th><th>Statut</th><th>Créé le</th><th class="no-print">Actions</th></tr></thead>
       <tbody>
         {% for r in derniers_rapports %}
-        <tr style="border-bottom:1px solid var(--border);">
-          <td style="padding:12px; font-weight:600;">
-            <a href="{% url 'statistiques:rapport_detail' r.pk %}">{{ r.titre }}</a>
-          </td>
-          <td style="padding:12px; font-size:0.9rem;">
-            {{ r.date_debut|date:"d/m/Y" }} → {{ r.date_fin|date:"d/m/Y" }}
-          </td>
-          <td style="padding:12px;"><span class="badge">{{ r.format }}</span></td>
-          <td style="padding:12px;">
-            {% if r.statut == 'TRAITE' %}
-              <span class="badge" style="background:#DCFCE7; color:#166534; font-weight:600;">Traité</span>
-            {% elif r.statut == 'EN_COURS' %}
-              <span class="badge" style="background:#FEF3C7; color:#92400E; font-weight:600;">En cours</span>
-            {% else %}
-              <span class="badge" style="background:#EEF2FF; color:#4338CA; font-weight:600;">Nouveau</span>
-            {% endif %}
-          </td>
-          <td style="padding:12px; font-size:0.85rem; color:var(--muted);">
-            {{ r.created_at|date:"d/m/Y H:i" }}
-          </td>
-          <td style="padding:12px; text-align:right;">
-            <a href="{% url 'statistiques:rapport_detail' r.pk %}" class="btn secondary" style="padding:4px 10px; font-size:0.82rem;">
-              Consulter
-            </a>
+        <tr>
+          <td><a href="{% url 'statistiques:rapport_detail' r.pk %}">{{ r.titre }}</a></td>
+          <td class="muet">{{ r.date_debut|date:"d/m/Y" }} → {{ r.date_fin|date:"d/m/Y" }}</td>
+          <td><span class="stats-format">{{ r.format }}</span></td>
+          <td>{% if r.statut == 'TRAITE' %}<span class="stats-pastille statut-resolu">Traité</span>{% elif r.statut == 'EN_COURS' %}<span class="stats-pastille statut-en_cours">En cours</span>{% else %}<span class="stats-pastille statut-ouvert">Nouveau</span>{% endif %}</td>
+          <td class="muet">{{ r.created_at|date:"d/m/Y" }}</td>
+          <td class="stats-actions-ligne no-print">
+            <a href="{% url 'statistiques:rapport_detail' r.pk %}" title="Consulter" aria-label="Consulter {{ r.titre }}">{% include "partials/icon.html" with name="external-link" %}</a>
+            <a href="{% url 'statistiques:rapport_modifier' r.pk %}" title="Modifier" aria-label="Modifier {{ r.titre }}">{% include "partials/icon.html" with name="edit" %}</a>
+            <a href="{% url 'statistiques:rapport_supprimer' r.pk %}" class="danger" title="Supprimer" aria-label="Supprimer {{ r.titre }}">{% include "partials/icon.html" with name="trash" %}</a>
           </td>
         </tr>
         {% endfor %}
@@ -140,7 +281,12 @@
     </table>
   </div>
   {% else %}
-  <p style="color:var(--muted); margin:12px 0 0;">Aucun rapport généré pour l'instant.</p>
+  <p class="stats-vide" style="padding: 18px 20px; margin: 0;">Aucun rapport généré pour l'instant.</p>
   {% endif %}
+</section>
+
 </div>
+{{ chart_data|json_script:"stats-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="{% static 'statistiques/dashboard.js' %}?v=9"></script>
 {% endblock %}
