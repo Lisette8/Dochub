@@ -234,3 +234,10 @@ PHOTO_TAILLE_MAX_KO = env.int("PHOTO_TAILLE_MAX_KO", default=2048)        # tail
 CODE_REINIT_MINUTES = env.int("CODE_REINIT_MINUTES", default=15)          # durée de validité du code à 6 chiffres
 CODE_REINIT_TENTATIVES = env.int("CODE_REINIT_TENTATIVES", default=5)     # essais autorisés par code
 CODE_REINIT_DELAI_RENVOI = env.int("CODE_REINIT_DELAI_RENVOI", default=60)  # secondes avant de pouvoir redemander un code
+
+# Double authentification par application (Google / Microsoft Authenticator) (modifiable dans .env)
+TOTP_EMETTEUR = env("TOTP_EMETTEUR", default="DocHub")           # nom affiché dans l'application du téléphone
+TOTP_TENTATIVES = env.int("TOTP_TENTATIVES", default=5)          # essais de code à la connexion
+TOTP_CODES_SECOURS = env.int("TOTP_CODES_SECOURS", default=8)    # nombre de codes de secours
+TOTP_DELAI_MINUTES = env.int("TOTP_DELAI_MINUTES", default=5)    # temps pour saisir le code après le mot de passe
+TOTP_FENETRE = env.int("TOTP_FENETRE", default=1)                # pas de 30 s de décalage acceptés (horloge du téléphone)

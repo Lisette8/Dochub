@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Code de vérification — DocHub{% endblock %}
+{% block body %}
+<div class="auth">
+  {% include "users/_auth_hero.html" %}
+  <section class="auth-panel">
+    <div class="auth-form">
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <h2>Code de vérification</h2>
+        <p class="lead">Ouvrez votre application d'authentification (Google Authenticator, Microsoft Authenticator...) et saisissez le code à 6 chiffres affiché pour DocHub.</p>
+        {% include "partials/messages.html" %}
+        {% include "partials/field.html" with field=form.code %}
+        <button type="submit" class="btn block">Vérifier</button>
+      </form>
+      <p class="auth-foot">
+        Plus de téléphone ? Saisissez un de vos codes de secours à la place.
+        <br><a href="{% url 'users:login' %}">Retour à la connexion</a>
+      </p>
+    </div>
+  </section>
+</div>
+{% endblock %}

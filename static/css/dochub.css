@@ -358,5 +358,16 @@ img.avatar { object-fit: cover; background: var(--indigo-soft); }
 .field input[type=file] { width: 100%; padding: 9px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg); font: inherit; font-size: .88rem; }
 .field input.code-input { letter-spacing: .5em; font-size: 1.4rem; font-weight: 700; text-align: center; }
 
+/* Double authentification (paramètres du compte) */
+.card h2 .badge { margin-left: 8px; vertical-align: middle; }
+.etapes-2fa { margin: 0 0 12px; padding-left: 20px; font-size: .9rem; }
+.etapes-2fa li { margin-bottom: 4px; }
+.cle-2fa { word-break: break-all; font-weight: 600; }
+.qr-2fa { display: flex; justify-content: center; margin: 0 0 16px; }
+.qr-2fa svg { width: 200px; height: 200px; background: #fff; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.codes-secours { background: var(--warn-soft); border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+.codes-secours ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.codes-secours code { font-size: 1rem; font-weight: 600; }
+
 @media (max-width: 560px) { .field-row { grid-template-columns: 1fr; } }
 

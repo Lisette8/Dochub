@@ -11,7 +11,9 @@ from django.contrib.admin.models import CHANGE, LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from . import double_auth
 from .models import User
+from .reinitialisation import prevenir_changement
 from .services import send_activation_email
 
 
@@ -45,11 +47,13 @@ ACCOUNT_ACTIONS = {
     "rouvrir": AccountAction("Rouvrir", "rouvert(s)", lambda: {"statut": User.Statut.OUVERT}),
 }
 RENVOYER_ACTIVATION = "renvoyer_activation"
+REINITIALISER_2FA = "reinitialiser_2fa"  # téléphone perdu : l'utilisateur se reconnecte avec son seul mot de passe
 
 # Libellés de toutes les actions, dans l'ordre d'affichage
 ACTION_LABELS = {
     **{key: a.label for key, a in ACCOUNT_ACTIONS.items()},
     RENVOYER_ACTIVATION: "Renvoyer l'e-mail d'activation",
+    REINITIALISER_2FA: "Réinitialiser la double authentification",
 }
 
 
@@ -60,6 +64,8 @@ def available_actions(compte, acting_user):
             if a.would_change(compte) and not (is_self and a.forbidden_on_self)]
     if compte.est_en_attente_activation:
         keys.append(RENVOYER_ACTIVATION)
+    if compte.totp_actif:
+        keys.append(REINITIALISER_2FA)
     return [(k, ACTION_LABELS[k]) for k in keys]
 
 
@@ -74,6 +80,9 @@ def run_account_action(request, key, queryset):
     """Applique l'action `key` aux comptes de `queryset` et prépare les messages pour l'admin."""
     if key == RENVOYER_ACTIVATION:
         _resend_activation(request, queryset)
+        return
+    if key == REINITIALISER_2FA:
+        _reset_double_auth(request, queryset)
         return
     action = ACCOUNT_ACTIONS[key]
     if action.forbidden_on_self:
@@ -102,3 +111,17 @@ def _resend_activation(request, queryset):
     skipped = len(users) - len(pending)
     if skipped:
         messages.info(request, f"{skipped} compte(s) ignoré(s) : mot de passe déjà choisi.")
+
+
+def _reset_double_auth(request, queryset):
+    users = list(queryset.filter(totp_actif=True))
+    if not users:
+        messages.info(request, "Aucun des comptes choisis n'a la double authentification activée.")
+        return
+    with transaction.atomic():
+        for user in users:
+            double_auth.desactiver(user)
+        LogEntry.objects.log_actions(request.user.pk, users, CHANGE, f"Action : {ACTION_LABELS[REINITIALISER_2FA]}.")
+    for user in users:
+        prevenir_changement(user, "réglage de double authentification")
+    messages.success(request, f"Double authentification réinitialisée pour {len(users)} compte(s).")

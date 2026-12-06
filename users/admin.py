@@ -6,7 +6,7 @@
 - Modifier : identité, rôle (promouvoir / rétrograder), statut, suspension, motif.
 - Supprimer : avec la page de confirmation de Django.
 - Actions groupées : promouvoir, rétrograder, suspendre, bloquer, fermer,
-  rouvrir, renvoyer l'e-mail d'activation.
+  rouvrir, renvoyer l'e-mail d'activation, réinitialiser la double authentification.
 
 Accès : les comptes de rôle Administrateur (pas seulement les superutilisateurs).
 Garde-fou : un admin ne peut pas se supprimer, se rétrograder, ni suspendre /
@@ -45,7 +45,7 @@ class UserAdmin(BaseUserAdmin):
     search_fields = ["email", "first_name", "last_name"]
     ordering = ["-date_joined"]
     list_per_page = settings.COMPTES_PAR_PAGE
-    readonly_fields = ["last_login", "date_joined"]
+    readonly_fields = ["last_login", "date_joined", "totp_actif"]
 
     fieldsets = [
         (None, {"fields": ["email", "password"]}),
@@ -55,6 +55,9 @@ class UserAdmin(BaseUserAdmin):
         ("Statut du compte", {"fields": ["statut", "suspendu_jusqua", "motif_statut"],
                               "description": "Seul un compte « Ouvert » peut se connecter. "
                                              "« Suspendu » demande une date de fin."}),
+        ("Double authentification", {"fields": ["totp_actif"],
+                                     "description": "Téléphone perdu : action « Réinitialiser la double "
+                                                    "authentification » dans la liste des comptes."}),
         ("Dates", {"fields": ["last_login", "date_joined"]}),
     ]
     add_fieldsets = [
@@ -63,7 +66,7 @@ class UserAdmin(BaseUserAdmin):
         ("Mot de passe (facultatif)", {"classes": ["wide"], "fields": ["password1", "password2"]}),
     ]
     actions = ["promouvoir_admin", "retrograder_utilisateur", "suspendre", "bloquer", "fermer",
-               "rouvrir", "renvoyer_activation"]
+               "rouvrir", "renvoyer_activation", "reinitialiser_2fa"]
 
     # ---------- Colonnes ----------
 
@@ -144,3 +147,7 @@ class UserAdmin(BaseUserAdmin):
     @admin.action(description=ACTION_LABELS["renvoyer_activation"])
     def renvoyer_activation(self, request, queryset):
         run_account_action(request, "renvoyer_activation", queryset)
+
+    @admin.action(description=ACTION_LABELS["reinitialiser_2fa"])
+    def reinitialiser_2fa(self, request, queryset):
+        run_account_action(request, "reinitialiser_2fa", queryset)

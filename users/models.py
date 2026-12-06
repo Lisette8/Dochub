@@ -85,6 +85,11 @@ class User(AbstractUser):
         "motif", max_length=255, blank=True,
         help_text="Raison de la suspension, du blocage ou de la fermeture (facultatif).",
     )
+    # Double authentification (users/double_auth.py). La clé doit rester lisible : l'application
+    # du téléphone et le serveur calculent le même code à partir d'elle.
+    totp_actif = models.BooleanField("double authentification", default=False)
+    totp_secret = models.CharField("clé de double authentification", max_length=64, blank=True, editable=False)
+    totp_dernier_pas = models.BigIntegerField("dernier code utilisé", null=True, blank=True, editable=False)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["first_name", "last_name"]
@@ -184,3 +189,22 @@ class CodeReinitialisation(models.Model):
 
     def __str__(self):
         return f"Code pour {self.user.email} ({self.cree_le:%d/%m/%Y %H:%M})"
+
+
+class CodeSecours(models.Model):
+    """Code de secours à usage unique, si le téléphone de la double authentification est perdu.
+
+    Comme pour CodeReinitialisation, seule l'empreinte (hash) du code est enregistrée.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="codes_secours", verbose_name="compte")
+    code_hash = models.CharField("empreinte du code", max_length=128)
+    cree_le = models.DateTimeField("créé le", auto_now_add=True)
+    utilise = models.BooleanField("utilisé", default=False)
+
+    class Meta:
+        verbose_name = "code de secours"
+        verbose_name_plural = "codes de secours"
+
+    def __str__(self):
+        return f"Code de secours de {self.user.email}"
