@@ -85,6 +85,8 @@ class Evenement(models.Model):
         "mode", max_length=12, choices=Mode.choices, default=Mode.PRESENTIEL
     )
     lieu = models.CharField("lieu", max_length=255, blank=True)
+    latitude = models.DecimalField("latitude", max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField("longitude", max_digits=9, decimal_places=6, null=True, blank=True)
     lien_visio = models.URLField(
         "lien de visioconférence",
         max_length=500,
@@ -809,3 +811,20 @@ def avec_nb_inscrits(queryset):
         nb_proposees=compte(Participation.Statut.PROPOSEE),
         nb_attente=compte(Participation.Statut.LISTE_ATTENTE),
     )
+
+
+class EvenementEmbedding(models.Model):
+    evenement = models.OneToOneField(
+        Evenement, on_delete=models.CASCADE, related_name="embedding", verbose_name="événement"
+    )
+    vecteur = models.BinaryField("vecteur")
+    modele = models.CharField("modèle", max_length=200)
+    empreinte = models.CharField("empreinte", max_length=64)
+    maj_le = models.DateTimeField("mis à jour le", auto_now=True)
+
+    class Meta:
+        verbose_name = "embedding d'événement"
+        verbose_name_plural = "embeddings d'événements"
+
+    def __str__(self):
+        return f"{self.evenement_id} · {self.modele}"

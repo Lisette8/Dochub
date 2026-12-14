@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django import forms
 from django.utils import timezone
 
@@ -28,12 +30,14 @@ class EvenementForm(forms.ModelForm):
     )
     # Champ caché : sert uniquement à afficher les erreurs du programme hybride
     planning_hybride = forms.CharField(required=False, widget=forms.HiddenInput)
+    latitude = forms.FloatField(required=False, min_value=-90, max_value=90, widget=forms.HiddenInput)
+    longitude = forms.FloatField(required=False, min_value=-180, max_value=180, widget=forms.HiddenInput)
 
     class Meta:
         model = Evenement
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
-            "mode", "lieu", "lien_visio", "capacite",
+            "mode", "lieu", "latitude", "longitude", "lien_visio", "capacite",
         ]
         labels = {
             "titre": "Titre",
@@ -72,7 +76,7 @@ class EvenementForm(forms.ModelForm):
             "lien_visio": forms.URLInput(attrs={
                 "placeholder": "https://teams.microsoft.com/…", "autocomplete": "off",
             }),
-            "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Nombre de places"}),
+            "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -148,6 +152,12 @@ class EvenementForm(forms.ModelForm):
             raise forms.ValidationError("La capacité doit être d'au moins 1 place.")
         return capacite
 
+    @staticmethod
+    def _position_modifiee(ancienne, nouvelle):
+        if ancienne is None or nouvelle is None:
+            return (ancienne is None) != (nouvelle is None)
+        return abs(float(ancienne) - nouvelle) > 1e-6
+
     def clean(self):
         cleaned = super().clean()
 
@@ -170,6 +180,20 @@ class EvenementForm(forms.ModelForm):
 
         # Programme hybride : contrôlé et nettoyé ensuite par Evenement.clean()
         self.instance.planning_hybride = self._planning_soumis()
+
+        latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
+        sans_lieu = not cleaned.get("lieu") or cleaned.get("mode") == Evenement.Mode.EN_LIGNE
+        ancien = self.instance if self.instance.pk else None
+        position_perimee = (
+            ancien is not None and cleaned.get("lieu") != ancien.lieu
+            and not self._position_modifiee(ancien.latitude, latitude)
+            and not self._position_modifiee(ancien.longitude, longitude)
+        )
+        if sans_lieu or position_perimee or latitude is None or longitude is None:
+            cleaned["latitude"] = cleaned["longitude"] = None
+        else:
+            cleaned["latitude"] = Decimal(str(round(latitude, 6)))
+            cleaned["longitude"] = Decimal(str(round(longitude, 6)))
         return cleaned
 
 

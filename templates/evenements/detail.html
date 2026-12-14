@@ -5,22 +5,22 @@
 {% block nav_evenements %}active{% endblock %}
 
 {% block content %}
+{% with evt=evenement etape=evenement|cycle %}
 <div class="ev-page">
-  {% if user.is_admin %}
-    <div class="ev-crumb"><a href="{% url 'evenements:gestion' %}">Gestion des événements</a> / <a href="{% url 'evenements:liste' %}?mois={{ mois_param }}">Calendrier</a> / {{ evenement.titre|truncatechars:40 }}</div>
-  {% else %}
-    <a class="ev-back" href="{% url 'evenements:liste' %}?mois={{ mois_param }}">{% include "partials/icon.html" with name="arrow-left" %} Retour aux événements</a>
-  {% endif %}
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    {% if user.is_admin %}<a href="{% url 'evenements:gestion' %}">Gestion des événements</a> <span aria-hidden="true">/</span>{% endif %}
+    <a href="{% url 'evenements:liste' %}?mois={{ mois_param }}">Événements</a> <span aria-hidden="true">/</span>
+    <span aria-current="page">{{ evenement.titre|truncatechars:60 }}</span>
+  </nav>
 
-  {# ================= Bandeaux d'état (EV-01) ================= #}
   {% if evenement.est_brouillon %}
-    <div class="ev-bandeau brouillon">
+    <div class="ev-alerte brouillon" role="status">
       {% include "partials/icon.html" with name="edit" %}
       <div><strong>Brouillon</strong> — cet événement n'est visible que par les administrateurs. Publiez-le pour ouvrir les inscriptions.</div>
     </div>
   {% elif evenement.est_annule %}
-    <div class="ev-bandeau annule">
-      {% include "partials/icon.html" with name="x" %}
+    <div class="ev-alerte annule" role="status">
+      {% include "partials/icon.html" with name="ban" %}
       <div>
         <strong>Événement annulé</strong>{% if evenement.date_annulation %} le {{ evenement.date_annulation|date:"d/m/Y à H:i" }}{% endif %}.
         {% if evenement.motif_annulation %}Motif : {{ evenement.motif_annulation }}{% endif %}
@@ -28,177 +28,220 @@
     </div>
   {% endif %}
 
-  {# ================= En-tête ================= #}
-  <div class="ev-head">
-    <div class="ev-date lg{% if not evenement.est_a_venir or evenement.est_annule %} passe{% endif %}">
-      <span class="jour">{{ evenement.date_evenement|date:"j"|default:"–" }}</span>
-      <span class="mois">{{ evenement.date_evenement|mois_court }}</span>
-    </div>
-    <div class="ev-head-body">
-      <div class="ev-head-badges">
-        <span class="badge ev-cat {{ evenement|couleur }}">{{ evenement.categorie_libelle }}</span>
-        <span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>
-        {% if est_inscrit %}<span class="badge inscrit">✓ Inscrit</span>
-        {% elif ma_participation.est_proposee %}<span class="badge proposee">Place disponible pour vous</span>
-        {% elif ma_participation.est_en_attente %}<span class="badge attente">Liste d'attente · {{ ma_participation.position_attente|ordinal }} sur {{ ma_participation.total_attente }}</span>{% endif %}
+  <section class="ev-bandeau {{ evenement|couleur }}" aria-labelledby="ev-titre">
+    <svg class="ev-bandeau-deco" viewBox="0 0 1000 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
+      <path d="M700 0v70M665 35h70" stroke="#C7D2FE" stroke-opacity=".3" stroke-width="1.5"/>
+      <rect x="790" y="10" width="140" height="140" rx="28" fill="none" stroke="#4F46E5" stroke-opacity=".55" stroke-width="2"/>
+      <circle cx="770" cy="215" r="55" fill="none" stroke="#818CF8" stroke-opacity=".4" stroke-width="1.5" stroke-dasharray="5 9"/>
+      <circle cx="985" cy="30" r="10" fill="#4F46E5" fill-opacity=".7"/>
+    </svg>
+    <div>
+      <div class="ev-pastilles">
+        <span class="ev-pastille cat {{ evenement|couleur }}"><span class="ev-point" aria-hidden="true"></span>{{ evenement.categorie_libelle }}</span>
+        <span class="ev-pastille {{ etape }}">{{ evenement|cycle_libelle }}</span>
+        {% if evenement.presque_complet and evenement.est_a_venir and evenement.est_publie %}<span class="ev-pastille presque">Dernières places</span>{% endif %}
+        <span class="ev-pastille mode">{% include "partials/icon.html" with name=evenement.mode|icone_mode %}{{ evenement.get_mode_display }}</span>
+        {% if est_inscrit %}<span class="ev-pastille inscrit">{% include "partials/icon.html" with name="check" %} Inscrit·e</span>
+        {% elif ma_participation.est_proposee %}<span class="ev-pastille proposee">Place disponible pour vous</span>
+        {% elif ma_participation.est_en_attente %}<span class="ev-pastille attente">Liste d'attente · {{ ma_participation.position_attente|ordinal }} sur {{ ma_participation.total_attente }}</span>{% endif %}
       </div>
-      <h1{% if evenement.est_annule %} class="barre"{% endif %}>{{ evenement.titre }}</h1>
-      <div class="ev-meta">
-        <span>{% include "partials/icon.html" with name="calendar" %} {{ evenement.date_evenement|date:"l j F Y"|default:"Date à définir" }}</span>
-        <span>{% include "partials/icon.html" with name="clock" %} {{ evenement|horaire }}</span>
-        <span>{% include "partials/icon.html" with name="pin" %} {{ evenement.lieu }}{% if evenement.mode != "PRESENTIEL" and evenement.lieu != "En ligne" %} · {{ evenement.get_mode_display }}{% endif %}</span>
-      </div>
+      <h1 id="ev-titre"{% if evenement.est_annule %} class="barre"{% endif %}>{{ evenement.titre }}</h1>
+      <p class="ev-bandeau-sous">
+        {% if not evenement.date_evenement %}Date à définir
+        {% elif evenement.date_fin and evenement.date_fin|date:"Ymd" != evenement.date_evenement|date:"Ymd" %}{{ evenement.date_evenement|date:"l j F"|capfirst }} → {{ evenement.date_fin|date:"l j F Y" }} · {{ evenement.date_evenement|time:"H:i" }} → {{ evenement.date_fin|time:"H:i" }}
+        {% else %}{{ evenement.date_evenement|date:"l j F Y"|capfirst }} · {{ evenement|horaire }}{% endif %}
+        {% if evenement.lieu %} · {{ evenement.lieu }}{% endif %}
+      </p>
     </div>
-  </div>
+    <div class="ev-date-bloc" aria-hidden="true">
+      <span class="j">{{ evenement.date_evenement|jour_court|default:"—" }}</span>
+      <span class="n">{{ evenement.date_evenement|date:"j"|default:"–" }}</span>
+      <span class="m">{{ evenement.date_evenement|mois_court }}</span>
+    </div>
+  </section>
 
-  <div class="ev-layout">
-    {# ================= Colonne gauche ================= #}
+  <div class="ev-grille">
     <div class="ev-col">
-      <section class="card ev-hover">
-        <h2>Description</h2>
-        {% if evenement.description %}
-          <div class="ev-description">{{ evenement.description|linebreaks }}</div>
-        {% else %}
-          <p class="ev-empty">Aucune description n'a été fournie pour cet événement.</p>
-        {% endif %}
-      </section>
-
-      {# EV-11 : avis et note (événement publié et terminé) #}
-      {% if avis.visible %}{% include "evenements/_avis.html" %}{% endif %}
-
-      {% if user.is_admin %}
-        {# Administrateur : organisateur, il voit le détail de chaque participant #}
-        {% with evt=evenement %}{% include "evenements/_participants.html" %}{% endwith %}
-      {% else %}
-        <section class="card ev-hover">
-          <h2>Participants</h2>
-          <p class="sub">
-            {% if evenement.est_annule %}Inscriptions fermées : l'événement est annulé
-            {% elif evenement.capacite is None %}Places illimitées
-            {% elif evenement.est_complet %}Complet — {% if evenement.nombre_en_attente %}{{ evenement.nombre_en_attente }} personne{{ evenement.nombre_en_attente|pluralize }} en liste d'attente{% else %}liste d'attente ouverte{% endif %}
-            {% else %}{{ evenement.places_restantes }} place{{ evenement.places_restantes|pluralize }} restante{{ evenement.places_restantes|pluralize }}{% endif %}
-          </p>
-          <div class="ev-participation">
-            {% with evt=evenement %}
-              {% include "evenements/_places.html" %}
-              {% include "evenements/_inscription.html" %}
-            {% endwith %}
+      <div class="ev-tuiles">
+        <div class="ev-tuile">{% include "partials/icon.html" with name="calendar" %}
+          <div><small>Date</small><strong>
+            {% if not evenement.date_evenement %}À définir
+            {% elif evenement.date_fin and evenement.date_fin|date:"Ymd" != evenement.date_evenement|date:"Ymd" %}{{ evenement.date_evenement|date:"j" }} → {{ evenement.date_fin|date:"j F Y" }}
+            {% else %}{{ evenement.date_evenement|date:"l j F Y"|capfirst }}{% endif %}
+          </strong></div>
+        </div>
+        <div class="ev-tuile">{% include "partials/icon.html" with name="clock" %}
+          <div><small>Horaire</small><strong>{{ evenement|horaire }}</strong>
+            {% if evenement.est_a_venir and evenement.date_evenement and not evenement.est_annule %}<small>Dans {{ evenement.date_evenement|timeuntil }}</small>
+            {% elif evenement.est_en_cours %}<small>En cours, fin dans {{ evenement.date_fin|timeuntil }}</small>{% endif %}
           </div>
+        </div>
+        <div class="ev-tuile">{% include "partials/icon.html" with name="pin" %}
+          <div><small>Lieu</small><strong>{% if evenement.a_du_presentiel %}{{ evenement.lieu|default:"À définir" }}{% else %}Aucun lieu physique{% endif %}</strong></div>
+        </div>
+        <div class="ev-tuile">{% include "partials/icon.html" with name="video" %}
+          <div><small>En ligne</small>
+            {% if not evenement.est_en_ligne %}<strong>Non, sur place uniquement</strong>
+            {% elif not evenement.lien_visio %}<strong>Lien à venir</strong>
+            {% elif user.is_admin or est_inscrit %}<strong><a href="{{ evenement.lien_visio }}" target="_blank" rel="noopener">Rejoindre en ligne {% include "partials/icon.html" with name="external-link" %}</a></strong>
+            {% else %}<strong>Lien visible après inscription</strong>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      {% if evenement.a_du_presentiel and evenement.lieu %}
+        {% include "evenements/_carte_lieu.html" with requete=evenement|position_carte %}
+      {% endif %}
+
+      {% if evenement.programme_hybride %}
+        <section class="ev-carte" aria-labelledby="programme-titre">
+          <h2 class="ev-carte-titre" id="programme-titre">{% include "partials/icon.html" with name="shuffle" %} Programme hybride, jour par jour</h2>
+          <ul class="ev-programme">
+            {% for j in evenement.programme_hybride %}
+              <li><span>{{ j.date|date:"D j M"|capfirst }}</span> <span class="ev-pastille mode-{{ j.mode|lower }}">{{ j.libelle }}</span></li>
+            {% endfor %}
+          </ul>
         </section>
       {% endif %}
 
+      <section class="ev-carte" aria-labelledby="apropos-titre">
+        <h2 id="apropos-titre">À propos</h2>
+        {% if evenement.description %}
+          <div class="ev-description">{{ evenement.description|linebreaks }}</div>
+        {% else %}
+          <p class="ev-muted">Aucune description n'a été fournie pour cet événement.</p>
+        {% endif %}
+        {% if evenement.cree_par %}
+          <div class="ev-organisateur">
+            <span class="ev-avatar grand" aria-hidden="true">{{ evenement.cree_par|initiales }}</span>
+            <div>
+              <strong>Organisé par {{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}</strong>
+              <small>{{ evenement.cree_par.get_role_display|default:"Organisateur" }} · créé le {{ evenement.created_at|date:"d/m/Y" }}</small>
+            </div>
+          </div>
+        {% endif %}
+      </section>
+
+      {% if avis.visible %}{% include "evenements/_avis.html" %}{% endif %}
+
+      {% if user.is_admin %}
+        {% include "evenements/_participants.html" %}
+      {% endif %}
+
       {% if autres_a_venir %}
-        <section class="card ev-hover">
-          <h2>Autres événements à venir</h2>
-          <div class="ev-other-list">
-            {% for evt in autres_a_venir %}
-              <a class="ev-other" href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">
-                <div class="ev-date">
-                  <span class="jour">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
-                  <span class="mois">{{ evt.date_evenement|mois_court }}</span>
+        <section class="ev-carte" aria-labelledby="autres-titre">
+          <h2 id="autres-titre">Autres événements à venir</h2>
+          <div class="ev-billets-pile">
+            {% for autre in autres_a_venir %}
+              <article class="ev-billet mini sur-carte {{ autre|couleur }}">
+                <div class="ev-talon" aria-hidden="true">
+                  <span class="j">{{ autre.date_evenement|jour_court }}</span>
+                  <span class="n">{{ autre.date_evenement|date:"j"|default:"–" }}</span>
+                  <span class="m">{{ autre.date_evenement|mois_court }}</span>
                 </div>
-                <div class="ev-item-body">
-                  <span class="ev-item-title">{{ evt.titre }}</span>
-                  <div class="ev-meta"><span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span></div>
+                <div class="ev-billet-corps">
+                  <h3><a href="{% url 'evenements:detail' autre.pk %}">{{ autre.titre }}</a></h3>
+                  <div class="ev-meta"><span>{% include "partials/icon.html" with name="clock" %} {{ autre|horaire }} · {{ autre.date_evenement|date_relative }}</span></div>
                 </div>
-              </a>
+              </article>
             {% endfor %}
           </div>
         </section>
       {% endif %}
     </div>
 
-    {# ================= Colonne droite : informations pratiques ================= #}
     <div class="ev-col">
-      <aside class="card ev-hover">
-        <h2>Informations</h2>
-
-        {% if evenement.est_annule %}
-          <div class="ev-countdown passe">{% include "partials/icon.html" with name="x" %} Événement annulé</div>
-        {% elif not evenement.date_evenement %}
-          <div class="ev-countdown passe">{% include "partials/icon.html" with name="clock" %} Date à définir</div>
-        {% elif evenement.est_a_venir %}
-          <div class="ev-countdown">{% include "partials/icon.html" with name="clock" %} Dans {{ evenement.date_evenement|timeuntil }}</div>
-        {% elif evenement.est_en_cours %}
-          <div class="ev-countdown">{% include "partials/icon.html" with name="clock" %} En cours, se termine dans {{ evenement.date_fin|timeuntil }}</div>
+      <section class="ev-carte" aria-label="{% if user.is_admin %}Places et actions d'administration{% else %}Inscription{% endif %}">
+        {% if evenement.capacite is None %}
+          <div class="ev-anneau-bloc">
+            <div class="ev-anneau-chiffres">
+              <strong>{{ evenement.nombre_participants }} inscrit{{ evenement.nombre_participants|pluralize }}</strong>
+              <span class="ev-places-illimitees">{% include "partials/icon.html" with name="users" %} Places illimitées</span>
+            </div>
+          </div>
         {% else %}
-          <div class="ev-countdown passe">{% include "partials/icon.html" with name="clock" %} A eu lieu il y a {{ evenement.date_evenement|timesince }}</div>
+          <div class="ev-anneau-bloc">
+            <div class="ev-anneau {{ evenement|remplissage }}" role="img" aria-label="{{ evenement.places_restantes }} place{{ evenement.places_restantes|pluralize }} restante{{ evenement.places_restantes|pluralize }} sur {{ evenement.capacite }}">
+              <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+                <circle class="piste" cx="60" cy="60" r="52" fill="none" stroke-width="11"/>
+                <circle class="arc" cx="60" cy="60" r="52" fill="none" stroke-width="11" stroke-linecap="round"
+                        stroke-dasharray="{% widthratio evenement.taux_remplissage 100 327 %} 327"/>
+              </svg>
+              <div class="ev-anneau-texte"><strong>{{ evenement.places_restantes }}</strong><small>place{{ evenement.places_restantes|pluralize }}</small></div>
+            </div>
+            <div class="ev-anneau-chiffres">
+              <strong>{{ evenement.nombre_participants }} / {{ evenement.capacite }}</strong>
+              <small>inscrits sur {{ evenement.capacite }} place{{ evenement.capacite|pluralize }} · <span class="ev-nowrap">{{ evenement.taux_remplissage }}&nbsp;%</span></small>
+              {% if evenement.nombre_en_attente %}<small class="ev-places-attente">{{ evenement.nombre_en_attente }} en liste d'attente</small>{% endif %}
+            </div>
+          </div>
         {% endif %}
-
-        <dl class="info-list ev-info">
-          <div><dt>Date</dt><dd>{{ evenement.date_evenement|date:"d/m/Y"|default:"À définir" }}</dd></div>
-          <div><dt>Horaire</dt><dd>{{ evenement|horaire }}</dd></div>
-          <div><dt>Catégorie</dt><dd>{{ evenement.categorie_libelle }}</dd></div>
-          <div><dt>Mode</dt><dd>{{ evenement.get_mode_display }}</dd></div>
-          {% if evenement.programme_hybride %}
-            <div class="ev-programme-ligne"><dt>Programme</dt><dd>
-              <ul class="ev-programme">
-                {% for j in evenement.programme_hybride %}
-                  <li><span>{{ j.date|date:"D d/m" }}</span> <span class="badge mode-{{ j.mode|lower }}">{{ j.libelle }}</span></li>
-                {% endfor %}
-              </ul>
-            </dd></div>
-          {% endif %}
-          <div><dt>Lieu</dt><dd>{{ evenement.lieu }}</dd></div>
-          {% if evenement.lien_visio %}
-            <div><dt>Connexion</dt><dd>
-              {% if user.is_admin or est_inscrit %}<a href="{{ evenement.lien_visio }}" target="_blank" rel="noopener">Rejoindre en ligne</a>
-              {% else %}<span class="muted">Visible après inscription</span>{% endif %}
-            </dd></div>
-          {% endif %}
-          <div><dt>Statut</dt><dd><span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span></dd></div>
-          <div><dt>Capacité</dt><dd>{% if evenement.capacite is None %}Illimitée{% else %}{{ evenement.capacite }} place{{ evenement.capacite|pluralize }}{% endif %}</dd></div>
-          {% if evenement.cree_par %}<div><dt>Organisé par</dt><dd>{{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}</dd></div>{% endif %}
-          <div><dt>Publié le</dt><dd>{{ evenement.created_at|date:"d/m/Y" }}</dd></div>
-        </dl>
 
         {% if user.is_admin %}
           <div class="ev-admin-actions">
-            <a class="btn" href="{% url 'evenements:modifier' evenement.pk %}">{% include "partials/icon.html" with name="edit" %} Modifier</a>
-            <a class="btn danger" href="{% url 'evenements:supprimer' evenement.pk %}">{% include "partials/icon.html" with name="trash" %} Supprimer</a>
-          </div>
-        {% endif %}
-      </aside>
-
-      {% if user.is_admin %}
-        {# ================= Cycle de vie (EV-01) ================= #}
-        <aside class="card ev-hover">
-          <h2>Publication</h2>
-
-          {% if evenement.est_brouillon %}
-            <form method="post" action="{% url 'evenements:publier' evenement.pk %}">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ page_courante }}">
-              <button type="submit" class="btn block">{% include "partials/icon.html" with name="check" %} Publier l'événement</button>
-            </form>
-
-          {% elif evenement.est_annule %}
-            <form method="post" action="{% url 'evenements:retablir' evenement.pk %}"
-                  data-confirm="L'événement sera de nouveau publié et les inscrits seront prévenus."
-                  data-confirm-titre="Rétablir l'événement ?" data-confirm-cible="{{ evenement.titre }}"
-                  data-confirm-ok="Rétablir" data-confirm-ton="info" data-confirm-icone="♻️">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ page_courante }}">
-              <button type="submit" class="btn block">{% include "partials/icon.html" with name="check" %} Rétablir l'événement</button>
-            </form>
-
-          {% else %}
-            <form method="post" action="{% url 'evenements:annuler' evenement.pk %}" class="ev-annulation"
-                  data-confirm="{% if evenement.nombre_participants %}Les {{ evenement.nombre_participants }} inscrit{{ evenement.nombre_participants|pluralize }} seront prévenu{{ evenement.nombre_participants|pluralize }} par notification.{% else %}L'événement restera visible avec le statut « Annulé ».{% endif %}"
-                  data-confirm-titre="Annuler l'événement ?" data-confirm-cible="{{ evenement.titre }}"
-                  data-confirm-ok="Oui, annuler l'événement" data-confirm-retour="Retour" data-confirm-icone="⚠️">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ page_courante }}">
-              <div class="ev-field">
-                <label class="ev-label" for="{{ form_annulation.motif.id_for_label }}"><span>{{ form_annulation.motif.label }}</span></label>
+            {% if evenement.est_brouillon %}
+              <form method="post" action="{% url 'evenements:publier' evenement.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ page_courante }}">
+                <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="send" %} Publier l'événement</button>
+              </form>
+            {% elif evenement.est_annule %}
+              <form method="post" action="{% url 'evenements:retablir' evenement.pk %}"
+                    data-confirm="L'événement sera de nouveau publié et les inscrits seront prévenus."
+                    data-confirm-titre="Rétablir l'événement ?" data-confirm-cible="{{ evenement.titre }}"
+                    data-confirm-ok="Rétablir" data-confirm-ton="info">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ page_courante }}">
+                <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="rotate" %} Rétablir l'événement</button>
+              </form>
+            {% endif %}
+            <a class="ev-btn secondaire" href="{% url 'evenements:participants' evenement.pk %}">{% include "partials/icon.html" with name="users" %} Participants et rappels</a>
+            <a class="ev-btn secondaire" href="{% url 'evenements:modifier' evenement.pk %}">{% include "partials/icon.html" with name="edit" %} Modifier</a>
+            {% if not evenement.est_brouillon and not evenement.est_annule %}
+              <div class="ev-separateur" role="presentation"></div>
+              <form method="post" action="{% url 'evenements:annuler' evenement.pk %}"
+                    data-confirm="{% if evenement.nombre_participants %}Les {{ evenement.nombre_participants }} inscrit{{ evenement.nombre_participants|pluralize }} seront prévenu{{ evenement.nombre_participants|pluralize }} par notification.{% else %}L'événement restera visible avec le statut « Annulé ».{% endif %}"
+                    data-confirm-titre="Annuler l'événement ?" data-confirm-cible="{{ evenement.titre }}"
+                    data-confirm-ok="Oui, annuler l'événement" data-confirm-retour="Retour">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ page_courante }}">
+                <label for="{{ form_annulation.motif.id_for_label }}">{{ form_annulation.motif.label }} <span class="ev-muted">(facultatif)</span></label>
                 {{ form_annulation.motif }}
-              </div>
-              <button type="submit" class="btn danger block">{% include "partials/icon.html" with name="x" %} Annuler l'événement</button>
-            </form>
-          {% endif %}
-        </aside>
+                <button type="submit" class="ev-btn danger-doux">{% include "partials/icon.html" with name="ban" %} Annuler l'événement</button>
+              </form>
+            {% endif %}
+            <a class="ev-btn danger-doux" href="{% url 'evenements:supprimer' evenement.pk %}">{% include "partials/icon.html" with name="trash" %} Supprimer</a>
+          </div>
+        {% else %}
+          {% with evt=evenement %}{% include "evenements/_inscription.html" with disposition="colonne" %}{% endwith %}
+        {% endif %}
+      </section>
+
+      {% if evenement.est_a_venir and evenement.date_evenement and not evenement.est_annule %}
+        <section class="ev-carte" aria-labelledby="rappels-titre">
+          <h2 class="ev-carte-titre" id="rappels-titre">{% include "partials/icon.html" with name="bell" %} Rappels automatiques</h2>
+          {% with j1=evenement|rappel_j1 h2=evenement|rappel_h2 confirme=ma_participation.est_confirmee %}
+            <div class="ev-rappel-ligne">
+              <span class="rond{% if confirme and ma_participation.rappel_j1_envoye %} fait{% endif %}" aria-hidden="true">{% if confirme and ma_participation.rappel_j1_envoye %}{% include "partials/icon.html" with name="check" %}{% endif %}</span>
+              <div><strong>Rappel J-1</strong><small>{{ j1|date:"l j F · H:i"|capfirst }}</small></div>
+              {% if user.is_admin %}<span class="ev-pastille info">Pour chaque inscrit</span>
+              {% elif not confirme %}<span class="ev-pastille">Activé à l'inscription</span>
+              {% elif ma_participation.rappel_j1_envoye %}<span class="ev-pastille succes">Envoyé</span>
+              {% else %}<span class="ev-pastille info">Programmé</span>{% endif %}
+            </div>
+            <div class="ev-rappel-ligne">
+              <span class="rond{% if confirme and ma_participation.rappel_h2_envoye %} fait{% endif %}" aria-hidden="true">{% if confirme and ma_participation.rappel_h2_envoye %}{% include "partials/icon.html" with name="check" %}{% endif %}</span>
+              <div><strong>Rappel H-2</strong><small>{{ h2|date:"l j F · H:i"|capfirst }}</small></div>
+              {% if user.is_admin %}<span class="ev-pastille info">Pour chaque inscrit</span>
+              {% elif not confirme %}<span class="ev-pastille">Activé à l'inscription</span>
+              {% elif ma_participation.rappel_h2_envoye %}<span class="ev-pastille succes">Envoyé</span>
+              {% else %}<span class="ev-pastille info">Programmé</span>{% endif %}
+            </div>
+          {% endwith %}
+        </section>
       {% endif %}
     </div>
   </div>
 </div>
+{% endwith %}
 {% endblock %}

@@ -1,0 +1,64 @@
+{% load evenements_extras %}
+<section class="ev-carte ev-carte-lieu" aria-labelledby="lieu-titre">
+  <div class="ev-carte-entete">
+    <h2 class="ev-carte-titre" id="lieu-titre">{% include "partials/icon.html" with name="map" %} Lieu de l'événement</h2>
+    <div class="ev-btn-duo">
+      {% if evenement.latitude is not None and evenement.longitude is not None %}
+        {% if google_maps_cle %}
+          <button type="button" class="ev-btn" id="ev-ouvrir-360" aria-haspopup="dialog" aria-controls="ev-360-dialog">{% include "partials/icon.html" with name="panorama" %} Vue 360°</button>
+        {% else %}
+          <a class="ev-btn" id="ev-lien-360" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ evenement.latitude|stringformat:'f' }},{{ evenement.longitude|stringformat:'f' }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="panorama" %} Vue 360°</a>
+        {% endif %}
+      {% endif %}
+      <a class="ev-btn secondaire" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="navigation" %} Itinéraire</a>
+      <a class="ev-btn secondaire" href="https://www.google.com/maps/search/?api=1&amp;query={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="external-link" %} Google Maps</a>
+    </div>
+  </div>
+  {% if google_maps_cle %}
+    <iframe class="ev-carte-iframe" title="Carte : {{ evenement.lieu }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen
+            src="https://www.google.com/maps/embed/v1/place?key={{ google_maps_cle|urlencode }}&amp;q={{ requete|urlencode }}&amp;language=fr&amp;zoom=16"></iframe>
+    {% if evenement.latitude is not None and evenement.longitude is not None %}
+      <dialog class="ev-carte-dialog ev-360-dialog" id="ev-360-dialog" aria-labelledby="ev-360-titre">
+        <div class="ev-carte-dialog-tete">
+          <h2 id="ev-360-titre">{% include "partials/icon.html" with name="panorama" %} {{ evenement.lieu }}</h2>
+          <button type="button" class="ev-btn secondaire icone" data-fermer-360 aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
+        </div>
+        <iframe class="ev-360-vue" id="ev-360-vue" title="Vue 360° : {{ evenement.lieu }}" referrerpolicy="no-referrer-when-downgrade" allowfullscreen
+                data-src="https://www.google.com/maps/embed/v1/streetview?key={{ google_maps_cle|urlencode }}&amp;location={{ evenement.latitude|stringformat:'f' }},{{ evenement.longitude|stringformat:'f' }}&amp;heading=0&amp;pitch=0&amp;fov=90&amp;language=fr"></iframe>
+      </dialog>
+      <script>
+        (function () {
+          var bouton = document.getElementById("ev-ouvrir-360");
+          var dialog = document.getElementById("ev-360-dialog");
+          var vue = document.getElementById("ev-360-vue");
+          if (!bouton || !dialog || !vue || typeof dialog.showModal !== "function") { return; }
+          bouton.addEventListener("click", function () {
+            if (!vue.getAttribute("src")) { vue.setAttribute("src", vue.dataset.src); }
+            dialog.showModal();
+          });
+          dialog.querySelector("[data-fermer-360]").addEventListener("click", function () { dialog.close(); });
+          dialog.addEventListener("click", function (e) { if (e.target === dialog) { dialog.close(); } });
+          dialog.addEventListener("close", function () { bouton.focus(); });
+        })();
+      </script>
+    {% endif %}
+  {% elif evenement.latitude is not None and evenement.longitude is not None %}
+    <div class="ev-carte-iframe" id="ev-carte-fiche" role="region" aria-label="Carte : {{ evenement.lieu }}"
+         data-lat="{{ evenement.latitude|stringformat:'f' }}" data-lng="{{ evenement.longitude|stringformat:'f' }}" data-css="{{ evenement|couleur }}"></div>
+    {% include "evenements/_leaflet.html" %}
+    <script>
+      (function () {
+        var div = document.getElementById("ev-carte-fiche");
+        if (!div) { return; }
+        if (!window.L) { window.evIndisponible(div); return; }
+        var position = [parseFloat(div.dataset.lat), parseFloat(div.dataset.lng)];
+        var carte = L.map(div, { scrollWheelZoom: false }).setView(position, 16);
+        window.evFondCarte(carte);
+        L.marker(position, {
+          icon: L.divIcon({ className: "ev-pin-conteneur", html: "<span class=\"ev-pin " + div.dataset.css + "\"></span>", iconSize: [30, 30], iconAnchor: [15, 30] }),
+          keyboard: false
+        }).addTo(carte);
+      })();
+    </script>
+  {% endif %}
+</section>

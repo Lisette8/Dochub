@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django import template
 from django.utils import timezone
 
@@ -128,3 +130,132 @@ def jusqua(valeur):
     if heures:
         return f"{heures} h {minutes:02d} min"
     return f"{max(minutes, 1)} min"
+
+JOURS_COURTS = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."]
+MOIS_ABREGES = ["janv.", "févr.", "mars", "avr.", "mai", "juin",
+                "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+ICONES_MODE = {"PRESENTIEL": "building", "EN_LIGNE": "monitor", "HYBRIDE": "shuffle"}
+
+CYCLE = {
+    "brouillon": "Brouillon",
+    "annule": "Annulé",
+    "complet": "Complet",
+    "publie": "Publié",
+    "encours": "En cours",
+    "termine": "Terminé",
+}
+
+
+def _local(valeur):
+    return timezone.localtime(valeur) if timezone.is_aware(valeur) else valeur
+
+
+@register.filter(expects_localtime=True)
+def jour_court(valeur):
+    if not valeur:
+        return ""
+    return JOURS_COURTS[_local(valeur).weekday()].upper()
+
+
+@register.filter(expects_localtime=True)
+def date_courte(valeur):
+    if not valeur:
+        return "Date à définir"
+    d = _local(valeur)
+    return f"{JOURS_COURTS[d.weekday()]} {d.day} {MOIS_ABREGES[d.month - 1]}"
+
+
+@register.filter(expects_localtime=True)
+def date_relative(valeur):
+    if not valeur:
+        return ""
+    ecart = (_local(valeur).date() - timezone.localdate()).days
+    if ecart == 0:
+        return "Aujourd'hui"
+    if ecart == 1:
+        return "Demain"
+    if ecart == -1:
+        return "Hier"
+    if ecart > 1:
+        return f"Dans {ecart} jours"
+    return f"Il y a {-ecart} jours"
+
+
+@register.filter
+def icone_mode(mode):
+    return ICONES_MODE.get(mode, "pin")
+
+
+@register.filter
+def cycle(evenement):
+    if evenement.est_brouillon:
+        return "brouillon"
+    if evenement.est_annule:
+        return "annule"
+    if evenement.est_a_venir:
+        return "complet" if evenement.est_complet else "publie"
+    if evenement.est_en_cours:
+        return "encours"
+    return "termine"
+
+
+@register.filter
+def cycle_libelle(evenement):
+    return CYCLE[cycle(evenement)]
+
+
+@register.filter
+def rappel_j1(evenement):
+    if not evenement.date_evenement:
+        return None
+    return evenement.date_evenement - timedelta(hours=24)
+
+
+@register.filter
+def rappel_h2(evenement):
+    if not evenement.date_evenement:
+        return None
+    return evenement.date_evenement - timedelta(hours=2)
+
+
+@register.filter
+def ton_notification(notification):
+    return {
+        "INSCRIPTION": "succes",
+        "RETABLISSEMENT": "succes",
+        "PLACE_PROPOSEE": "succes",
+        "DESINSCRIPTION": "danger",
+        "ANNULATION": "danger",
+        "SUPPRESSION": "danger",
+        "PLACE_EXPIREE": "danger",
+        "MODIFICATION": "warn",
+        "RAPPEL_J1": "indigo",
+        "RAPPEL_H2": "indigo",
+        "LISTE_ATTENTE": "lavande",
+        "AVIS_DEMANDE": "bleu",
+    }.get(notification.type, "indigo")
+
+
+@register.filter
+def initiales(utilisateur):
+    if not utilisateur:
+        return "?"
+    texte = ((utilisateur.first_name or "")[:1] + (utilisateur.last_name or "")[:1]).upper()
+    return texte or (utilisateur.email or "?")[:1].upper()
+
+
+@register.filter
+def remplissage(evenement):
+    taux = evenement.taux_remplissage
+    if taux is None:
+        return ""
+    if taux >= 100 or evenement.est_complet:
+        return "plein"
+    return "presque" if taux >= 90 else ""
+
+
+@register.filter
+def position_carte(evenement):
+    if evenement.latitude is not None and evenement.longitude is not None:
+        return f"{evenement.latitude:f},{evenement.longitude:f}"
+    return evenement.lieu

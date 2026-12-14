@@ -28,6 +28,7 @@ mais il voit le nombre et le détail des participants de chaque événement.
 import calendar
 from datetime import datetime
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
@@ -43,7 +44,7 @@ from django.views.decorators.http import require_POST
 from users.permissions import admin_required
 
 from . import avis as avis_service
-from . import inscriptions, recherche, services
+from . import geocodage, inscriptions, recherche, services
 from .forms import AnnulationForm, AvisForm, EvenementForm
 from .models import Evenement, Notification, Participation, avec_nb_inscrits, avec_notes
 from .templatetags.evenements_extras import couleur
@@ -202,7 +203,7 @@ def liste(request):
     inscriptions.expirer_propositions()
 
     user = request.user
-    vue = "liste" if request.GET.get("vue") == "liste" else "mois"
+    vue = request.GET.get("vue") if request.GET.get("vue") in ("liste", "carte") else "mois"
     annee, mois = _mois_demande(request)
     aujourd_hui = timezone.localdate()
     maintenant = timezone.now()
@@ -272,7 +273,7 @@ def liste(request):
                                    r.mode, recherche.ICONES_MODE),
         "places": recherche.facette(params, "places", recherche.PLACES, r.places),
         "statuts": recherche.facette(params, "statut", recherche.STATUTS, r.statut) if user.is_admin else [],
-        "tris": recherche.TRIS,
+        "tris": recherche.TRIS if r.q else recherche.TRIS[1:],
         "filtres_actifs": recherche.filtres_actifs(r, params),
         "url_mes": recherche.query(params, mes=None if r.mes else "1"),
         "url_effacer": recherche.query(params, retirer=recherche.PARAMETRES),
@@ -285,6 +286,18 @@ def liste(request):
         "champs_tri": [(cle, valeur) for cle in params for valeur in params.getlist(cle)
                        if cle not in ("tri", "participants", "filtre")],
     }
+
+    publies_a_venir = _evenements().filter(statut=Evenement.Statut.PUBLIE, date_evenement__gte=maintenant)
+    context["bandeau"] = {"nb_a_venir": publies_a_venir.count()}
+    if user.is_admin:
+        context["bandeau"]["prochain_evenement"] = publies_a_venir.order_by("date_evenement").first()
+    else:
+        mes_futures = (Participation.objects.filter(utilisateur=user, statut=S.CONFIRMEE,
+                                                    evenement__statut=Evenement.Statut.PUBLIE,
+                                                    evenement__date_evenement__gte=maintenant)
+                       .select_related("evenement").order_by("evenement__date_evenement"))
+        context["bandeau"]["nb_inscriptions"] = mes_futures.count()
+        context["bandeau"]["prochaine_participation"] = mes_futures.first()
 
     # Administrateur : participants de l'événement choisi (?participants=<id>)
     if user.is_admin:
@@ -305,8 +318,33 @@ def liste(request):
         })
     else:
         context["evenements"] = r.trier(evenements)
+        context["par_pertinence"] = r.tri == "pertinence" and bool(r.semantique)
+        if vue == "carte":
+            context["points_carte"] = _points_carte(context["evenements"])
+            context["carte_centre"] = settings.EVENEMENTS_CARTE_CENTRE
 
     return render(request, "evenements/liste.html", context)
+
+
+def _points_carte(evenements):
+    points = []
+    for e in evenements:
+        if not e.a_du_presentiel or e.est_annule or e.latitude is None or e.longitude is None:
+            continue
+        date_locale = timezone.localtime(e.date_evenement) if e.date_evenement else None
+        points.append({
+            "id": e.pk,
+            "titre": e.titre,
+            "lat": float(e.latitude),
+            "lng": float(e.longitude),
+            "lieu": e.lieu,
+            "categorie": e.categorie_libelle,
+            "css": couleur(e),
+            "date": date_locale.strftime("%d/%m/%Y · %H:%M") if date_locale else "Date à définir",
+            "passe": not e.est_a_venir,
+            "url": reverse("evenements:detail", args=[e.pk]),
+        })
+    return points
 
 
 @login_required
@@ -323,7 +361,8 @@ def suggestions(request):
     # À venir d'abord (du plus proche au plus lointain), puis les passés (du plus récent)
     evenements = sorted(
         qs.order_by("-date_evenement")[:200],
-        key=lambda e: (e.date_evenement is None,
+        key=lambda e: (-r.scores.get(e.pk, 0),
+                       e.date_evenement is None,
                        e.date_evenement is not None and e.date_evenement < maintenant,
                        abs((e.date_evenement - maintenant).total_seconds()) if e.date_evenement else 0),
     )[:6]
@@ -376,6 +415,7 @@ def detail(request, pk):
         "page_courante": request.get_full_path(),
         "form_annulation": AnnulationForm() if est_admin else None,
         "avis": avis,
+        "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
     })
 
 
@@ -396,7 +436,16 @@ def mes_inscriptions(request):
                    .order_by("evenement__date_evenement"))
     passees = list(participations.filter(evenement__date_evenement__lt=maintenant, statut=S.CONFIRMEE)
                    .order_by("-evenement__date_evenement"))
+    annulees = [p for p in a_venir + passees if p.evenement.est_annule]
+    dernieres_notifications = list(
+        Notification.objects.filter(destinataire=request.user).select_related("evenement")[:5]
+    )
     return render(request, "evenements/mes_inscriptions.html", {
+        "a_venir_actives": [p for p in a_venir if not p.evenement.est_annule],
+        "passees_actives": [p for p in passees if not p.evenement.est_annule],
+        "annulees": annulees,
+        "dernieres_notifications": dernieres_notifications,
+        "nb_notifications_non_lues": Notification.objects.filter(destinataire=request.user, lue=False).count(),
         "a_venir": a_venir,
         "passees": passees,
         "nb_confirmees": sum(1 for p in a_venir if p.est_confirmee),
@@ -656,6 +705,7 @@ def creer(request):
             evenement = form.save(commit=False)
             evenement.cree_par = request.user
             evenement.save()
+            geocodage.completer_position(evenement)
             if evenement.est_brouillon:
                 messages.success(request, f"Brouillon « {evenement.titre} » enregistré : il n'est visible "
                                           "que par les administrateurs. Complétez-le puis publiez-le.")
@@ -666,6 +716,9 @@ def creer(request):
         "form": form,
         "evenement": None,
         "maintenant": timezone.now(),
+        "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
+        "google_maps_map_id": settings.GOOGLE_MAPS_MAP_ID,
+        "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
     })
 
 
@@ -680,6 +733,7 @@ def modifier(request, pk):
             form.instance.statut = Evenement.Statut.PUBLIE
         if form.is_valid():
             evenement = form.save()
+            geocodage.completer_position(evenement)
             nb = services.apres_enregistrement(avant, evenement)
             # Capacité augmentée : les nouvelles places vont à la liste d'attente (EV-07)
             nb_proposees = inscriptions.remplir_places(evenement.pk)
@@ -697,6 +751,9 @@ def modifier(request, pk):
         "form": form,
         "evenement": evenement,
         "maintenant": timezone.now(),
+        "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
+        "google_maps_map_id": settings.GOOGLE_MAPS_MAP_ID,
+        "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
     })
 
 

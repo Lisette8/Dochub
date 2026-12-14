@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import sys
 from pathlib import Path
 from datetime import timedelta
 
@@ -200,3 +201,15 @@ SIMPLE_JWT = {
 SUSPENSION_JOURS = env.int("SUSPENSION_JOURS", default=7)    # durée de l'action « Suspendre »
 COMPTES_PAR_PAGE = env.int("COMPTES_PAR_PAGE", default=10)   # pages DocHub et admin Django
 HISTORIQUE_TAILLE = env.int("HISTORIQUE_TAILLE", default=10)  # lignes d'historique sur la fiche d'un compte
+
+EVENEMENTS_IA_ACTIVE = env.bool("EVENEMENTS_IA_ACTIVE", default=True) and sys.argv[1:2] != ["test"]
+EVENEMENTS_IA_MODELE = env(
+    "EVENEMENTS_IA_MODELE", default="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+)
+EVENEMENTS_IA_CACHE = env("EVENEMENTS_IA_CACHE", default=str(BASE_DIR / ".modeles_ia"))
+EVENEMENTS_IA_SEUIL = env.float("EVENEMENTS_IA_SEUIL", default=0.30)
+GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY", default="")
+GOOGLE_MAPS_MAP_ID = env("GOOGLE_MAPS_MAP_ID", default="DEMO_MAP_ID")
+EVENEMENTS_GEOCODAGE_ACTIF = env.bool("EVENEMENTS_GEOCODAGE_ACTIF", default=True) and sys.argv[1:2] != ["test"]
+EVENEMENTS_GEOCODAGE_PAYS = env("EVENEMENTS_GEOCODAGE_PAYS", default="tn")
+EVENEMENTS_CARTE_CENTRE = env.list("EVENEMENTS_CARTE_CENTRE", cast=float, default=[36.8065, 10.1815])

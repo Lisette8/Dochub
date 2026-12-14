@@ -20,6 +20,7 @@ from datetime import datetime, time, timedelta
 from django.db.models import Q
 from django.utils import timezone
 
+from . import semantique
 from .models import Evenement, Participation
 
 NB_TEINTES_PERSO = 6       # couleurs disponibles pour les catégories personnalisées
@@ -46,12 +47,13 @@ STATUTS = [
     ("ANNULE", "Annulés"),
 ]
 TRIS = [
+    ("pertinence", "Pertinence"),
     ("date", "Date la plus proche"),
     ("recent", "Date la plus récente"),
     ("populaire", "Les plus populaires"),
     ("places", "Le plus de places libres"),
 ]
-ICONES_MODE = {"PRESENTIEL": "🏢", "EN_LIGNE": "💻", "HYBRIDE": "🔀"}
+ICONES_MODE = {"PRESENTIEL": "building", "EN_LIGNE": "monitor", "HYBRIDE": "shuffle"}
 
 # Paramètres qui composent la recherche (gardés quand on change de mois ou de vue)
 PARAMETRES = ("q", "categorie", "perso", "periode", "mode", "places", "mes", "statut", "tri")
@@ -111,7 +113,10 @@ class Recherche:
         self.places = _choix(g.get("places", ""), PLACES)
         self.mes = not self.est_admin and g.get("mes") == "1"
         self.statut = _choix(g.get("statut", ""), STATUTS) if self.est_admin else ""
-        self.tri = _choix(g.get("tri", ""), TRIS) or "date"
+        self.tri = _choix(g.get("tri", ""), TRIS) or ("pertinence" if self.q else "date")
+        self.scores = {}
+        self.semantique = None
+        self._scores_calcules = set()
 
     # ---------- Résumé ----------
     @property
@@ -127,7 +132,10 @@ class Recherche:
     # ---------- Base de données ----------
     def filtrer(self, qs, user, avec_categories=True, avec_periode=True):
         """Applique les filtres au queryset (sauf « places », calculé ensuite en Python)."""
-        for terme in self.q.split():
+        scores = self.scores_semantiques(qs) if self.q else None
+        if scores is not None:
+            qs = qs.filter(pk__in=list(scores))
+        for terme in ([] if scores is not None else self.q.split()):
             condition = (
                 Q(titre__icontains=terme) | Q(description__icontains=terme)
                 | Q(lieu__icontains=terme) | Q(categorie_autre__icontains=terme)
@@ -153,6 +161,23 @@ class Recherche:
         if avec_categories and (self.categories or self.perso):
             qs = qs.filter(self.condition_categories())
         return qs
+
+    def scores_semantiques(self, qs):
+        if self.semantique is False:
+            return None
+        if self.semantique is None and not semantique.actif():
+            self.semantique = False
+            return None
+        nouveaux = [e for e in qs if e.pk not in self._scores_calcules]
+        if nouveaux or self.semantique is None:
+            resultat = semantique.scores(self.q, nouveaux)
+            if resultat is None:
+                self.semantique = False
+                return None
+            self.semantique = True
+            self._scores_calcules.update(e.pk for e in nouveaux)
+            self.scores.update(resultat)
+        return self.scores
 
     def condition_categories(self):
         """Catégories cochées : un événement doit appartenir à l'UNE d'elles."""
@@ -198,6 +223,8 @@ class Recherche:
     def trier(self, evenements):
         """Tri de la vue Liste (les événements sans date restent à la fin)."""
         loin = timezone.make_aware(datetime(9999, 1, 1))
+        if self.tri == "pertinence" and self.scores:
+            return sorted(evenements, key=lambda e: (-self.scores.get(e.pk, 0), e.date_evenement or loin))
         if self.tri == "recent":
             return sorted(evenements, key=lambda e: e.date_evenement or loin.replace(year=1), reverse=True)
         if self.tri == "populaire":

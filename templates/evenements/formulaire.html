@@ -1,121 +1,146 @@
 {% extends "base.html" %}
-{% load evenements_extras %}
-{% block title %}{% if evenement %}Modifier l'événement{% else %}Créer un événement{% endif %} — DocHub{% endblock %}
+{% load evenements_extras static %}
+{% block title %}{% if evenement %}Modifier l'événement{% else %}Nouvel événement{% endif %} — DocHub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
 
 {% block content %}
 {% with mode_actuel=form.mode.value categorie_actuelle=form.categorie.value %}
 <div class="ev-page ev-form">
-  <div class="ev-crumb">
-    <a href="{% url 'evenements:gestion' %}">Événements</a> /
-    {% if evenement %}<a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:40 }}</a> / Modifier{% else %}Créer un événement{% endif %}
-  </div>
-  <div class="page-head">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'evenements:gestion' %}">Gestion des événements</a> <span aria-hidden="true">/</span>
+    {% if evenement %}
+      <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">/</span>
+      <span aria-current="page">Modifier</span>
+    {% else %}
+      <span aria-current="page">Nouvel événement</span>
+    {% endif %}
+  </nav>
+
+  <div class="ev-entete">
     <div>
-      <div class="ev-title-row">
-        <h1>{% if evenement %}Modifier l'événement{% else %}Créer un événement{% endif %}</h1>
-        <span class="badge vue-admin">{% include "partials/icon.html" with name="shield" %} Vue administrateur</span>
-        {% if evenement %}<span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>{% endif %}
-      </div>
+      <div class="ev-surtitre">Événements · Administration</div>
+      <h1>{% if evenement %}Modifier l'événement{% else %}Nouvel événement{% endif %}</h1>
     </div>
+    {% if evenement %}<span class="ev-pastille {{ evenement|cycle }}">{{ evenement|cycle_libelle }}</span>{% endif %}
   </div>
 
-  {% if form.non_field_errors %}
-    <div class="alert ev-form-errors">{% for e in form.non_field_errors %}{{ e }} {% endfor %}</div>
-  {% elif form.errors %}
-    <div class="alert ev-form-errors">
-      {% if form.va_publier %}Pour publier, tous les champs sont obligatoires : complétez les champs signalés en rouge (ou enregistrez en brouillon).
-      {% else %}Le formulaire contient des erreurs : vérifiez les champs signalés en rouge.{% endif %}
+  {% if form.errors %}
+    <div class="ev-erreurs" role="alert" id="ev-erreurs" tabindex="-1">
+      <strong>{% include "partials/icon.html" with name="alert" %}
+        {% if form.non_field_errors %}Enregistrement impossible.
+        {% elif form.va_publier %}Pour publier, tous les champs sont obligatoires : complétez les champs signalés (ou enregistrez en brouillon).
+        {% else %}Le formulaire contient des erreurs : vérifiez les champs signalés.{% endif %}
+      </strong>
+      <ul>
+        {% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}
+        {% for champ in form %}{% for e in champ.errors %}
+          <li><a href="#{% if champ.name == 'mode' %}bloc-mode{% elif champ.name == 'categorie' %}bloc-categorie{% elif champ.name == 'planning_hybride' %}bloc-planning{% else %}{{ champ.id_for_label }}{% endif %}">{% if champ.name == 'planning_hybride' %}Programme hybride{% else %}{{ champ.label }}{% endif %} : {{ e }}</a></li>
+        {% endfor %}{% endfor %}
+      </ul>
     </div>
   {% endif %}
 
   <form method="post" novalidate id="ev-form">
     {% csrf_token %}
     {{ form.planning_hybride }}
-    <div class="ev-layout">
-      {# ================= Colonne gauche : les champs ================= #}
+    <div class="ev-grille large-droite">
       <div class="ev-col">
-        <section class="card ev-hover">
-          <h2>Informations générales</h2>
+        <section class="ev-carte ev-section" aria-labelledby="section-1">
+          <h2 class="ev-section-titre" id="section-1"><span class="ev-section-num" aria-hidden="true">1</span> Informations</h2>
 
-          <div class="ev-field{% if form.titre.errors %} has-error{% endif %}">
-            <label class="ev-label" for="{{ form.titre.id_for_label }}">
-              <span>Titre <span class="req">*</span></span>
-              <span class="ev-counter" data-compteur="{{ form.titre.id_for_label }}" data-max="200">0 / 200</span>
-            </label>
+          <div class="ev-champ{% if form.titre.errors %} has-error{% endif %}">
+            <label for="{{ form.titre.id_for_label }}">Titre<span class="ev-requis" aria-hidden="true">*</span>
+              <span class="ev-compteur" data-compteur="{{ form.titre.id_for_label }}" data-max="200">0 / 200</span></label>
             {{ form.titre }}
             {% for e in form.titre.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
 
-          <div class="ev-field{% if form.categorie.errors %} has-error{% endif %}">
-            <label class="ev-label" for="{{ form.categorie.id_for_label }}"><span>Catégorie <span class="req">*</span></span></label>
-            {{ form.categorie }}
+          <fieldset class="ev-champ{% if form.categorie.errors %} has-error{% endif %}" id="bloc-categorie">
+            <legend>Catégorie<span class="ev-requis" aria-hidden="true">*</span></legend>
+            <div class="ev-choix-liste">
+              {% for code, libelle in form.fields.categorie.choices %}
+                <label class="ev-choix cat-{{ code|lower }}">
+                  <input type="radio" name="{{ form.categorie.html_name }}" value="{{ code }}" id="id_categorie_{{ forloop.counter0 }}" data-libelle="{{ libelle }}"{% if code == categorie_actuelle %} checked{% endif %}>
+                  <span class="ev-choix-ui"><span class="ev-point" aria-hidden="true"></span>{{ libelle }}</span>
+                </label>
+              {% endfor %}
+            </div>
             {% for e in form.categorie.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
-          </div>
+          </fieldset>
 
-          {# Affiché uniquement quand la catégorie est « Autre » #}
-          <div class="ev-field ev-sous-champ{% if form.categorie_autre.errors %} has-error{% endif %}" id="bloc-categorie-autre"{% if categorie_actuelle != "AUTRE" %} hidden{% endif %}>
-            <label class="ev-label" for="{{ form.categorie_autre.id_for_label }}">
-              <span>Précisez la catégorie <span class="req">*</span></span>
-              <span class="ev-counter" data-compteur="{{ form.categorie_autre.id_for_label }}" data-max="100">0 / 100</span>
-            </label>
+          <div class="ev-champ{% if form.categorie_autre.errors %} has-error{% endif %}" id="bloc-categorie-autre"{% if categorie_actuelle != "AUTRE" %} hidden{% endif %}>
+            <label for="{{ form.categorie_autre.id_for_label }}">Précision<span class="ev-requis" aria-hidden="true">*</span>
+              <span class="ev-compteur" data-compteur="{{ form.categorie_autre.id_for_label }}" data-max="100">0 / 100</span></label>
             {{ form.categorie_autre }}
             {% for e in form.categorie_autre.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
 
-          <div class="ev-field{% if form.description.errors %} has-error{% endif %}">
-            <label class="ev-label" for="{{ form.description.id_for_label }}"><span>Description <span class="req">*</span></span></label>
+          <div class="ev-champ{% if form.description.errors %} has-error{% endif %}">
+            <label for="{{ form.description.id_for_label }}">Description<span class="ev-requis" aria-hidden="true">*</span></label>
             {{ form.description }}
             {% for e in form.description.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
         </section>
 
-        <section class="card ev-hover">
-          <h2>Date, mode et lieu</h2>
+        <section class="ev-carte ev-section" aria-labelledby="section-2">
+          <h2 class="ev-section-titre" id="section-2"><span class="ev-section-num" aria-hidden="true">2</span> Date, lieu et mode</h2>
 
-          <div class="ev-form-grid">
-            <div class="ev-field{% if form.date_evenement.errors %} has-error{% endif %}">
-              <label class="ev-label" for="{{ form.date_evenement.id_for_label }}"><span>Date et heure de début <span class="req">*</span></span></label>
+          <div class="ev-champs-2">
+            <div class="ev-champ{% if form.date_evenement.errors %} has-error{% endif %}">
+              <label for="{{ form.date_evenement.id_for_label }}">Début<span class="ev-requis" aria-hidden="true">*</span></label>
               {{ form.date_evenement }}
               {% for e in form.date_evenement.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
-            <div class="ev-field{% if form.date_fin.errors %} has-error{% endif %}">
-              <label class="ev-label" for="{{ form.date_fin.id_for_label }}"><span>Date et heure de fin <span class="req">*</span></span></label>
+            <div class="ev-champ{% if form.date_fin.errors %} has-error{% endif %}">
+              <label for="{{ form.date_fin.id_for_label }}">Fin<span class="ev-requis" aria-hidden="true">*</span></label>
               {{ form.date_fin }}
               {% for e in form.date_fin.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
           </div>
           <div class="ev-duree" id="ev-duree" hidden></div>
 
-          <div class="ev-field{% if form.mode.errors %} has-error{% endif %}" id="bloc-mode">
-            <span class="ev-label"><span>Mode <span class="req">*</span></span></span>
-            <div class="ev-radios">
-              {% for radio in form.mode %}<label class="ev-radio">{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}
+          <fieldset class="ev-champ{% if form.mode.errors %} has-error{% endif %}" id="bloc-mode">
+            <legend>Mode<span class="ev-requis" aria-hidden="true">*</span></legend>
+            <div class="ev-modes">
+              {% for radio in form.mode %}
+                <label class="ev-radio ev-mode-carte" for="{{ radio.id_for_label }}">
+                  {{ radio.tag }}
+                  <span class="ev-mode-ui">
+                    {% include "partials/icon.html" with name=radio.data.value|icone_mode %}
+                    <span>
+                      <strong>{{ radio.choice_label }}</strong>
+                    </span>
+                  </span>
+                </label>
+              {% endfor %}
             </div>
             {% for e in form.mode.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
-          </div>
+          </fieldset>
 
-          {# Lieu : présentiel et hybride #}
-          <div class="ev-field{% if form.lieu.errors %} has-error{% endif %}" id="bloc-lieu"{% if mode_actuel == "EN_LIGNE" %} hidden{% endif %}>
-            <label class="ev-label" for="{{ form.lieu.id_for_label }}">
-              <span>Lieu <span class="req">*</span></span>
-              <span class="ev-counter" data-compteur="{{ form.lieu.id_for_label }}" data-max="255">0 / 255</span>
-            </label>
-            <div class="ev-input-icon">{% include "partials/icon.html" with name="pin" %}{{ form.lieu }}</div>
+          <div class="ev-champ{% if form.lieu.errors %} has-error{% endif %}" id="bloc-lieu"{% if mode_actuel == "EN_LIGNE" %} hidden{% endif %}>
+            <label for="{{ form.lieu.id_for_label }}">Lieu<span class="ev-requis" aria-hidden="true">*</span>
+              <span class="ev-compteur" data-compteur="{{ form.lieu.id_for_label }}" data-max="255">0 / 255</span></label>
+            <div class="ev-lieu-ligne">
+              <div class="ev-champ-icone">{% include "partials/icon.html" with name="pin" %}{{ form.lieu }}</div>
+              <button type="button" class="ev-btn-carte" id="ev-ouvrir-carte" aria-haspopup="dialog" aria-controls="ev-carte-dialog" hidden>{% include "partials/icon.html" with name="map" %}<span>Carte</span></button>
+            </div>
+            {{ form.latitude }}{{ form.longitude }}
+            <div class="ev-lieu-position" id="ev-lieu-position"{% if not form.latitude.value or not form.longitude.value %} hidden{% endif %}>
+              <span class="ev-pastille succes">{% include "partials/icon.html" with name="map" %} Position sur la carte</span>
+              <button type="button" class="ev-lien" id="ev-retirer-position">Retirer</button>
+            </div>
             {% for e in form.lieu.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
 
-          {# Lien de visio : en ligne et hybride #}
-          <div class="ev-field{% if form.lien_visio.errors %} has-error{% endif %}" id="bloc-visio"{% if mode_actuel == "PRESENTIEL" %} hidden{% endif %}>
-            <label class="ev-label" for="{{ form.lien_visio.id_for_label }}"><span>Lien de visioconférence <span class="req">*</span></span></label>
-            {{ form.lien_visio }}
+          <div class="ev-champ{% if form.lien_visio.errors %} has-error{% endif %}" id="bloc-visio"{% if mode_actuel == "PRESENTIEL" %} hidden{% endif %}>
+            <label for="{{ form.lien_visio.id_for_label }}">Lien de visioconférence<span class="ev-requis" aria-hidden="true">*</span></label>
+            <div class="ev-champ-icone">{% include "partials/icon.html" with name="video" %}{{ form.lien_visio }}</div>
             {% for e in form.lien_visio.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
 
-          {# Programme hybride : un mode par jour #}
-          <div class="ev-field{% if form.planning_hybride.errors %} has-error{% endif %}" id="bloc-planning"{% if mode_actuel != "HYBRIDE" %} hidden{% endif %}>
-            <span class="ev-label"><span>Programme hybride : mode de chaque jour <span class="req">*</span></span></span>
+          <div class="ev-champ{% if form.planning_hybride.errors %} has-error{% endif %}" id="bloc-planning"{% if mode_actuel != "HYBRIDE" %} hidden{% endif %}>
+            <span class="ev-libelle">Programme hybride : mode de chaque jour<span class="ev-requis" aria-hidden="true">*</span></span>
             <div id="planning-jours" class="ev-planning"></div>
             <div class="field-error" id="planning-trop" hidden>Un événement hybride ne peut pas dépasser 31 jours.</div>
             <div class="ev-planning-raccourcis" id="planning-raccourcis" hidden>
@@ -127,105 +152,171 @@
           </div>
         </section>
 
-        <section class="card ev-hover">
-          <h2>Inscriptions</h2>
+        <section class="ev-carte ev-section" aria-labelledby="section-3">
+          <h2 class="ev-section-titre" id="section-3"><span class="ev-section-num" aria-hidden="true">3</span> Inscriptions</h2>
 
-          <div class="ev-field{% if form.capacite.errors %} has-error{% endif %}">
-            <label class="ev-label" for="{{ form.capacite.id_for_label }}"><span>Capacité (places) <span class="req">*</span></span></label>
-            <div class="ev-stepper">
-              <button type="button" class="ev-step" data-pas="-1" aria-label="Retirer une place">{% include "partials/icon.html" with name="minus" %}</button>
-              <div class="ev-field-cap">{{ form.capacite }}</div>
-              <button type="button" class="ev-step" data-pas="1" aria-label="Ajouter une place">{% include "partials/icon.html" with name="plus" %}</button>
-              <label class="ev-checkbox">{{ form.capacite_illimitee }} Capacité illimitée</label>
+          <div class="ev-capacite">
+            <div class="ev-champ{% if form.capacite.errors %} has-error{% endif %}">
+              <label for="{{ form.capacite.id_for_label }}">Capacité (places)<span class="ev-requis" aria-hidden="true">*</span></label>
+              <div class="ev-capacite-ligne">
+                <div class="ev-stepper">
+                  <button type="button" class="ev-step" data-pas="-1" aria-label="Retirer une place">{% include "partials/icon.html" with name="minus" %}</button>
+                  {{ form.capacite }}
+                  <button type="button" class="ev-step" data-pas="1" aria-label="Ajouter une place">{% include "partials/icon.html" with name="plus" %}</button>
+                </div>
+                <div class="ev-capacite-presets" role="group" aria-label="Capacités courantes">
+                  <button type="button" class="ev-preset" data-valeur="10">10</button>
+                  <button type="button" class="ev-preset" data-valeur="20">20</button>
+                  <button type="button" class="ev-preset" data-valeur="30">30</button>
+                  <button type="button" class="ev-preset" data-valeur="50">50</button>
+                  <button type="button" class="ev-preset" data-valeur="100">100</button>
+                </div>
+              </div>
+              <label class="ev-interrupteur" for="{{ form.capacite_illimitee.id_for_label }}">{{ form.capacite_illimitee }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> Capacité illimitée</label>
+              {% for e in form.capacite.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
-            <div class="ev-presets">
-              <button type="button" class="ev-preset" data-valeur="10">10 places</button>
-              <button type="button" class="ev-preset" data-valeur="20">20 places</button>
-              <button type="button" class="ev-preset" data-valeur="30">30 places</button>
-              <button type="button" class="ev-preset" data-valeur="50">50 places</button>
-              <button type="button" class="ev-preset" data-valeur="100">100 places</button>
-            </div>
-            {% for e in form.capacite.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
         </section>
 
         <div class="ev-form-actions">
-          <a class="btn secondary" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Annuler</a>
+          <a class="ev-btn secondaire" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Fermer</a>
           {% if not evenement %}
-            <button type="submit" name="action" value="brouillon" class="btn secondary">{% include "partials/icon.html" with name="edit" %} Enregistrer en brouillon</button>
-            <button type="submit" name="action" value="publier" class="btn">{% include "partials/icon.html" with name="check" %} Créer et publier</button>
+            <button type="submit" name="action" value="brouillon" class="ev-btn secondaire">{% include "partials/icon.html" with name="edit" %} Enregistrer en brouillon</button>
+            <button type="submit" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="check" %} Publier l'événement</button>
           {% elif evenement.est_brouillon %}
-            <button type="submit" name="action" value="brouillon" class="btn secondary">{% include "partials/icon.html" with name="edit" %} Enregistrer le brouillon</button>
-            <button type="submit" name="action" value="publier" class="btn">{% include "partials/icon.html" with name="check" %} Enregistrer et publier</button>
+            <button type="submit" name="action" value="brouillon" class="ev-btn secondaire">{% include "partials/icon.html" with name="edit" %} Enregistrer le brouillon</button>
+            <button type="submit" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer et publier</button>
           {% else %}
-            <button type="submit" name="action" value="enregistrer" class="btn">{% include "partials/icon.html" with name="check" %} Enregistrer les modifications</button>
+            <button type="submit" name="action" value="enregistrer" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer les modifications</button>
           {% endif %}
         </div>
       </div>
 
-      {# ================= Colonne droite : aperçu en direct ================= #}
-      <div class="ev-col">
-        <aside class="card ev-hover">
-          <p class="ev-apercu-label">Aperçu</p>
-          <div class="ev-preview">
-            <div class="ev-item">
-              <div class="ev-date">
-                <span class="jour" id="ap-jour">--</span>
-                <span class="mois" id="ap-mois">MOIS</span>
-              </div>
-              <div class="ev-item-body">
-                <span class="ev-item-title" id="ap-titre">Titre de l'événement</span>
-                <div><span class="badge ev-cat" id="ap-cat">Catégorie</span></div>
-                <div class="ev-meta">
-                  <span>{% include "partials/icon.html" with name="pin" %} <span id="ap-lieu">Lieu à définir</span></span>
-                  <span>{% include "partials/icon.html" with name="clock" %} <span id="ap-horaire">Horaire à définir</span></span>
-                </div>
-              </div>
-            </div>
-            <p class="ev-preview-desc" id="ap-desc">La description apparaîtra ici.</p>
-            <div class="ev-places">
-              <div class="ev-places-top"><span id="ap-places">0 participant · capacité illimitée</span><span class="pct" id="ap-pct">0%</span></div>
-              <div class="ev-bar"><span id="ap-barre" style="width: 0%"></span></div>
-            </div>
+      <aside class="ev-col" aria-label="Cycle de vie et aperçu">
+        <section class="ev-carte">
+          <div class="ev-carte-entete" style="margin-bottom:16px">
+            <h2>Cycle de vie</h2>
+            {% if evenement %}<span class="ev-pastille {{ evenement|cycle }}">{{ evenement|cycle_libelle }}</span>{% else %}<span class="ev-pastille brouillon">Nouveau</span>{% endif %}
           </div>
-        </aside>
+          {% if evenement %}{% with e=evenement|cycle %}
+            {% if e == "annule" %}
+              <div class="ev-alerte annule">{% include "partials/icon.html" with name="ban" %}<div>Événement annulé{% if evenement.motif_annulation %} : {{ evenement.motif_annulation }}{% endif %}. Rétablissez-le depuis sa fiche.</div></div>
+            {% else %}
+              <ol class="ev-cycle-vertical">
+                <li class="{% if e == 'brouillon' %}actuel{% else %}fait{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>Brouillon</strong></div></li>
+                <li class="{% if e == 'publie' %}actuel{% elif e != 'brouillon' %}fait{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>Publié</strong></div></li>
+                <li class="{% if e == 'complet' %}actuel{% elif e != 'brouillon' and e != 'publie' and evenement.est_complet %}fait{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>Complet</strong></div></li>
+                <li class="{% if e == 'termine' or e == 'encours' %}actuel{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>{% if e == 'encours' %}En cours{% else %}Terminé{% endif %}</strong></div></li>
+              </ol>
+            {% endif %}
+          {% endwith %}{% else %}
+            <ol class="ev-cycle-vertical">
+              <li class="actuel"><span class="rond" aria-hidden="true"></span><div><strong>Brouillon</strong></div></li>
+              <li><span class="rond" aria-hidden="true"></span><div><strong>Publié</strong></div></li>
+              <li><span class="rond" aria-hidden="true"></span><div><strong>Complet</strong></div></li>
+              <li><span class="rond" aria-hidden="true"></span><div><strong>Terminé</strong></div></li>
+            </ol>
+          {% endif %}
+        </section>
 
-        <aside class="card ev-hover">
+        <section class="ev-carte" aria-labelledby="apercu-titre">
+          <h2 class="ev-apercu-titre" id="apercu-titre">Aperçu côté utilisateur</h2>
+          <div aria-hidden="true">
+            <article class="ev-billet mini sur-carte cat-{{ categorie_actuelle|lower|default:'autre' }}" id="ap-billet">
+              <div class="ev-talon">
+                <span class="j" id="ap-jsem">—</span>
+                <span class="n" id="ap-jour">--</span>
+                <span class="m" id="ap-mois">MOIS</span>
+              </div>
+              <div class="ev-billet-corps">
+                <div class="ev-pastilles">
+                  <span class="ev-pastille cat" id="ap-cat"><span class="ev-point"></span><span id="ap-cat-texte">Catégorie</span></span>
+                  <span class="ev-pastille mode" id="ap-mode">Présentiel</span>
+                </div>
+                <h3 id="ap-titre" class="ev-placeholder">Titre de l'événement</h3>
+                <div class="ev-meta">
+                  <span>{% include "partials/icon.html" with name="clock" %} <span id="ap-date">Date à définir</span></span>
+                  <span>{% include "partials/icon.html" with name="pin" %} <span id="ap-lieu">Lieu à définir</span></span>
+                  <span>{% include "partials/icon.html" with name="users" %} <strong id="ap-places">Capacité à définir</strong></span>
+                </div>
+                <span class="ev-btn petit">Je participe</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        {% if evenement and evenement.nombre_participants %}
+          <div class="ev-alerte warn" role="note">
+            {% include "partials/icon.html" with name="bell" %}
+            <div>Les <strong>{{ evenement.nombre_participants }} inscrit{{ evenement.nombre_participants|pluralize }}</strong> {{ evenement.nombre_participants|pluralize:"sera,seront" }} notifié{{ evenement.nombre_participants|pluralize }} si vous changez le titre, la date, le lieu, le mode ou le lien.</div>
+          </div>
+        {% endif %}
+
+        <section class="ev-carte">
           <h2>Renseigné automatiquement</h2>
-          <dl class="info-list ev-info">
-            <div><dt>Statut</dt><dd>{% if evenement %}<span class="badge {{ evenement.etat_css }}">{{ evenement.etat }}</span>{% else %}Choisi à l'enregistrement{% endif %}</dd></div>
+          <dl class="info-list">
             <div><dt>Créé par</dt><dd>{% if evenement %}{% if evenement.cree_par %}{{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}{% else %}—{% endif %}{% else %}{{ user.get_full_name|default:user.email }}{% endif %}</dd></div>
             <div><dt>Créé le</dt><dd>{% if evenement %}{{ evenement.created_at|date:"d/m/Y · H:i" }}{% else %}{{ maintenant|date:"d/m/Y · H:i" }}{% endif %}</dd></div>
             <div><dt>Mis à jour le</dt><dd>{% if evenement %}{{ evenement.updated_at|date:"d/m/Y · H:i" }}{% else %}{{ maintenant|date:"d/m/Y · H:i" }}{% endif %}</dd></div>
           </dl>
-        </aside>
-      </div>
+        </section>
+      </aside>
     </div>
   </form>
+
+  <dialog class="ev-carte-dialog" id="ev-carte-dialog" aria-labelledby="ev-carte-titre">
+    <div class="ev-carte-dialog-tete">
+      <h2 id="ev-carte-titre">{% include "partials/icon.html" with name="map" %} Choisir le lieu</h2>
+      <button type="button" class="ev-btn secondaire icone" data-fermer-carte aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
+    </div>
+    {% if google_maps_cle %}
+      <div class="ev-carte-recherche" id="ev-carte-recherche"></div>
+    {% else %}
+      <form class="ev-carte-recherche" id="ev-carte-form" role="search">
+        <div class="ev-champ-icone">
+          {% include "partials/icon.html" with name="search" %}
+          <input type="search" id="ev-carte-saisie" placeholder="Rechercher un lieu, une adresse" aria-label="Rechercher un lieu" autocomplete="off">
+        </div>
+        <button type="submit" class="ev-btn">Rechercher</button>
+      </form>
+      <ul class="ev-carte-resultats" id="ev-carte-resultats" hidden></ul>
+    {% endif %}
+    <div class="ev-carte-map" id="ev-carte-map" role="application" aria-label="Carte"></div>
+    <div class="ev-carte-pied">
+      <p class="ev-carte-choix" id="ev-carte-choix" aria-live="polite"></p>
+      <p class="ev-carte-erreur" id="ev-carte-erreur" role="alert" hidden>{% include "partials/icon.html" with name="alert" %} <span id="ev-carte-erreur-texte">La carte n'a pas pu être chargée.</span></p>
+      <div class="ev-carte-dialog-actions">
+        <button type="button" class="ev-btn secondaire" data-fermer-carte>Annuler</button>
+        <button type="button" class="ev-btn" id="ev-carte-valider" disabled>{% include "partials/icon.html" with name="check" %} Utiliser ce lieu</button>
+      </div>
+    </div>
+  </dialog>
+  {{ google_maps_cle|json_script:"ev-google-maps-cle" }}
+  {{ google_maps_map_id|json_script:"ev-google-maps-map-id" }}
+  {{ carte_centre|json_script:"ev-carte-centre" }}
 </div>
 {{ form.planning_courant|json_script:"planning-initial" }}
 {% endwith %}
 
 <script>
-  // Formulaire événement : catégorie « Autre », mode (lieu / lien / programme hybride),
-  // capacité (− / + / raccourcis / illimitée), compteurs et aperçu en direct.
-  // JavaScript natif, sans librairie. La vraie vérification est faite par le serveur.
   (function () {
     var form = document.getElementById("ev-form");
     if (!form) { return; }
     var champ = function (nom) { return form.querySelector('[name="' + nom + '"]'); };
     var $ = function (id) { return document.getElementById(id); };
-    var titre = champ("titre"), desc = champ("description"), lieu = champ("lieu");
-    var categorie = champ("categorie"), categorieAutre = champ("categorie_autre");
+    var titre = champ("titre"), lieu = champ("lieu");
+    var categorieAutre = champ("categorie_autre");
     var debut = champ("date_evenement"), fin = champ("date_fin");
     var cap = champ("capacite"), illimitee = champ("capacite_illimitee");
-    var inscrits = {{ evenement.nombre_participants|default:0 }};
     var MOIS = ["JANV", "FÉVR", "MARS", "AVR", "MAI", "JUIN", "JUIL", "AOÛT", "SEPT", "OCT", "NOV", "DÉC"];
     var JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+    var MODES = {PRESENTIEL: "Présentiel", EN_LIGNE: "En ligne", HYBRIDE: "Hybride"};
     var MODES_JOUR = [["PRESENTIEL", "Présentiel"], ["EN_LIGNE", "En ligne"]];
     var MAX_JOURS = 31;
 
-    // Programme hybride déjà enregistré (ou saisi avant une erreur)
+    var resume = $("ev-erreurs");
+    if (resume) { resume.focus(); }
+
     var planning = {};
     try { planning = JSON.parse($("planning-initial").textContent) || {}; } catch (e) { planning = {}; }
 
@@ -233,15 +324,14 @@
       var coche = form.querySelector('[name="mode"]:checked');
       return coche ? coche.value : "PRESENTIEL";
     }
+    function categorieCochee() { return form.querySelector('[name="categorie"]:checked'); }
 
-    // ---------- Catégorie « Autre » ----------
-    function categorieChange() {
-      var autre = categorie.value === "AUTRE";
+    function categorieChange(donnerFocus) {
+      var c = categorieCochee(), autre = !!c && c.value === "AUTRE";
       $("bloc-categorie-autre").hidden = !autre;
-      if (autre && document.activeElement === categorie) { categorieAutre.focus(); }
+      if (autre && donnerFocus) { categorieAutre.focus(); }
     }
 
-    // ---------- Mode : lieu / lien / programme ----------
     function modeChange() {
       var mode = modeChoisi();
       $("bloc-lieu").hidden = mode === "EN_LIGNE";
@@ -250,7 +340,6 @@
       if (mode === "HYBRIDE") { construirePlanning(); }
     }
 
-    // ---------- Programme hybride : une ligne par jour ----------
     function joursEntre() {
       if (!debut.value) { return []; }
       var d = new Date(debut.value.slice(0, 10) + "T00:00:00");
@@ -284,9 +373,12 @@
         var cle = cleJour(d);
         var ligne = document.createElement("div");
         ligne.className = "ev-planning-ligne";
+        ligne.setAttribute("role", "radiogroup");
         var libelle = document.createElement("span");
         libelle.className = "ev-planning-jour";
+        libelle.id = "jour-libelle-" + cle;
         libelle.textContent = JOURS[d.getDay()] + " " + String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+        ligne.setAttribute("aria-labelledby", libelle.id);
         ligne.appendChild(libelle);
         var choix = document.createElement("div");
         choix.className = "ev-planning-choix";
@@ -313,7 +405,6 @@
       });
     });
 
-    // ---------- Compteurs et aperçu ----------
     function compteurs() {
       form.querySelectorAll("[data-compteur]").forEach(function (el) {
         var input = document.getElementById(el.dataset.compteur);
@@ -326,48 +417,42 @@
     function heure(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
 
     function apercu() {
-      $("ap-titre").textContent = titre.value.trim() || "Titre de l'événement";
-      $("ap-titre").classList.toggle("ev-placeholder", !titre.value.trim());
-      var mode = modeChoisi();
-      $("ap-lieu").textContent = mode === "EN_LIGNE" ? "En ligne" : (lieu.value.trim() || "Lieu à définir") + (mode === "HYBRIDE" ? " · Hybride" : "");
-      var texte = desc.value.trim();
-      $("ap-desc").textContent = texte ? (texte.length > 140 ? texte.slice(0, 140) + "…" : texte) : "La description apparaîtra ici.";
+      var t = titre.value.trim();
+      $("ap-titre").textContent = t || "Titre de l'événement";
+      $("ap-titre").classList.toggle("ev-placeholder", !t);
 
-      var libelleCat = categorie.options[categorie.selectedIndex] ? categorie.options[categorie.selectedIndex].text : "";
-      if (categorie.value === "AUTRE" && categorieAutre.value.trim()) { libelleCat = categorieAutre.value.trim(); }
-      $("ap-cat").textContent = libelleCat;
-      $("ap-cat").className = "badge ev-cat cat-" + categorie.value.toLowerCase();
+      var mode = modeChoisi();
+      $("ap-mode").textContent = MODES[mode] || "";
+      $("ap-lieu").textContent = mode === "EN_LIGNE" ? "En ligne" : (lieu.value.trim() || "Lieu à définir");
+
+      var c = categorieCochee(), libelleCat = c ? c.dataset.libelle : "Catégorie";
+      if (c && c.value === "AUTRE" && categorieAutre.value.trim()) { libelleCat = categorieAutre.value.trim(); }
+      $("ap-cat-texte").textContent = libelleCat;
+      $("ap-billet").className = "ev-billet mini sur-carte cat-" + (c ? c.value.toLowerCase() : "autre");
 
       var d = debut.value ? new Date(debut.value) : null;
       if (d && !isNaN(d)) {
+        $("ap-jsem").textContent = JOURS[d.getDay()].toUpperCase();
         $("ap-jour").textContent = d.getDate();
         $("ap-mois").textContent = MOIS[d.getMonth()];
-        var h = heure(d), f = fin.value ? new Date(fin.value) : null;
-        if (f && !isNaN(f)) { h += " – " + (f.toDateString() === d.toDateString() ? heure(f) : f.toLocaleDateString("fr-FR", {day: "2-digit", month: "2-digit"}) + " " + heure(f)); }
-        $("ap-horaire").textContent = h;
+        var texte = d.toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short"}) + " · " + heure(d);
+        var f = fin.value ? new Date(fin.value) : null;
+        if (f && !isNaN(f)) { texte += " – " + (f.toDateString() === d.toDateString() ? heure(f) : f.toLocaleDateString("fr-FR", {day: "2-digit", month: "2-digit"}) + " " + heure(f)); }
+        $("ap-date").textContent = texte;
       } else {
-        $("ap-jour").textContent = "--"; $("ap-mois").textContent = "MOIS"; $("ap-horaire").textContent = "Horaire à définir";
+        $("ap-jsem").textContent = "—"; $("ap-jour").textContent = "--"; $("ap-mois").textContent = "MOIS"; $("ap-date").textContent = "Date à définir";
       }
 
-      var c = parseInt(cap.value, 10);
-      var pluriel = inscrits === 1 ? "" : "s";   // même règle que le filtre pluralize de Django
-      if (!illimitee.checked && c > 0) {
-        var pct = Math.min(Math.round(inscrits * 100 / c), 100);
-        $("ap-places").textContent = inscrits + " / " + c + " participant" + pluriel;
-        $("ap-pct").textContent = pct + "%";
-        $("ap-barre").style.width = pct + "%";
-      } else {
-        $("ap-places").textContent = inscrits + " participant" + pluriel + (illimitee.checked ? " · capacité illimitée" : " · capacité à définir");
-        $("ap-pct").textContent = "";
-        $("ap-barre").style.width = "0%";
-      }
+      var n = parseInt(cap.value, 10);
+      $("ap-places").textContent = illimitee.checked ? "Places illimitées" : (n > 0 ? n + " place" + (n > 1 ? "s" : "") : "Capacité à définir");
       form.querySelectorAll(".ev-preset[data-valeur]").forEach(function (b) {
-        b.classList.toggle("active", !illimitee.checked && b.dataset.valeur === String(c));
+        var actif = !illimitee.checked && b.dataset.valeur === String(n);
+        b.classList.toggle("active", actif);
+        b.setAttribute("aria-pressed", actif ? "true" : "false");
       });
       cap.disabled = illimitee.checked;
     }
 
-    // ---------- Capacité ----------
     form.querySelectorAll(".ev-step").forEach(function (b) {
       b.addEventListener("click", function () {
         illimitee.checked = false;
@@ -381,7 +466,7 @@
       b.addEventListener("click", function () { illimitee.checked = false; cap.disabled = false; cap.value = b.dataset.valeur; apercu(); });
     });
     illimitee.addEventListener("change", function () { if (illimitee.checked) { cap.value = ""; } apercu(); });
-    // ---------- Contrôle des dates et du mode (vérifié aussi par le serveur) ----------
+
     var debutInitial = debut.value, finInitiale = fin.value;
     var radioHybride = form.querySelector('[name="mode"][value="HYBRIDE"]');
     var labelHybride = radioHybride ? radioHybride.closest(".ev-radio") : null;
@@ -393,12 +478,11 @@
     }
     function memeJour(a, b) { return a && b && a.toDateString() === b.toDateString(); }
 
-    // Affiche (ou retire) un message d'erreur sous un champ
     function erreurChamp(bloc, message) {
       if (!bloc) { return; }
       var el = bloc.querySelector(".field-error.ev-js-erreur");
       if (message && bloc.querySelector(".field-error:not(.ev-js-erreur)")) {
-        return;   // le message du serveur est déjà affiché pour cette valeur
+        return;
       }
       if (message) {
         if (!el) {
@@ -410,11 +494,10 @@
         bloc.classList.add("has-error");
       } else if (el) {
         el.remove();
-        // Garde l'erreur renvoyée par le serveur tant que la valeur n'a pas changé
         if (!bloc.querySelector(".field-error")) { bloc.classList.remove("has-error"); }
       }
     }
-    function blocDe(input) { return input.closest(".ev-field"); }
+    function blocDe(input) { return input.closest(".ev-champ"); }
 
     function controlerDates() {
       var d = lireDate(debut), f = lireDate(fin), maintenant = new Date();
@@ -433,13 +516,11 @@
         errFin = "La date de fin ne peut pas être dans le passé.";
       }
 
-      // Une seule journée : un seul mode (présentiel OU en ligne), jamais hybride
       var uneJournee = !!(d && f && memeJour(d, f));
       if (radioHybride) {
         radioHybride.disabled = uneJournee && !radioHybride.checked;
         labelHybride.classList.toggle("desactive", !!uneJournee);
         labelHybride.title = uneJournee ? "Un événement sur une seule journée a un seul mode : Présentiel ou En ligne." : "";
-        // Une seule journée : pas de programme jour par jour à remplir
         $("bloc-planning").hidden = modeChoisi() !== "HYBRIDE" || uneJournee;
         if (uneJournee && radioHybride.checked) {
           errMode = "Un événement sur une seule journée ne peut pas être hybride : choisissez Présentiel ou En ligne.";
@@ -450,12 +531,11 @@
       erreurChamp(blocDe(fin), errFin);
       erreurChamp($("bloc-mode"), errMode);
 
-      // Durée de l'événement
       var duree = $("ev-duree");
       if (d && f && f > d) {
         var minutes = Math.round((f - d) / 60000), j = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
         var texte = (j ? j + " j " : "") + (h ? h + " h " : "") + (m ? String(m).padStart(2, "0") + " min" : "");
-        duree.textContent = "⏱ Durée : " + texte.trim() + (uneJournee ? " · 1 journée" : " · " + (joursEntre().length) + " jours");
+        duree.textContent = "Durée : " + texte.trim() + (uneJournee ? " · 1 journée" : " · " + (joursEntre().length) + " jours");
         duree.hidden = false;
       } else {
         duree.hidden = true;
@@ -467,21 +547,17 @@
       if (!controlerDates()) {
         e.preventDefault();
         var premier = form.querySelector(".ev-js-erreur");
-        var bloc = premier ? premier.closest(".ev-field") : null;
+        var bloc = premier ? premier.closest(".ev-champ") : null;
         if (bloc) {
           bloc.scrollIntoView({behavior: "smooth", block: "center"});
           bloc.classList.remove("ev-secoue"); void bloc.offsetWidth; bloc.classList.add("ev-secoue");
         }
         return;
       }
-      // Un champ désactivé n'est pas envoyé : on le réactive juste avant l'envoi
       cap.disabled = false;
       if (radioHybride) { radioHybride.disabled = false; }
     });
 
-    // ---------- Bornes des dates ----------
-    // - fin   : jamais avant maintenant, ni avant le début ;
-    // - début : jamais avant maintenant, seulement à la création.
     function versInput(d) {
       var z = function (n) { return String(n).padStart(2, "0"); };
       return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes());
@@ -493,7 +569,9 @@
       fin.min = (debut.value && debut.value > maintenant) ? debut.value : maintenant;
     }
 
-    categorie.addEventListener("change", function () { categorieChange(); apercu(); });
+    form.querySelectorAll('[name="categorie"]').forEach(function (r) {
+      r.addEventListener("change", function () { categorieChange(true); apercu(); });
+    });
     form.querySelectorAll('[name="mode"]').forEach(function (r) {
       r.addEventListener("change", function () {
         var bloc = $("bloc-mode");
@@ -504,7 +582,6 @@
     });
     debut.addEventListener("change", function () { oublierErreursServeur(); controlerDates(); if (modeChoisi() === "HYBRIDE") { construirePlanning(); } });
     fin.addEventListener("change", function () { oublierErreursServeur(); controlerDates(); if (modeChoisi() === "HYBRIDE") { construirePlanning(); } });
-    // Une date modifiée : les anciens messages du serveur sur les dates et le mode ne sont plus à jour
     function oublierErreursServeur() {
       [blocDe(debut), blocDe(fin), $("bloc-mode")].forEach(function (bloc) {
         bloc.querySelectorAll(".field-error:not(.ev-js-erreur)").forEach(function (el) { el.remove(); });
@@ -516,7 +593,253 @@
       if (e.target === debut || e.target === fin) { oublierErreursServeur(); controlerDates(); }
     });
 
-    categorieChange(); modeChange(); compteurs(); apercu(); bornesDates(); controlerDates();
+    categorieChange(false); modeChange(); compteurs(); apercu(); bornesDates(); controlerDates();
+  })();
+</script>
+{% if not google_maps_cle %}{% include "evenements/_leaflet.html" %}{% endif %}
+<script>
+  (function () {
+    var bouton = document.getElementById("ev-ouvrir-carte");
+    var dialog = document.getElementById("ev-carte-dialog");
+    if (!bouton || !dialog || typeof dialog.showModal !== "function") { return; }
+
+    var cle = JSON.parse(document.getElementById("ev-google-maps-cle").textContent);
+    var mapId = JSON.parse(document.getElementById("ev-google-maps-map-id").textContent);
+    var centre = JSON.parse(document.getElementById("ev-carte-centre").textContent);
+    var CENTRE_DEFAUT = { lat: centre[0], lng: centre[1] };
+    var lieu = document.getElementById("{{ form.lieu.id_for_label }}");
+    var latitude = document.getElementById("{{ form.latitude.id_for_label }}");
+    var longitude = document.getElementById("{{ form.longitude.id_for_label }}");
+    var badge = document.getElementById("ev-lieu-position");
+    var zoneChoix = document.getElementById("ev-carte-choix");
+    var zoneErreur = document.getElementById("ev-carte-erreur");
+    var texteErreur = document.getElementById("ev-carte-erreur-texte");
+    var valider = document.getElementById("ev-carte-valider");
+    var choix = null, moteur = null, initialisation = null;
+
+    if (!cle && !window.L) { return; }
+    bouton.hidden = false;
+
+    function nombre(v) { var n = parseFloat(String(v || "").replace(",", ".")); return isNaN(n) ? null : n; }
+    function positionEnregistree() {
+      var la = nombre(latitude.value), lo = nombre(longitude.value);
+      return la === null || lo === null ? null : { lat: la, lng: lo };
+    }
+    function majBadge() { badge.hidden = positionEnregistree() === null; }
+    function erreur(message) {
+      texteErreur.textContent = message || "La carte n'a pas pu être chargée.";
+      zoneErreur.hidden = false;
+    }
+    function effacerErreur() { zoneErreur.hidden = true; }
+
+    function choisir(lat, lng, texte) {
+      choix = { lat: lat, lng: lng, texte: texte || (choix && choix.texte) || lieu.value.trim() };
+      moteur.placer(lat, lng);
+      zoneChoix.textContent = choix.texte || (lat.toFixed(5) + ", " + lng.toFixed(5));
+      valider.disabled = false;
+    }
+    function nommer(texte) {
+      if (!choix || !texte) { return; }
+      choix.texte = texte.slice(0, 255);
+      zoneChoix.textContent = choix.texte;
+    }
+
+    function moteurOsm() {
+      var carte = null, marqueur = null, minuterie = null;
+      var form = document.getElementById("ev-carte-form");
+      var saisie = document.getElementById("ev-carte-saisie");
+      var liste = document.getElementById("ev-carte-resultats");
+      var NOMINATIM = "https://nominatim.openstreetmap.org/";
+
+      function court(nomComplet) { return nomComplet.split(", ").slice(0, 4).join(", "); }
+
+      function inverser(lat, lng) {
+        clearTimeout(minuterie);
+        minuterie = setTimeout(function () {
+          fetch(NOMINATIM + "reverse?format=jsonv2&accept-language=fr&lat=" + lat + "&lon=" + lng, { referrerPolicy: "strict-origin-when-cross-origin" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { if (d && d.display_name) { nommer(court(d.display_name)); } })
+            .catch(function () {});
+        }, 800);
+      }
+
+      function afficherResultats(resultats) {
+        liste.innerHTML = "";
+        if (!resultats.length) {
+          var vide = document.createElement("li");
+          vide.className = "ev-carte-aucun";
+          vide.textContent = "Aucun lieu trouvé.";
+          liste.appendChild(vide);
+        }
+        resultats.forEach(function (r) {
+          var item = document.createElement("li");
+          var b = document.createElement("button");
+          b.type = "button";
+          var nom = document.createElement("strong");
+          nom.textContent = r.name || court(r.display_name);
+          var detail = document.createElement("small");
+          detail.textContent = r.display_name;
+          b.appendChild(nom);
+          b.appendChild(detail);
+          b.addEventListener("click", function () {
+            var lat = parseFloat(r.lat), lng = parseFloat(r.lon);
+            carte.setView([lat, lng], 17);
+            choisir(lat, lng, court(r.display_name));
+            liste.hidden = true;
+          });
+          item.appendChild(b);
+          liste.appendChild(item);
+        });
+        liste.hidden = false;
+      }
+
+      return {
+        init: function () {
+          var depart = positionEnregistree();
+          carte = L.map("ev-carte-map").setView(depart ? [depart.lat, depart.lng] : [CENTRE_DEFAUT.lat, CENTRE_DEFAUT.lng], depart ? 17 : 12);
+          window.evFondCarte(carte);
+          var icone = L.divIcon({ className: "ev-pin-conteneur", html: "<span class=\"ev-pin\"></span>", iconSize: [30, 30], iconAnchor: [15, 30] });
+          marqueur = L.marker(depart ? [depart.lat, depart.lng] : [CENTRE_DEFAUT.lat, CENTRE_DEFAUT.lng], { icon: icone, draggable: true, keyboard: true, title: "Lieu de l'événement" });
+          if (depart) { marqueur.addTo(carte); }
+          marqueur.on("dragend", function () {
+            var p = marqueur.getLatLng();
+            choisir(p.lat, p.lng, null);
+            inverser(p.lat, p.lng);
+          });
+          carte.on("click", function (e) {
+            choisir(e.latlng.lat, e.latlng.lng, null);
+            inverser(e.latlng.lat, e.latlng.lng);
+          });
+          form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var q = saisie.value.trim();
+            if (q.length < 2) { return; }
+            effacerErreur();
+            fetch(NOMINATIM + "search?format=jsonv2&limit=6&accept-language=fr&q=" + encodeURIComponent(q), { referrerPolicy: "strict-origin-when-cross-origin" })
+              .then(function (r) { if (!r.ok) { throw new Error(); } return r.json(); })
+              .then(afficherResultats)
+              .catch(function () { erreur("La recherche de lieux est indisponible pour le moment."); });
+          });
+          setTimeout(function () { carte.invalidateSize(); }, 60);
+          saisie.focus();
+          return Promise.resolve();
+        },
+        placer: function (lat, lng) {
+          marqueur.setLatLng([lat, lng]);
+          if (!carte.hasLayer(marqueur)) { marqueur.addTo(carte); }
+        },
+        ouvrir: function () { if (carte) { setTimeout(function () { carte.invalidateSize(); }, 60); } }
+      };
+    }
+
+    function moteurGoogle() {
+      var carte = null, marqueur = null, geocodeur = null;
+
+      function charger() {
+        return new Promise(function (ok, ko) {
+          window.evCarteGoogleInit = ok;
+          window.gm_authFailure = function () { erreur("La clé Google Maps est refusée."); };
+          var script = document.createElement("script");
+          script.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(cle)
+            + "&loading=async&v=weekly&language=fr&callback=evCarteGoogleInit";
+          script.async = true;
+          script.onerror = ko;
+          document.head.appendChild(script);
+        });
+      }
+      function coord(p, axe) { return typeof p[axe] === "function" ? p[axe]() : p[axe]; }
+      function libellePlace(place) {
+        var nom = place.displayName || "", adresse = place.formattedAddress || "";
+        return nom && adresse && adresse.indexOf(nom) !== 0 ? nom + ", " + adresse : (adresse || nom);
+      }
+      function inverser(lat, lng) {
+        if (!geocodeur) { return; }
+        geocodeur.geocode({ location: { lat: lat, lng: lng } })
+          .then(function (r) { if (r.results && r.results[0]) { nommer(r.results[0].formatted_address); } })
+          .catch(function () {});
+      }
+
+      return {
+        init: async function () {
+          await charger();
+          var maps = await google.maps.importLibrary("maps");
+          var markers = await google.maps.importLibrary("marker");
+          var places = await google.maps.importLibrary("places");
+          try { geocodeur = new (await google.maps.importLibrary("geocoding")).Geocoder(); } catch (e) { geocodeur = null; }
+          var depart = positionEnregistree();
+          carte = new maps.Map(document.getElementById("ev-carte-map"), {
+            center: depart || CENTRE_DEFAUT, zoom: depart ? 17 : 12, mapId: mapId,
+            mapTypeControl: false, streetViewControl: false, fullscreenControl: false
+          });
+          marqueur = new markers.AdvancedMarkerElement({ map: carte, position: depart, gmpDraggable: true, title: "Lieu de l'événement" });
+          var recherche = new places.PlaceAutocompleteElement({ requestedLanguage: "fr" });
+          recherche.setAttribute("placeholder", "Rechercher un lieu, une adresse");
+          document.getElementById("ev-carte-recherche").appendChild(recherche);
+          recherche.addEventListener("gmp-select", async function (ev) {
+            var place = ev.placePrediction.toPlace();
+            await place.fetchFields({ fields: ["displayName", "formattedAddress", "location", "viewport"] });
+            if (!place.location) { return; }
+            if (place.viewport) { carte.fitBounds(place.viewport); } else { carte.setCenter(place.location); carte.setZoom(17); }
+            choisir(place.location.lat(), place.location.lng(), libellePlace(place));
+          });
+          recherche.addEventListener("gmp-error", function () { erreur("La recherche Google est indisponible."); });
+          carte.addListener("click", function (e) {
+            if (!e.latLng) { return; }
+            choisir(e.latLng.lat(), e.latLng.lng(), null);
+            inverser(e.latLng.lat(), e.latLng.lng());
+          });
+          marqueur.addListener("dragend", function () {
+            var p = marqueur.position;
+            choisir(coord(p, "lat"), coord(p, "lng"), null);
+            inverser(coord(p, "lat"), coord(p, "lng"));
+          });
+        },
+        placer: function (lat, lng) { marqueur.position = { lat: lat, lng: lng }; },
+        ouvrir: function () {}
+      };
+    }
+
+    bouton.addEventListener("click", function () {
+      dialog.showModal();
+      var depart = positionEnregistree();
+      if (depart && !choix) {
+        choix = { lat: depart.lat, lng: depart.lng, texte: lieu.value.trim() };
+        zoneChoix.textContent = choix.texte;
+        valider.disabled = false;
+      }
+      if (!initialisation) {
+        moteur = cle ? moteurGoogle() : moteurOsm();
+        initialisation = Promise.resolve().then(moteur.init).catch(function () {
+          initialisation = null;
+          erreur();
+        });
+      } else {
+        moteur.ouvrir();
+      }
+    });
+    dialog.querySelectorAll("[data-fermer-carte]").forEach(function (b) {
+      b.addEventListener("click", function () { dialog.close(); });
+    });
+    dialog.addEventListener("click", function (e) { if (e.target === dialog) { dialog.close(); } });
+    dialog.addEventListener("close", function () { bouton.focus(); });
+
+    valider.addEventListener("click", function () {
+      if (!choix) { return; }
+      latitude.value = choix.lat.toFixed(6);
+      longitude.value = choix.lng.toFixed(6);
+      if (choix.texte) {
+        lieu.value = choix.texte;
+        lieu.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      majBadge();
+      dialog.close();
+    });
+    lieu.addEventListener("input", function (e) {
+      if (e.isTrusted) { latitude.value = ""; longitude.value = ""; majBadge(); }
+    });
+    document.getElementById("ev-retirer-position").addEventListener("click", function () {
+      latitude.value = ""; longitude.value = ""; majBadge(); choix = null; lieu.focus();
+    });
   })();
 </script>
 {% endblock %}
