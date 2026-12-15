@@ -1,3 +1,4 @@
+import csv
 from functools import wraps
 
 from django.apps import apps
@@ -5,12 +6,18 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.http import HttpResponse
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import RapportFiltreForm, RapportGenererForm, RapportModifierForm, RapportStatutForm
 from .models import Rapport
+from .services import (
+    GRANULARITES, JOUR_MAX, MOIS_COMPLETS_MIN, PERIODES, SEMAINE_MIN, STATUTS_A_TRAITER, constats,
+    granularite_depuis_requete, granularites_possibles, periode_depuis_requete, tableau_de_bord,
+)
 
 
 def admin_required(view_func):
@@ -35,60 +42,166 @@ def _get_model_safely(app_label, model_name):
 
 @admin_required
 def compteurs(request):
-    """US-15 : Tableau de bord avec compteurs globaux."""
+    """US-15 : compteurs globaux (totaux à ce jour) + US-30 : tableau de bord de la période choisie."""
     User = get_user_model()
-    nb_users = User.objects.count()
-    nb_admins = User.objects.filter(role="ADMIN").count()
+    Document = _get_model_safely("DocumentApp", "Document") or _get_model_safely("documents", "Document")
+    Actualite = _get_model_safely("actualites", "Actualite")
+    Evenement = _get_model_safely("evenements", "Evenement")
+    Ticket = _get_model_safely("support", "Ticket") or _get_model_safely("tickets", "Ticket")
 
-    # Documents
-    DocModel = _get_model_safely("DocumentApp", "Document") or _get_model_safely("documents", "Document")
-    try:
-        nb_documents = DocModel.objects.count() if DocModel else 0
-    except Exception:
-        nb_documents = 0
-
-    # Actualités
-    ActuModel = _get_model_safely("actualites", "Actualite")
-    try:
-        nb_actualites = ActuModel.objects.count() if ActuModel else 0
-    except Exception:
-        nb_actualites = 0
-
-    # Événements
-    EventModel = _get_model_safely("evenements", "Evenement")
-    try:
-        nb_evenements = EventModel.objects.count() if EventModel else 0
-    except Exception:
-        nb_evenements = 0
-
-    # Tickets ouverts (app 'support' ou 'tickets')
-    TicketModel = _get_model_safely("support", "Ticket") or _get_model_safely("tickets", "Ticket")
-    try:
-        if TicketModel and hasattr(TicketModel, "statut"):
-            nb_tickets_ouverts = TicketModel.objects.filter(statut="OUVERT").count()
-        elif TicketModel:
-            nb_tickets_ouverts = TicketModel.objects.count()
-        else:
-            nb_tickets_ouverts = 0
-    except Exception:
-        nb_tickets_ouverts = 0
+    def compter(modele, **filtres):
+        try:
+            return modele.objects.filter(**filtres).count() if modele else 0
+        except Exception:
+            return 0
 
     stats = {
-        "utilisateurs": nb_users,
-        "admins": nb_admins,
-        "documents": nb_documents,
-        "actualites": nb_actualites,
-        "evenements": nb_evenements,
-        "tickets_ouverts": nb_tickets_ouverts,
+        "utilisateurs": User.objects.count(),
+        "admins": User.objects.filter(role="ADMIN").count(),
+        "documents": compter(Document),
+        "actualites": compter(Actualite, statut="PUBLIE"),
+        "actualites_brouillons": compter(Actualite, statut="BROUILLON"),
+        "evenements": compter(Evenement, statut="PUBLIE"),
+        "evenements_annules": compter(Evenement, statut="ANNULE"),
+        "tickets_a_traiter": compter(Ticket, statut__in=STATUTS_A_TRAITER),
     }
 
     # Derniers rapports générés pour aperçu rapide
     derniers_rapports = Rapport.objects.filter(archive=False)[:5]
 
+    # US-30 : vue analytique de la période choisie
+    debut, fin, periode = periode_depuis_requete(request.GET)
+    granularite = granularite_depuis_requete(request.GET, debut, fin, periode)
+    d = tableau_de_bord(debut, fin, granularite)
+    possibles = granularites_possibles(debut, fin)
+
+    # Paramètres de la page sans la granularité, pour les liens du sélecteur Jour / Semaine / Mois
+    params = request.GET.copy()
+    params.pop("g", None)
+
+    # US-53 : contenus les plus utilisés (seules les actions réellement possibles pour un utilisateur)
+    tops = [
+        {"titre": "Documents les plus téléchargés", "aide": "Nombre de téléchargements sur la période",
+         "lignes": d["top_documents"], "url": "DocumentApp:gestion_detail", "couleur": "#0D9488", "unite": ("téléchargement", "téléchargements")},
+        {"titre": "Actualités les plus lues", "aide": "Nombre de lectures sur la période (une par lecteur et par 30 min)",
+         "lignes": d["top_actualites"], "url": "actualites:detail", "couleur": "#D97706", "unite": ("lecture", "lectures")},
+    ]
+
+    raisons = {
+        "jour": f"Vue par jour disponible jusqu'à {JOUR_MAX} jours.",
+        "semaine": f"Vue par semaine disponible à partir de {SEMAINE_MIN} jours.",
+        "mois": f"Vue par mois disponible à partir de {MOIS_COMPLETS_MIN} mois complets.",
+    }
+
     return render(request, "statistiques/compteurs.html", {
         "stats": stats,
         "derniers_rapports": derniers_rapports,
+        "tops": tops,
+        "duree": d["duree"],
+        "d": d,
+        "k": d["kpis"],
+        "constats": constats(d),
+        "debut": debut,
+        "fin": fin,
+        "aujourd_hui": timezone.localdate(),
+        "genere_le": timezone.localtime(),
+        "periode": periode,
+        "periodes": PERIODES,
+        "granularite": granularite,
+        "granularites": [(cle, libelle, possibles[cle], raisons[cle]) for cle, libelle in GRANULARITES.items()],
+        "params_sans_g": params.urlencode(),
+        "chart_data": {
+            "labels": d["labels"],
+            "titres": d["titres"],
+            "notes": d["notes"],
+            "notes_activite": d["notes_activite"],
+            "partiels": d["partiels"],
+            "partiels_activite": d["partiels_activite"],
+            "granularite": granularite,
+            "series": d["series"],
+            "moyenne_mobile": d["moyenne_mobile"],
+            "publications": d["publications"],
+        },
     })
+
+
+def _vide(valeur):
+    """None -> cellule vide (pas « None » dans Excel)."""
+    return "" if valeur is None else valeur
+
+
+def _cellule(valeur):
+    """Neutralise les formules dans un CSV ouvert avec Excel (injection CSV)."""
+    if isinstance(valeur, str) and valeur[:1] in ("=", "+", "-", "@"):
+        return "'" + valeur
+    return valeur
+
+
+@admin_required
+def export_csv(request):
+    """US-54 : export CSV des statistiques de la période (séparateur ';' pour Excel FR)."""
+    debut, fin, periode = periode_depuis_requete(request.GET)
+    d = tableau_de_bord(debut, fin, granularite_depuis_requete(request.GET, debut, fin, periode))
+    k = d["kpis"]
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="statistiques_{debut:%Y-%m-%d}_{fin:%Y-%m-%d}.csv"'
+    response.write("\ufeff")  # BOM : accents corrects dans Excel
+    w = csv.writer(response, delimiter=";")
+
+    w.writerow(["Statistiques DocHub", f"du {debut:%d/%m/%Y} au {fin:%d/%m/%Y}"])
+    w.writerow([])
+    w.writerow(["Comparée à", f"du {d['debut_precedent']:%d/%m/%Y} au {d['fin_precedent']:%d/%m/%Y}"])
+    w.writerow([])
+    # Mêmes indicateurs et mêmes règles qu'à l'écran : pas de comparaison pour les tickets traités
+    # (biais d'ancienneté) ni pour l'activité si le journal ne couvre pas la période précédente.
+    w.writerow(["Indicateur", "Période", "Période précédente", "Évolution (%)"])
+    for libelle, cle in (("Utilisateurs actifs (distincts)", "actifs"), ("Connexions", "connexions"),
+                         ("Lectures d'actualités", "lectures"), ("Téléchargements de documents", "telechargements"),
+                         ("Tickets créés", "tickets_crees")):
+        w.writerow([libelle, k[cle]["valeur"], _vide(k[cle]["precedent"]), _vide(k[cle]["variation"])])
+    w.writerow(["Tickets traités (résolus ou fermés, parmi les créés)", k["tickets_traites"]["valeur"], "", ""])
+    w.writerow(["Taux de traitement (%)", _vide(k["taux_traitement"]["valeur"]), "", ""])
+    c = d["comptes"]
+    w.writerow(["Part des comptes ouverts actifs (%)", _vide(c["pct"]), "", ""])
+    w.writerow(["Dont administrateurs actifs", c["admins"], "", ""])
+    if d["debut_journal"]:
+        w.writerow(["Journal d'activité mesuré depuis le", f"{d['debut_journal']:%d/%m/%Y}", "", ""])
+
+    w.writerow([])
+    series = [s for groupe in d["series"].values() for s in groupe]
+    w.writerow([GRANULARITES[d["granularite"]]] + [nom for nom, _ in series] + ["Remarque"])
+    for i, titre in enumerate(d["titres"]):
+        remarque = d["notes"][i] or d["notes_activite"][i] or ""
+        w.writerow([titre] + [_vide(valeurs[i]) for _, valeurs in series] + [remarque])
+    w.writerow(["Total"] + [sum(v or 0 for v in valeurs) for _, valeurs in series] + [""])
+
+    for titre, cle, colonne in (("Documents les plus téléchargés", "top_documents", "Téléchargements"),
+                                ("Actualités les plus lues", "top_actualites", "Lectures")):
+        w.writerow([])
+        w.writerow([titre, colonne])
+        for o in d[cle]:
+            w.writerow([_cellule(o["titre"]), o["n"]])
+
+    rep = d["repartitions"]
+    w.writerow([])
+    w.writerow(["Tickets créés sur la période, par statut actuel", "Nombre"])
+    for r in rep["tickets"]:
+        w.writerow([r["libelle"], r["n"]])
+    w.writerow([])
+    w.writerow(["Documents par thématique (tous)", "Nombre"])
+    for r in rep["documents"]:
+        w.writerow([r["libelle"], r["n"]])
+    w.writerow([])
+    w.writerow(["Événements de la période", "Date", "Places confirmées", "Capacité", "Liste d'attente", "Remplissage (%)"])
+    for e in d["participations"]["lignes"]:
+        w.writerow([_cellule(e["titre"]), f"{e['date']:%d/%m/%Y}", e["confirmees"],
+                    "sans limite" if e["capacite"] is None else e["capacite"], e["attente"], _vide(e["taux"])])
+    p = d["participations"]
+    w.writerow(["Taux de remplissage (événements à places limitées)", "", p["confirmees_limites"], p["capacite"], "",
+                _vide(p["taux"])])
+    w.writerow(["Événements sans limite de places (hors taux)", p["nb_illimites"], p["confirmees_illimites"], "", "", ""])
+    return response
 
 
 @admin_required

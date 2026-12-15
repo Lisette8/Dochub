@@ -1,18 +1,28 @@
+import time
+
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
+from django.views.decorators.debug import sensitive_post_parameters
 from rest_framework import generics, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework_simplejwt.views import TokenObtainPairView
 
+from . import double_auth
+from .compte_forms import VerificationDoubleAuthForm
 from .forms import ActivationForm, LoginForm, RegisterForm
 from .models import User
 from .permissions import IsAdmin
-from .serializers import AdminCreateUserSerializer, UserSerializer
+from .serializers import AdminCreateUserSerializer, TokenAvecCodeSerializer, UserSerializer
+
+# Connexion en deux étapes : compte dont le mot de passe est bon, en attente du code de l'application
+SESSION_ATTENTE_2FA = "double_auth_attente"
 from .services import create_account_by_admin
 
 
@@ -24,11 +34,53 @@ class LoginView(auth_views.LoginView):
     redirect_authenticated_user = True
 
     def form_valid(self, form):
+        user = form.get_user()
+        if user.totp_actif:
+            # Mot de passe correct, mais pas encore connecté : le code de l'application est demandé.
+            self.request.session[SESSION_ATTENTE_2FA] = {
+                "user": user.pk, "backend": user.backend, "souvenir": bool(form.cleaned_data.get("remember_me")),
+                "suite": self.get_success_url(), "essais": 0,
+                "expire": time.time() + settings.TOTP_DELAI_MINUTES * 60,
+            }
+            return redirect("users:verification_2fa")
         response = super().form_valid(form)
-        if not form.cleaned_data.get("remember_me"):
-            # Sans « Se souvenir de moi », la session expire à la fermeture du navigateur.
-            self.request.session.set_expiry(0)
+        appliquer_souvenir(self.request, form.cleaned_data.get("remember_me"))
         return response
+
+
+def appliquer_souvenir(request, souvenir):
+    if not souvenir:
+        # Sans « Se souvenir de moi », la session expire à la fermeture du navigateur.
+        request.session.set_expiry(0)
+
+
+@sensitive_post_parameters()
+def verification_2fa(request):
+    """Connexion, 2e étape : code de l'application (ou code de secours)."""
+    attente = request.session.get(SESSION_ATTENTE_2FA)
+    if request.user.is_authenticated or not attente:
+        return redirect("users:dashboard" if request.user.is_authenticated else "users:login")
+    user = User.objects.filter(pk=attente["user"], is_active=True, totp_actif=True).first()
+    if user is None or time.time() > attente["expire"]:
+        del request.session[SESSION_ATTENTE_2FA]
+        messages.warning(request, "Le délai pour saisir le code est dépassé. Reconnectez-vous.")
+        return redirect("users:login")
+    form = VerificationDoubleAuthForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        if double_auth.verifier_code(user, form.cleaned_data["code"]):
+            del request.session[SESSION_ATTENTE_2FA]
+            login(request, user, backend=attente["backend"])
+            appliquer_souvenir(request, attente["souvenir"])
+            return redirect(attente["suite"])
+        attente["essais"] += 1
+        restants = settings.TOTP_TENTATIVES - attente["essais"]
+        if restants <= 0:
+            del request.session[SESSION_ATTENTE_2FA]
+            messages.error(request, "Trop de codes incorrects. Reconnectez-vous.")
+            return redirect("users:login")
+        request.session[SESSION_ATTENTE_2FA] = attente
+        form.add_error("code", f"Code incorrect. Il vous reste {restants} essai{'s' if restants > 1 else ''}.")
+    return render(request, "users/verification_2fa.html", {"form": form})
 
 
 class LogoutView(auth_views.LogoutView):
@@ -78,6 +130,12 @@ def dashboard(request):
 
 
 # ---------- API ----------
+
+class TokenAvecCodeView(TokenObtainPairView):
+    """POST /api/auth/token/ : email + mot de passe, et « code » si la double authentification est activée."""
+
+    serializer_class = TokenAvecCodeSerializer
+
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])

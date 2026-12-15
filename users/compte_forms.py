@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth import password_validation
 from django.contrib.auth.forms import PasswordChangeForm
 
+from .double_auth import CODE_SECOURS_MAX, TOTP_CHIFFRES
 from .forms import EMAIL_ERRORS, EMAIL_MAX, EMAIL_PLACEHOLDER, NAME_ERRORS, clean_person_name
 from .models import User, nom_fichier_photo
 
@@ -116,6 +117,56 @@ class MotDePasseForm(PasswordChangeForm):
             field.label, field.help_text = label, ""
             field.error_messages["required"] = required
             field.widget.attrs.pop("autofocus", None)
+
+
+# ---------------------------------------------------------------- Double authentification
+
+def champ_code(label, secours=False, autofocus=False):
+    """Champ du code de l'application (6 chiffres), ou d'un code de secours si `secours`."""
+    attrs = {"autocomplete": "one-time-code", "class": "code-input", "autofocus": autofocus}
+    if secours:
+        return forms.CharField(label=label, max_length=CODE_SECOURS_MAX, strip=True,
+                               error_messages={"required": "Le code est obligatoire.",
+                                               "max_length": "Ce code est trop long."},
+                               widget=forms.TextInput(attrs={**attrs, "maxlength": CODE_SECOURS_MAX}))
+    return forms.RegexField(
+        label=label, regex=rf"^\d{{{TOTP_CHIFFRES}}}$", strip=True,
+        error_messages={"required": "Le code est obligatoire.",
+                        "invalid": f"Le code contient {TOTP_CHIFFRES} chiffres."},
+        widget=forms.TextInput(attrs={**attrs, "inputmode": "numeric", "maxlength": TOTP_CHIFFRES,
+                                      "pattern": rf"\d{{{TOTP_CHIFFRES}}}"}),
+    )
+
+
+class ActivationDoubleAuthForm(forms.Form):
+    """Premier code affiché par l'application : prouve que le QR code a bien été scanné."""
+
+    code = champ_code("Code affiché par l'application")
+
+
+class DesactivationDoubleAuthForm(forms.Form):
+    """Désactiver la double authentification : mot de passe actuel + un code (application ou secours)."""
+
+    mot_de_passe = forms.CharField(label="Mot de passe actuel", strip=False,
+                                   error_messages={"required": "Le mot de passe est obligatoire."},
+                                   widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    code = champ_code("Code de l'application ou code de secours", secours=True)
+
+    def __init__(self, user, *args, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
+    def clean_mot_de_passe(self):
+        mot_de_passe = self.cleaned_data["mot_de_passe"]
+        if not self.user.check_password(mot_de_passe):
+            raise forms.ValidationError("Mot de passe incorrect.")
+        return mot_de_passe
+
+
+class VerificationDoubleAuthForm(forms.Form):
+    """Connexion, 2e étape : code de l'application ou code de secours."""
+
+    code = champ_code("Code de vérification", secours=True, autofocus=True)
 
 
 # ---------------------------------------------------------------- Mot de passe oublié

@@ -8,6 +8,9 @@ urlpatterns = [
     # US-15 : Tableau de bord des compteurs globaux
     path("", views.compteurs, name="compteurs"),
 
+    # US-54 : Export CSV des statistiques de la période
+    path("export.csv", views.export_csv, name="export_csv"),
+
     # US-33 : Liste des rapports et filtres
     path("rapports/", views.rapport_list, name="rapport_list"),
 
