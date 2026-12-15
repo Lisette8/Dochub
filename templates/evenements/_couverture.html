@@ -1,0 +1,9 @@
+{% load evenements_extras %}<span class="ev-couverture {{ evt|couleur }}{% if classe %} {{ classe }}{% endif %}">
+  {% if evt.image_couverture %}<img src="{{ evt.image_couverture.url }}" alt="" loading="lazy" decoding="async">{% else %}<svg class="ev-couverture-motif" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+    <circle cx="330" cy="40" r="70" fill="#fff" fill-opacity=".10"/>
+    <circle cx="60" cy="200" r="90" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1.5" stroke-dasharray="5 9"/>
+    <rect x="230" y="96" width="120" height="120" rx="26" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="2"/>
+    <path d="M150 30v40M130 50h40" stroke="#fff" stroke-opacity=".35" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="380" cy="170" r="8" fill="#fff" fill-opacity=".45"/>
+  </svg>{% endif %}
+</span>

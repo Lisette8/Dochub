@@ -1,4 +1,5 @@
 import hashlib
+import re
 import logging
 import threading
 import time
@@ -6,8 +7,9 @@ import unicodedata
 from functools import lru_cache
 
 from django.conf import settings
+from django.db import connection, transaction
 
-from .models import EvenementEmbedding
+from .models import Evenement, EvenementEmbedding
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +17,10 @@ POIDS_SEMANTIQUE = 0.7
 POIDS_MOTS = 0.3
 DELAI_NOUVEL_ESSAI = 300
 TAILLE_LOT = 32
+MOTS_VIDES = frozenset(
+    "les des une pour par avec sans sur sous dans entre vers chez aux que qui quoi dont mon ton son mes tes ses nos vos leur leurs "
+    "est sont etre avoir fait faire comment quel quelle quels quelles cette ces cet".split()
+)
 
 _verrou = threading.Lock()
 _modele = None
@@ -111,12 +117,20 @@ def _vecteur_requete(modele, requete):
     return vecteurs[0]
 
 
+def _mots(texte):
+    return re.findall(r"\w+", _normaliser(texte))
+
+
+def termes_requete(requete):
+    return [t for t in _mots(requete) if len(t) > 2 and t not in MOTS_VIDES]
+
+
 def score_mots(requete, evenement):
-    termes = [t for t in _normaliser(requete).split() if len(t) > 1]
+    termes = termes_requete(requete)
     if not termes:
         return 0.0
-    texte = _normaliser(texte_evenement(evenement))
-    return sum(t in texte for t in termes) / len(termes)
+    mots = _mots(texte_evenement(evenement))
+    return sum(any(m.startswith(t) for m in mots) for t in termes) / len(termes)
 
 
 def scores(requete, evenements):
@@ -147,3 +161,18 @@ def indexer(evenements):
         return None
     vecteurs = vecteurs_evenements(evenements)
     return None if vecteurs is None else len(vecteurs)
+
+
+def _indexer_un(evenement_id):
+    try:
+        indexer(Evenement.objects.filter(pk=evenement_id))
+    except Exception:
+        logger.exception("Indexation sémantique impossible pour l'événement %s.", evenement_id)
+    finally:
+        connection.close()
+
+
+def indexer_en_arriere_plan(evenement_id):
+    if not actif():
+        return
+    transaction.on_commit(lambda: threading.Thread(target=_indexer_un, args=(evenement_id,), daemon=True).start())

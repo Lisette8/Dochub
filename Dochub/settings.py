@@ -207,7 +207,7 @@ EVENEMENTS_IA_MODELE = env(
     "EVENEMENTS_IA_MODELE", default="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 )
 EVENEMENTS_IA_CACHE = env("EVENEMENTS_IA_CACHE", default=str(BASE_DIR / ".modeles_ia"))
-EVENEMENTS_IA_SEUIL = env.float("EVENEMENTS_IA_SEUIL", default=0.30)
+EVENEMENTS_IA_SEUIL = env.float("EVENEMENTS_IA_SEUIL", default=0.35)
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY", default="")
 GOOGLE_MAPS_MAP_ID = env("GOOGLE_MAPS_MAP_ID", default="DEMO_MAP_ID")
 EVENEMENTS_GEOCODAGE_ACTIF = env.bool("EVENEMENTS_GEOCODAGE_ACTIF", default=True) and sys.argv[1:2] != ["test"]

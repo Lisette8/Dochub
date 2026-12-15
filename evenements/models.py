@@ -99,6 +99,9 @@ class Evenement(models.Model):
         blank=True,
         help_text="Mode de chaque jour d'un événement hybride : PRESENTIEL ou EN_LIGNE.",
     )
+    image_couverture = models.ImageField(
+        "image de couverture", upload_to="evenements/couvertures/%Y/%m/", blank=True,
+    )
     capacite = models.PositiveIntegerField(
         "capacité",
         null=True,

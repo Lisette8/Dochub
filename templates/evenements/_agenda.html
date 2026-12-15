@@ -1,0 +1,4 @@
+{% load evenements_extras %}{% lien_google_agenda evt as lien_google %}<div class="ev-agenda{% if compact %} compact{% endif %}" role="group" aria-label="Ajouter « {{ evt.titre }} » à mon agenda">
+  <a class="ev-btn secondaire{% if compact %} petit{% endif %}" href="{{ lien_google }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="calendar-plus" %} Google Agenda</a>
+  <a class="ev-btn secondaire{% if compact %} petit{% endif %}" href="{% url 'evenements:ics' evt.pk %}" download>{% include "partials/icon.html" with name="download" %} Outlook, Apple (.ics)</a>
+</div>

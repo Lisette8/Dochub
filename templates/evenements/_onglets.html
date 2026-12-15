@@ -1,8 +1,10 @@
 {% load evenements_extras %}
 <nav class="ev-onglets" aria-label="Navigation du module Événements">
-  <a href="{% url 'evenements:liste' %}"{% if onglet == 'calendrier' %} aria-current="page"{% endif %}>Calendrier</a>
+  <a href="{% url 'evenements:liste' %}"{% if onglet == 'explorer' %} aria-current="page"{% endif %}>Explorer</a>
+  <a href="{% url 'evenements:liste' %}?vue=mois"{% if onglet == 'calendrier' %} aria-current="page"{% endif %}>Calendrier</a>
   {% if user.is_admin %}
     <a href="{% url 'evenements:gestion' %}"{% if onglet == 'gestion' %} aria-current="page"{% endif %}>Gestion</a>
+    <a href="{% url 'evenements:creer' %}"{% if onglet == 'creer' %} aria-current="page"{% endif %}>Nouvel événement</a>
   {% else %}
     <a href="{% url 'evenements:mes_inscriptions' %}"{% if onglet == 'inscriptions' %} aria-current="page"{% endif %}>Mes inscriptions</a>
     {% nb_notifications_non_lues user as nb_non_lues %}

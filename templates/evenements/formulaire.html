@@ -41,7 +41,7 @@
     </div>
   {% endif %}
 
-  <form method="post" novalidate id="ev-form">
+  <form method="post" novalidate id="ev-form" enctype="multipart/form-data">
     {% csrf_token %}
     {{ form.planning_hybride }}
     <div class="ev-grille large-droite">
@@ -80,6 +80,25 @@
             <label for="{{ form.description.id_for_label }}">Description<span class="ev-requis" aria-hidden="true">*</span></label>
             {{ form.description }}
             {% for e in form.description.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+
+          <div class="ev-champ{% if form.image_couverture.errors %} has-error{% endif %}" id="bloc-couverture">
+            <span class="ev-libelle" id="couverture-titre">Image de couverture</span>
+            <div class="ev-couverture-champ">
+              <div class="ev-couverture-apercu{% if not evenement.image_couverture %} vide{% endif %}" id="ev-couverture-apercu">
+                {% include "partials/icon.html" with name="image" %}
+                <img id="ev-couverture-img"{% if evenement.image_couverture %} src="{{ evenement.image_couverture.url }}"{% else %} hidden{% endif %} alt="">
+              </div>
+              <div class="ev-couverture-actions">
+                <input type="file" class="ev-couverture-fichier" name="{{ form.image_couverture.html_name }}" id="{{ form.image_couverture.id_for_label }}" accept="image/jpeg,image/png,image/webp" aria-labelledby="couverture-titre">
+                <label class="ev-btn secondaire" for="{{ form.image_couverture.id_for_label }}">{% include "partials/icon.html" with name="image" %} {% if evenement.image_couverture %}Changer l'image{% else %}Choisir une image{% endif %}</label>
+                <span class="ev-couverture-nom" id="ev-couverture-nom"></span>
+                {% if evenement.image_couverture %}
+                  <label class="ev-couverture-retirer"><input type="checkbox" name="{{ form.image_couverture.html_name }}-clear" id="ev-couverture-retirer"> Retirer l'image</label>
+                {% endif %}
+              </div>
+            </div>
+            {% for e in form.image_couverture.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </div>
         </section>
 
@@ -222,13 +241,25 @@
         <section class="ev-carte" aria-labelledby="apercu-titre">
           <h2 class="ev-apercu-titre" id="apercu-titre">Aperçu côté utilisateur</h2>
           <div aria-hidden="true">
-            <article class="ev-billet mini sur-carte cat-{{ categorie_actuelle|lower|default:'autre' }}" id="ap-billet">
-              <div class="ev-talon">
-                <span class="j" id="ap-jsem">—</span>
-                <span class="n" id="ap-jour">--</span>
-                <span class="m" id="ap-mois">MOIS</span>
-              </div>
-              <div class="ev-billet-corps">
+            <article class="ev-evt-carte cat-{{ categorie_actuelle|lower|default:'autre' }}" id="ap-billet">
+              <span class="ev-evt-visuel">
+                <span class="ev-couverture">
+                  <img id="ap-image"{% if evenement.image_couverture %} src="{{ evenement.image_couverture.url }}"{% else %} hidden{% endif %} alt="">
+                  <svg class="ev-couverture-motif" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" focusable="false">
+                    <circle cx="330" cy="40" r="70" fill="#fff" fill-opacity=".10"/>
+                    <circle cx="60" cy="200" r="90" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1.5" stroke-dasharray="5 9"/>
+                    <rect x="230" y="96" width="120" height="120" rx="26" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="2"/>
+                    <path d="M150 30v40M130 50h40" stroke="#fff" stroke-opacity=".35" stroke-width="2" stroke-linecap="round"/>
+                    <circle cx="380" cy="170" r="8" fill="#fff" fill-opacity=".45"/>
+                  </svg>
+                </span>
+                <span class="ev-evt-date">
+                  <span class="j" id="ap-jsem">—</span>
+                  <span class="n" id="ap-jour">--</span>
+                  <span class="m" id="ap-mois">MOIS</span>
+                </span>
+              </span>
+              <div class="ev-evt-corps">
                 <div class="ev-pastilles">
                   <span class="ev-pastille cat" id="ap-cat"><span class="ev-point"></span><span id="ap-cat-texte">Catégorie</span></span>
                   <span class="ev-pastille mode" id="ap-mode">Présentiel</span>
@@ -428,7 +459,7 @@
       var c = categorieCochee(), libelleCat = c ? c.dataset.libelle : "Catégorie";
       if (c && c.value === "AUTRE" && categorieAutre.value.trim()) { libelleCat = categorieAutre.value.trim(); }
       $("ap-cat-texte").textContent = libelleCat;
-      $("ap-billet").className = "ev-billet mini sur-carte cat-" + (c ? c.value.toLowerCase() : "autre");
+      $("ap-billet").className = "ev-evt-carte cat-" + (c ? c.value.toLowerCase() : "autre");
 
       var d = debut.value ? new Date(debut.value) : null;
       if (d && !isNaN(d)) {
@@ -840,6 +871,44 @@
     document.getElementById("ev-retirer-position").addEventListener("click", function () {
       latitude.value = ""; longitude.value = ""; majBadge(); choix = null; lieu.focus();
     });
+  })();
+</script>
+<script>
+  (function () {
+    var champ = document.getElementById("{{ form.image_couverture.id_for_label }}");
+    var zone = document.getElementById("ev-couverture-apercu");
+    var image = document.getElementById("ev-couverture-img");
+    var imageCarte = document.getElementById("ap-image");
+    var nom = document.getElementById("ev-couverture-nom");
+    var retirer = document.getElementById("ev-couverture-retirer");
+    var origine = image.getAttribute("src") || "";
+    var url = null;
+
+    function afficher(src) {
+      [image, imageCarte].forEach(function (img) {
+        if (src) { img.src = src; img.hidden = false; } else { img.removeAttribute("src"); img.hidden = true; }
+      });
+      zone.classList.toggle("vide", !src);
+    }
+
+    champ.addEventListener("change", function () {
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      var fichier = champ.files && champ.files[0];
+      if (fichier) {
+        url = URL.createObjectURL(fichier);
+        afficher(url);
+        nom.textContent = fichier.name;
+        if (retirer) { retirer.checked = false; }
+      } else {
+        nom.textContent = "";
+        afficher(retirer && retirer.checked ? "" : origine);
+      }
+    });
+    if (retirer) {
+      retirer.addEventListener("change", function () {
+        if (retirer.checked) { champ.value = ""; nom.textContent = ""; afficher(""); } else { afficher(origine); }
+      });
+    }
   })();
 </script>
 {% endblock %}

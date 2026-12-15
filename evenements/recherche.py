@@ -234,7 +234,16 @@ class Recherche:
                 restantes = e.places_restantes
                 return float("inf") if restantes is None else restantes
             return sorted(evenements, key=lambda e: (-libres(e), e.date_evenement or loin))
-        return sorted(evenements, key=lambda e: e.date_evenement or loin)
+        maintenant = timezone.now()
+
+        def proche(e):
+            if e.date_evenement is None:
+                return (2, 0)
+            if e.date_evenement >= maintenant or (e.date_fin and e.date_fin >= maintenant):
+                return (0, e.date_evenement.timestamp())
+            return (1, -e.date_evenement.timestamp())
+
+        return sorted(evenements, key=proche)
 
 
 # ----------------------------------------------------------------------
@@ -250,6 +259,7 @@ def query(params, retirer=(), **changements):
     copie = params.copy()
     copie.pop("participants", None)
     copie.pop("filtre", None)
+    copie.pop("page", None)
     for cle in retirer:
         copie.pop(cle, None)
     for cle, valeur in changements.items():

@@ -7,12 +7,13 @@
 {% block content %}
 <div class="ev-page">
   <div class="ev-entete">
-    {% include "evenements/_onglets.html" with onglet="calendrier" %}
+    {% if vue == "mois" %}{% include "evenements/_onglets.html" with onglet="calendrier" %}{% else %}{% include "evenements/_onglets.html" with onglet="explorer" %}{% endif %}
     {% if user.is_admin %}
       <a class="ev-btn" href="{% url 'evenements:creer' %}">{% include "partials/icon.html" with name="plus" %} Nouvel événement</a>
     {% endif %}
   </div>
 
+  {% if vue == "liste" %}
   <section class="ev-bandeau" aria-labelledby="ev-titre">
     <svg class="ev-bandeau-deco" viewBox="0 0 1000 260" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
       <circle cx="930" cy="20" r="150" fill="none" stroke="#4F46E5" stroke-opacity=".35" stroke-width="1.5" stroke-dasharray="6 10"/>
@@ -78,6 +79,15 @@
       {% endwith %}
     {% endif %}
   </section>
+  {% else %}
+  <div class="ev-titre-page">
+    <div>
+      <div class="ev-surtitre">Événements · {% if vue == "mois" %}Calendrier{% else %}Lieux{% endif %}</div>
+      <h1>{% if vue == "mois" %}Calendrier des événements{% else %}Carte des lieux{% endif %}</h1>
+    </div>
+    <a class="ev-btn secondaire" href="?vue=liste{{ rq }}">{% include "partials/icon.html" with name="grid" %} Vue cartes</a>
+  </div>
+  {% endif %}
 
   <section class="ev-carte ev-explorer" aria-label="Rechercher et filtrer les événements">
     <div class="ev-explorer-haut">
@@ -98,7 +108,7 @@
         </div>
       </form>
 
-      {% if vue == "liste" %}
+      {% if vue != "mois" %}
         <form method="get" class="ev-tri" id="ev-tri-form">
           {% for cle, valeur in champs_tri %}<input type="hidden" name="{{ cle }}" value="{{ valeur }}">{% endfor %}
           <label for="ev-tri">{% include "partials/icon.html" with name="sort" %} Trier par</label>
@@ -110,9 +120,9 @@
       {% endif %}
 
       <nav class="ev-seg" aria-label="Mode d'affichage">
-        <a href="?mois={{ mois_param }}{{ rq }}"{% if vue == 'mois' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="calendar" %} Calendrier</a>
-        <a href="?vue=liste&amp;mois={{ mois_param }}{{ rq }}"{% if vue == 'liste' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="grid" %} Liste</a>
-        <a href="?vue=carte&amp;mois={{ mois_param }}{{ rq }}"{% if vue == 'carte' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="map" %} Carte</a>
+        <a href="?vue=liste{{ rq }}"{% if vue == 'liste' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="grid" %} Cartes</a>
+        <a href="?vue=mois&amp;mois={{ mois_param }}{{ rq }}"{% if vue == 'mois' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="calendar" %} Calendrier</a>
+        <a href="?vue=carte&amp;mois={{ mois_param }}{{ rq }}"{% if vue == 'carte' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="map" %} Lieux</a>
       </nav>
     </div>
 
@@ -122,55 +132,72 @@
         <div class="ev-facette-groupe">
           <a class="ev-puce{% if not r.categories and not r.perso %} actif{% endif %}" href="?{{ url_toutes_categories }}"{% if not r.categories and not r.perso %} aria-current="true"{% endif %}>Toutes</a>
           {% for c in categories %}
-            <a class="ev-puce {{ c.css }}{% if c.active %} actif{% endif %}{% if not c.nombre and not c.active %} vide{% endif %}" href="?{{ c.url }}" aria-pressed="{% if c.active %}true{% else %}false{% endif %}">
-              <span class="ev-point" aria-hidden="true"></span>{{ c.libelle }}<span class="ev-nb">{{ c.nombre }}</span>
-            </a>
+            {% if c.nombre or c.active %}
+              <a class="ev-puce {{ c.css }}{% if c.active %} actif{% endif %}" href="?{{ c.url }}" aria-pressed="{% if c.active %}true{% else %}false{% endif %}">
+                <span class="ev-point" aria-hidden="true"></span>{{ c.libelle }}<span class="ev-nb">{{ c.nombre }}</span>
+              </a>
+            {% endif %}
           {% endfor %}
           {% for c in categories_perso %}
-            <a class="ev-puce {{ c.css }}{% if c.active %} actif{% endif %}{% if not c.nombre and not c.active %} vide{% endif %}" href="?{{ c.url }}" aria-pressed="{% if c.active %}true{% else %}false{% endif %}">
-              <span class="ev-point" aria-hidden="true"></span>{{ c.libelle }}<span class="ev-nb">{{ c.nombre }}</span>
-            </a>
+            {% if c.nombre or c.active %}
+              <a class="ev-puce {{ c.css }}{% if c.active %} actif{% endif %}" href="?{{ c.url }}" aria-pressed="{% if c.active %}true{% else %}false{% endif %}">
+                <span class="ev-point" aria-hidden="true"></span>{{ c.libelle }}<span class="ev-nb">{{ c.nombre }}</span>
+              </a>
+            {% endif %}
           {% endfor %}
         </div>
       </div>
 
-      <div class="ev-facette" role="group" aria-labelledby="ev-f-periode">
-        <span class="ev-facette-titre" id="ev-f-periode">Période</span>
-        <div class="ev-facette-groupe">
-          {% for f in periodes %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{{ f.libelle }}</a>{% endfor %}
-        </div>
-      </div>
-
-      <div class="ev-facette" role="group" aria-labelledby="ev-f-mode">
-        <span class="ev-facette-titre" id="ev-f-mode">Mode</span>
-        <div class="ev-facette-groupe">
-          {% for f in modes %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{% if f.icone %}{% include "partials/icon.html" with name=f.icone %}{% endif %}{{ f.libelle }}</a>{% endfor %}
-        </div>
-      </div>
-
-      <div class="ev-facette" role="group" aria-labelledby="ev-f-places">
-        <span class="ev-facette-titre" id="ev-f-places">Places</span>
-        <div class="ev-facette-groupe">
-          {% for f in places %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{{ f.libelle }}</a>{% endfor %}
-          {% if not user.is_admin %}
-            <a class="ev-puce{% if r.mes %} actif{% endif %}" href="?{{ url_mes }}" aria-pressed="{% if r.mes %}true{% else %}false{% endif %}">{% include "partials/icon.html" with name="check" %}Mes inscriptions</a>
-          {% endif %}
-        </div>
-      </div>
-
-      {% if statuts %}
-        <div class="ev-facette" role="group" aria-labelledby="ev-f-statut">
-          <span class="ev-facette-titre" id="ev-f-statut">Statut</span>
+      <div class="ev-facettes-ligne">
+        <div class="ev-facette" role="group" aria-labelledby="ev-f-periode">
+          <span class="ev-facette-titre" id="ev-f-periode">Période</span>
           <div class="ev-facette-groupe">
-            {% for f in statuts %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{{ f.libelle }}</a>{% endfor %}
+            {% for f in periodes %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{{ f.libelle }}</a>{% endfor %}
           </div>
         </div>
-      {% endif %}
+
+        <div class="ev-facette" role="group" aria-labelledby="ev-f-mode">
+          <span class="ev-facette-titre" id="ev-f-mode">Mode</span>
+          <div class="ev-facette-groupe">
+            {% for f in modes %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{% if f.icone %}{% include "partials/icon.html" with name=f.icone %}{% endif %}{{ f.libelle }}</a>{% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="ev-facettes-options">
+        <a class="ev-bascule" href="?{{ url_dispo }}" role="switch" aria-checked="{% if r.places == 'dispo' %}true{% else %}false{% endif %}">
+          <span class="ev-bascule-piste" aria-hidden="true"></span>Places disponibles uniquement
+        </a>
+        {% if not user.is_admin %}
+          <a class="ev-bascule" href="?{{ url_mes }}" role="switch" aria-checked="{% if r.mes %}true{% else %}false{% endif %}">
+            <span class="ev-bascule-piste" aria-hidden="true"></span>Mes inscriptions
+          </a>
+        {% endif %}
+        <details class="ev-plus-filtres"{% if filtres_avances %} open{% endif %}>
+          <summary>{% include "partials/icon.html" with name="filter" %} Plus de filtres</summary>
+          <div class="ev-plus-filtres-corps">
+            <div class="ev-facette" role="group" aria-labelledby="ev-f-places">
+              <span class="ev-facette-titre" id="ev-f-places">Places</span>
+              <div class="ev-facette-groupe">
+                {% for f in places %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{{ f.libelle }}</a>{% endfor %}
+              </div>
+            </div>
+            {% if statuts %}
+              <div class="ev-facette" role="group" aria-labelledby="ev-f-statut">
+                <span class="ev-facette-titre" id="ev-f-statut">Statut</span>
+                <div class="ev-facette-groupe">
+                  {% for f in statuts %}<a class="ev-puce{% if f.active %} actif{% endif %}" href="?{{ f.url }}" aria-pressed="{% if f.active %}true{% else %}false{% endif %}">{{ f.libelle }}</a>{% endfor %}
+                </div>
+              </div>
+            {% endif %}
+          </div>
+        </details>
+      </div>
     </div>
 
     <div class="ev-explorer-bas">
       <div class="ev-resume">
-        <span><strong>{{ nb_affiches }} événement{{ nb_affiches|pluralize }}</strong> · {% if vue == "mois" %}{{ mois_titre }}{% elif vue == "carte" %}vue carte{% else %}vue liste{% endif %}{% if r.nb_actifs %} · {{ nb_resultats }} résultat{{ nb_resultats|pluralize }} au total{% endif %}</span>
+        <span><strong>{{ nb_affiches }} événement{{ nb_affiches|pluralize }}</strong> · {% if vue == "mois" %}{{ mois_titre }}{% elif vue == "carte" %}vue lieux{% elif r.nb_actifs %}résultats filtrés{% else %}tous les événements{% endif %}{% if r.nb_actifs and vue == "mois" %} · {{ nb_resultats }} résultat{{ nb_resultats|pluralize }} au total{% endif %}</span>
         {% for f in filtres_actifs %}
           <a class="ev-actif-filtre" href="?{{ f.url }}" aria-label="Retirer le filtre {{ f.libelle }}">{{ f.libelle }} {% include "partials/icon.html" with name="x" %}</a>
         {% endfor %}
@@ -184,10 +211,64 @@
     </div>
   </section>
 
-  <div class="ev-grille">
-    <div class="ev-col">
-      <section class="ev-carte" aria-label="{% if vue == 'mois' %}Calendrier {{ mois_titre }}{% elif vue == 'carte' %}Carte des événements{% else %}Liste des événements{% endif %}">
-        {% if vue == "mois" %}
+  {% if vue == "liste" %}
+    <section class="ev-explorer-resultats" aria-label="Liste des événements">
+      {% if par_pertinence %}<h2 class="ev-billets-mois">Les plus pertinents</h2>{% endif %}
+      <div class="ev-grille-cartes" id="ev-resultats-liste">
+        {% for evt in page.object_list %}
+          {% include "evenements/_carte_evenement.html" %}
+        {% empty %}
+          <div class="ev-carte ev-vide ev-vide-large">
+            {% include "partials/icon.html" with name="search" %}
+            <p>{% if r.nb_actifs %}Aucun événement ne correspond à votre recherche.{% else %}Aucun événement n'a encore été publié.{% endif %}</p>
+            {% if r.nb_actifs %}<a class="ev-btn secondaire petit" href="?{{ url_effacer }}">Effacer les filtres</a>{% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      {% if page.paginator.num_pages > 1 %}
+        <nav class="ev-pagination" aria-label="Pagination">
+          {% if page.has_previous %}
+            <a class="ev-btn secondaire" href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ page.previous_page_number }}">{% include "partials/icon.html" with name="chevron-left" %} Précédent</a>
+          {% else %}
+            <span class="ev-btn secondaire" aria-disabled="true">{% include "partials/icon.html" with name="chevron-left" %} Précédent</span>
+          {% endif %}
+          <span class="ev-pagination-page" aria-current="page">Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}
+            <a class="ev-btn secondaire" href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ page.next_page_number }}">Suivant {% include "partials/icon.html" with name="chevron-right" %}</a>
+          {% else %}
+            <span class="ev-btn secondaire" aria-disabled="true">Suivant {% include "partials/icon.html" with name="chevron-right" %}</span>
+          {% endif %}
+        </nav>
+      {% endif %}
+
+      {% if selection %}
+        {% with evt=selection %}
+          {% include "evenements/_participants.html" with url_fermer="?"|add:base_query %}
+        {% endwith %}
+      {% endif %}
+    </section>
+
+  {% elif vue == "carte" %}
+    <section class="ev-carte" aria-label="Carte des événements">
+      <div class="ev-carte-evenements">
+        <div class="ev-carte-evenements-map" id="ev-carte-evenements" role="region" aria-label="Carte des événements en présentiel"></div>
+        <ul class="ev-carte-evenements-liste" aria-label="Événements sur la carte">
+          {% for p in points_carte %}
+            <li><a class="ev-carte-point {{ p.css }}{% if p.passe %} passe{% endif %}" href="{{ p.url }}" data-point="{{ p.id }}"><span class="ev-point" aria-hidden="true"></span><span><strong>{{ p.titre }}</strong><small>{{ p.date }} · {{ p.lieu }}</small></span></a></li>
+          {% empty %}
+            <li class="ev-vide">{% include "partials/icon.html" with name="map" %}<p>Aucun événement en présentiel à afficher.</p></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {{ points_carte|json_script:"ev-points-carte" }}
+      {{ carte_centre|json_script:"ev-carte-centre" }}
+    </section>
+
+  {% else %}
+    <div class="ev-grille">
+      <div class="ev-col">
+        <section class="ev-carte" aria-label="Calendrier {{ mois_titre }}">
           <div class="ev-cal-barre">
             <div class="ev-cal-nav">
               <a class="ev-btn icone" href="?mois={{ mois_precedent }}{{ rq }}" aria-label="Mois précédent">{% include "partials/icon.html" with name="chevron-left" %}</a>
@@ -201,7 +282,7 @@
             <div class="ev-aucun">
               {% include "partials/icon.html" with name="search" %}
               <span>Aucun résultat en {{ mois_titre }}.</span>
-              {% if nb_resultats %}<a href="?vue=liste&amp;mois={{ mois_param }}{{ rq }}">Voir les {{ nb_resultats }} résultat{{ nb_resultats|pluralize }} en liste</a>{% endif %}
+              {% if nb_resultats %}<a href="?vue=liste{{ rq }}">Voir les {{ nb_resultats }} résultat{{ nb_resultats|pluralize }} en cartes</a>{% endif %}
             </div>
           {% endif %}
 
@@ -213,8 +294,8 @@
                   <div class="ev-cal-jour{% if not jour.dans_le_mois %} hors-mois{% endif %}{% if jour.aujourd_hui and jour.dans_le_mois %} aujourdhui{% endif %}" role="gridcell"{% if jour.aujourd_hui and jour.dans_le_mois %} aria-current="date"{% endif %}>
                     <span class="ev-cal-num">{{ jour.date.day }}</span>
                     {% for evt in jour.evenements %}
-                      <a class="ev-chip {{ evt|couleur }}{% if not evt.est_a_venir %} passe{% endif %}{% if evt.est_annule %} annule{% endif %}{% if evt.est_brouillon %} brouillon{% endif %}{% if evt.pk in inscrits %} inscrit{% endif %}{% if selection.pk == evt.pk %} selection{% endif %}"
-                         href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }} · {{ evt|horaire }}{% if evt.est_annule %} · annulé{% elif evt.est_brouillon %} · brouillon{% endif %}"><span class="ev-chip-texte">{% if evt.pk in inscrits %}{% include "partials/icon.html" with name="check" %}<span class="ev-sr">Inscrit·e : </span>{% endif %}{{ evt.date_evenement|time:"H:i" }} {{ evt.titre }}</span></a>
+                      <a class="ev-chip {{ evt|couleur }}{% if not evt.est_a_venir %} passe{% endif %}{% if evt.est_annule %} annule{% endif %}{% if evt.est_brouillon %} brouillon{% endif %}{% if evt.pk in inscrits %} inscrit{% endif %}{% if evenement_choisi.pk == evt.pk %} selection{% endif %}"
+                         href="?vue=mois&amp;mois={{ mois_param }}&amp;evt={{ evt.pk }}{{ rq }}#ev-cal-panneau"{% if evenement_choisi.pk == evt.pk %} aria-current="true"{% endif %} title="{{ evt.titre }} · {{ evt|horaire }}{% if evt.est_annule %} · annulé{% elif evt.est_brouillon %} · brouillon{% endif %}"><span class="ev-chip-texte">{% if evt.pk in inscrits %}{% include "partials/icon.html" with name="check" %}<span class="ev-sr">Inscrit·e : </span>{% endif %}{{ evt.date_evenement|time:"H:i" }} {{ evt.titre }}</span></a>
                     {% endfor %}
                     {% if jour.en_plus %}<span class="ev-plus">+ {{ jour.en_plus }} autre{{ jour.en_plus|pluralize }}</span>{% endif %}
                   </div>
@@ -224,112 +305,80 @@
           </div>
 
           <div class="ev-legende" aria-label="Légende">
-            {% for c in categories %}<span class="{{ c.css }}"><span class="carre"></span>{{ c.libelle }}</span>{% endfor %}
+            {% for c in categories %}{% if c.nombre %}<span class="{{ c.css }}"><span class="carre"></span>{{ c.libelle }}</span>{% endif %}{% endfor %}
             {% if not user.is_admin %}<span><span class="carre inscrit">{% include "partials/icon.html" with name="check" %}</span>Inscrit·e</span>{% endif %}
             <span><span class="trait"></span><s>Annulé</s></span>
             {% if user.is_admin %}<span><span class="pointille"></span>Brouillon</span>{% endif %}
           </div>
+        </section>
 
-        {% elif vue == "carte" %}
-          <div class="ev-carte-evenements">
-            <div class="ev-carte-evenements-map" id="ev-carte-evenements" role="region" aria-label="Carte des événements en présentiel"></div>
-            <ul class="ev-carte-evenements-liste" aria-label="Événements sur la carte">
-              {% for p in points_carte %}
-                <li><a class="ev-carte-point {{ p.css }}{% if p.passe %} passe{% endif %}" href="{{ p.url }}" data-point="{{ p.id }}"><span class="ev-point" aria-hidden="true"></span><span><strong>{{ p.titre }}</strong><small>{{ p.date }} · {{ p.lieu }}</small></span></a></li>
-              {% empty %}
-                <li class="ev-vide">{% include "partials/icon.html" with name="map" %}<p>Aucun événement en présentiel à afficher.</p></li>
-              {% endfor %}
-            </ul>
-          </div>
-          {{ points_carte|json_script:"ev-points-carte" }}
-          {{ carte_centre|json_script:"ev-carte-centre" }}
-        {% else %}
-          <div class="ev-billets" id="ev-resultats-liste">
-            {% if par_pertinence %}{% regroup evenements by pk|yesno:"Les plus pertinents,Les plus pertinents" as groupes %}{% else %}{% regroup evenements by date_evenement|date:"F Y" as groupes %}{% endif %}
-            {% for groupe in groupes %}
-              <h3 class="ev-billets-mois">{{ groupe.grouper|default:"Date à définir" }}</h3>
-              {% for evt in groupe.list %}
-                <article class="ev-billet {{ evt|couleur }}{% if evt.est_annule %} est-annule{% elif not evt.est_a_venir %} est-passe{% endif %}{% if evt.est_brouillon %} est-brouillon{% endif %}{% if selection.pk == evt.pk %} selection{% endif %}">
-                  <div class="ev-talon" aria-hidden="true">
-                    <span class="j">{{ evt.date_evenement|jour_court }}</span>
-                    <span class="n">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
-                    <span class="m">{{ evt.date_evenement|mois_court }}</span>
-                  </div>
-                  <div class="ev-billet-corps">
-                    <div class="ev-pastilles">
-                      <span class="ev-pastille cat {{ evt|couleur }}"><span class="ev-point" aria-hidden="true"></span>{{ evt.categorie_libelle }}</span>
-                      <span class="ev-pastille mode">{% include "partials/icon.html" with name=evt.mode|icone_mode %}{{ evt.get_mode_display }}</span>
-                      {% with etape=evt|cycle %}
-                        {% if etape != "publie" %}<span class="ev-pastille {{ etape }}">{{ evt|cycle_libelle }}</span>
-                        {% elif evt.presque_complet %}<span class="ev-pastille presque">Dernières places</span>{% endif %}
-                      {% endwith %}
-                    </div>
-                    <h3><a href="{% url 'evenements:detail' evt.pk %}" data-surligner>{{ evt.titre }}</a></h3>
-                    <div class="ev-meta">
-                      <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}{% if evt.date_evenement %} · {{ evt.date_evenement|date_relative }}<span class="ev-sr"> ({{ evt.date_evenement|date:"l j F Y" }})</span>{% endif %}</span>
-                      <span>{% include "partials/icon.html" with name="pin" %} <span data-surligner>{{ evt.lieu|default:"Lieu à définir" }}</span></span>
-                    </div>
-                    {% include "evenements/_places.html" %}
-                    <div class="ev-billet-actions">
-                      {% include "evenements/_inscription.html" %}
-                      <a class="ev-btn icone" href="{% url 'evenements:detail' evt.pk %}" aria-label="Voir la fiche : {{ evt.titre }}">{% include "partials/icon.html" with name="chevron-right" %}</a>
-                    </div>
-                  </div>
-                </article>
-              {% endfor %}
-            {% empty %}
-              <div class="ev-vide" style="grid-column: 1 / -1">
-                {% include "partials/icon.html" with name="search" %}
-                <p>{% if r.nb_actifs %}Aucun événement ne correspond à votre recherche.{% else %}Aucun événement n'a encore été publié.{% endif %}</p>
-                {% if r.nb_actifs %}<a class="ev-btn secondaire petit" href="?{{ url_effacer }}">Effacer les filtres</a>{% endif %}
+        {% if selection %}
+          {% with evt=selection %}
+            {% include "evenements/_participants.html" with url_fermer="?"|add:base_query %}
+          {% endwith %}
+        {% endif %}
+      </div>
+
+      <aside class="ev-col" aria-label="Événement sélectionné et événements à venir">
+        {% if evenement_choisi %}
+          {% with evt=evenement_choisi %}
+            <section class="ev-cal-panneau {{ evt|couleur }}" id="ev-cal-panneau" aria-labelledby="ev-cal-panneau-titre">
+              {% if evt.image_couverture %}<img class="ev-cal-panneau-image" src="{{ evt.image_couverture.url }}" alt="" decoding="async">{% endif %}
+              <div class="ev-cal-panneau-tete">
+                <div class="ev-pastilles">
+                  <span class="ev-pastille sur-fonce">{{ evt.categorie_libelle }}</span>
+                  {% if evt.pk in inscrits %}<span class="ev-pastille blanche">Inscrit·e</span>
+                  {% else %}{% with etape=evt|cycle %}{% if etape != "publie" %}<span class="ev-pastille blanche">{{ evt|cycle_libelle }}</span>{% endif %}{% endwith %}{% endif %}
+                </div>
+                <h2 id="ev-cal-panneau-titre">{{ evt.titre }}</h2>
               </div>
+              <div class="ev-cal-panneau-corps">
+                <div class="ev-meta ev-meta-pile">
+                  <span>{% include "partials/icon.html" with name="clock" %} {{ evt.date_evenement|date:"l j F"|capfirst }} · {{ evt|horaire }}</span>
+                  <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu|default:"Lieu à définir" }}</span>
+                  <span>{% include "partials/icon.html" with name=evt.mode|icone_mode %} {{ evt.get_mode_display }}</span>
+                </div>
+                {% include "evenements/_places.html" %}
+                <div class="ev-billet-actions">{% include "evenements/_inscription.html" %}</div>
+                <a class="ev-btn secondaire ev-btn-large" href="{% url 'evenements:detail' evt.pk %}">Voir la fiche complète {% include "partials/icon.html" with name="chevron-right" %}</a>
+              </div>
+            </section>
+          {% endwith %}
+        {% endif %}
+
+        <section class="ev-carte">
+          <h2 class="ev-carte-titre">{% include "partials/icon.html" with name="calendar" %} À venir <span class="ev-pastille">{{ a_venir|length }}</span></h2>
+          <div class="ev-billets-pile">
+            {% for evt in a_venir|slice:":4" %}
+              <article class="ev-billet mini sur-carte {{ evt|couleur }}{% if evt.est_brouillon %} est-brouillon{% endif %}">
+                <div class="ev-talon" aria-hidden="true">
+                  <span class="j">{{ evt.date_evenement|jour_court }}</span>
+                  <span class="n">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
+                  <span class="m">{{ evt.date_evenement|mois_court }}</span>
+                </div>
+                <div class="ev-billet-corps">
+                  <h3><a href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">{{ evt.titre }}</a></h3>
+                  <div class="ev-meta">
+                    <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }} · {{ evt.date_evenement|date_relative }}</span>
+                  </div>
+                  <div class="ev-pastilles">
+                    {% if evt.pk in inscrits %}<span class="ev-pastille inscrit">{% include "partials/icon.html" with name="check" %} Inscrit·e</span>
+                    {% else %}{% with p=mes_participations|cle:evt.pk %}{% if p.est_en_attente %}<span class="ev-pastille attente">Liste d'attente · {{ p.position_attente|ordinal }}</span>{% elif p.est_proposee %}<span class="ev-pastille proposee">Place proposée</span>{% endif %}{% endwith %}{% endif %}
+                    {% if evt.est_complet %}<span class="ev-pastille complet">Complet</span>{% elif evt.presque_complet %}<span class="ev-pastille presque">Dernières places</span>{% endif %}
+                  </div>
+                </div>
+              </article>
+            {% empty %}
+              <p class="ev-vide">{% if r.nb_actifs %}Aucun événement à venir ne correspond à vos filtres.{% else %}Aucun événement à venir pour le moment.{% endif %}</p>
             {% endfor %}
           </div>
-        {% endif %}
-      </section>
-
-      {% if selection %}
-        {% with evt=selection %}
-          {% include "evenements/_participants.html" with url_fermer="?"|add:base_query %}
-        {% endwith %}
-      {% endif %}
+          {% if a_venir|length > 4 %}
+            <a class="ev-lien" href="?vue=liste&amp;periode=a_venir">Voir les {{ a_venir|length }} événements à venir {% include "partials/icon.html" with name="chevron-right" %}</a>
+          {% endif %}
+        </section>
+      </aside>
     </div>
-
-    <aside class="ev-col" aria-label="Événements à venir">
-      <section class="ev-carte">
-        <h2 class="ev-carte-titre">{% include "partials/icon.html" with name="calendar" %} À venir <span class="ev-pastille">{{ a_venir|length }}</span></h2>
-        <div class="ev-billets-pile">
-          {% for evt in a_venir|slice:":6" %}
-            <article class="ev-billet mini sur-carte {{ evt|couleur }}{% if evt.est_brouillon %} est-brouillon{% endif %}">
-              <div class="ev-talon" aria-hidden="true">
-                <span class="j">{{ evt.date_evenement|jour_court }}</span>
-                <span class="n">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
-                <span class="m">{{ evt.date_evenement|mois_court }}</span>
-              </div>
-              <div class="ev-billet-corps">
-                <h3><a href="{% url 'evenements:detail' evt.pk %}" title="{{ evt.titre }}">{{ evt.titre }}</a></h3>
-                <div class="ev-meta">
-                  <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }} · {{ evt.date_evenement|date_relative }}</span>
-                  <span>{% include "partials/icon.html" with name=evt.mode|icone_mode %} {{ evt.lieu|default:"Lieu à définir" }}</span>
-                </div>
-                <div class="ev-pastilles">
-                  {% if evt.pk in inscrits %}<span class="ev-pastille inscrit">{% include "partials/icon.html" with name="check" %} Inscrit·e</span>
-                  {% else %}{% with p=mes_participations|cle:evt.pk %}{% if p.est_en_attente %}<span class="ev-pastille attente">Liste d'attente · {{ p.position_attente|ordinal }}</span>{% elif p.est_proposee %}<span class="ev-pastille proposee">Place proposée</span>{% endif %}{% endwith %}{% endif %}
-                  {% if evt.est_complet %}<span class="ev-pastille complet">Complet</span>{% elif evt.presque_complet %}<span class="ev-pastille presque">Dernières places</span>{% endif %}
-                  {% if evt.est_brouillon %}<span class="ev-pastille brouillon">Brouillon</span>{% endif %}
-                </div>
-              </div>
-            </article>
-          {% empty %}
-            <p class="ev-vide">{% if r.nb_actifs %}Aucun événement à venir ne correspond à vos filtres.{% else %}Aucun événement à venir pour le moment.{% endif %}</p>
-          {% endfor %}
-        </div>
-        {% if a_venir|length > 6 %}
-          <a class="ev-lien" href="?vue=liste&amp;periode=a_venir">Voir les {{ a_venir|length }} événements à venir {% include "partials/icon.html" with name="chevron-right" %}</a>
-        {% endif %}
-      </section>
-    </aside>
-  </div>
+  {% endif %}
 </div>
 
 <script>

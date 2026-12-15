@@ -32,6 +32,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -44,7 +45,7 @@ from django.views.decorators.http import require_POST
 from users.permissions import admin_required
 
 from . import avis as avis_service
-from . import geocodage, inscriptions, recherche, services
+from . import agenda, geocodage, inscriptions, recherche, semantique, services
 from .forms import AnnulationForm, AvisForm, EvenementForm
 from .models import Evenement, Notification, Participation, avec_nb_inscrits, avec_notes
 from .templatetags.evenements_extras import couleur
@@ -197,13 +198,19 @@ def _categories(categorie_active):
 # ----------------------------------------------------------------------
 # Pages communes
 # ----------------------------------------------------------------------
+VUES = ("liste", "mois", "carte")
+PAR_PAGE = 9
+
+
 @login_required
 def liste(request):
     services.declencher_rappels_si_necessaire()
     inscriptions.expirer_propositions()
 
     user = request.user
-    vue = request.GET.get("vue") if request.GET.get("vue") in ("liste", "carte") else "mois"
+    vue = request.GET.get("vue")
+    if vue not in VUES:
+        vue = "mois" if request.GET.get("mois") else "liste"
     annee, mois = _mois_demande(request)
     aujourd_hui = timezone.localdate()
     maintenant = timezone.now()
@@ -276,6 +283,8 @@ def liste(request):
         "tris": recherche.TRIS if r.q else recherche.TRIS[1:],
         "filtres_actifs": recherche.filtres_actifs(r, params),
         "url_mes": recherche.query(params, mes=None if r.mes else "1"),
+        "url_dispo": recherche.query(params, places=None if r.places == "dispo" else "dispo"),
+        "filtres_avances": r.places in ("presque", "complet") or bool(r.statut),
         "url_effacer": recherche.query(params, retirer=recherche.PARAMETRES),
         "nb_resultats": nb_resultats,
         "nb_affiches": len(evenements),
@@ -312,18 +321,45 @@ def liste(request):
                 context["participants"] = _participants(selection)
 
     if vue == "mois":
+        evenements = list(evenements)
         context.update({
             "jours_semaine": JOURS_SEMAINE,
             "semaines": _construire_calendrier(annee, mois, evenements),
+            "evenement_choisi": _evenement_choisi(request, evenements, context["inscrits"], maintenant),
         })
     else:
         context["evenements"] = r.trier(evenements)
         context["par_pertinence"] = r.tri == "pertinence" and bool(r.semantique)
+        if vue == "liste":
+            page = Paginator(context["evenements"], PAR_PAGE).get_page(request.GET.get("page"))
+            sans_page = params.copy()
+            sans_page.pop("page", None)
+            sans_page.pop("participants", None)
+            context["page"] = page
+            context["query_sans_page"] = sans_page.urlencode()
         if vue == "carte":
             context["points_carte"] = _points_carte(context["evenements"])
             context["carte_centre"] = settings.EVENEMENTS_CARTE_CENTRE
 
     return render(request, "evenements/liste.html", context)
+
+
+def _evenement_choisi(request, evenements, inscrits, maintenant):
+    try:
+        choix = int(request.GET.get("evt", ""))
+    except ValueError:
+        choix = None
+    for e in evenements:
+        if e.pk == choix:
+            return e
+    futurs = sorted((e for e in evenements if e.date_evenement and e.date_evenement >= maintenant and not e.est_annule),
+                    key=lambda e: e.date_evenement)
+    for e in futurs:
+        if e.pk in inscrits:
+            return e
+    if futurs:
+        return futurs[0]
+    return evenements[0] if evenements else None
 
 
 def _points_carte(evenements):
@@ -417,6 +453,18 @@ def detail(request, pk):
         "avis": avis,
         "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
     })
+
+
+@login_required
+def ics(request, pk):
+    evenement = get_object_or_404(_evenements_visibles(request.user), pk=pk)
+    if not evenement.date_evenement:
+        raise Http404("Date de l'événement à définir.")
+    url_fiche = request.build_absolute_uri(reverse("evenements:detail", args=[pk]))
+    contenu = agenda.fichier_ics(evenement, url_fiche, request.get_host().split(":")[0])
+    reponse = HttpResponse(contenu, content_type="text/calendar; charset=utf-8")
+    reponse["Content-Disposition"] = f'attachment; filename="{agenda.nom_fichier(evenement)}"'
+    return reponse
 
 
 @login_required
@@ -651,7 +699,13 @@ def gestion(request):
     if recherche:
         qs = qs.filter(Q(titre__icontains=recherche) | Q(lieu__icontains=recherche))
 
-    evenements = list(qs)
+    tri = request.GET.get("tri", "date")
+    if tri not in TRIS_GESTION:
+        tri = "date"
+    evenements = _trier_gestion(list(qs), tri, filtre)
+    page = Paginator(evenements, PAR_PAGE_GESTION).get_page(request.GET.get("page"))
+    params = request.GET.copy()
+    params.pop("page", None)
     nb_total = Evenement.objects.count()
     nb_a_venir = Evenement.objects.filter(date_evenement__gte=maintenant).count()
     nb_passes = Evenement.objects.filter(date_evenement__lt=maintenant).count()
@@ -660,8 +714,12 @@ def gestion(request):
     a_venir_publies = list(tous.filter(date_evenement__gte=maintenant, statut=Evenement.Statut.PUBLIE))
 
     return render(request, "evenements/gestion.html", {
-        "evenements": evenements,
+        "evenements": page.object_list,
+        "page": page,
+        "query_sans_page": params.urlencode(),
         "filtre": filtre,
+        "tri": tri,
+        "tris": TRIS_GESTION.items(),
         "recherche": recherche,
         "categorie": categorie,
         "categories": _categories(categorie),
@@ -680,9 +738,38 @@ def gestion(request):
             "complets": sum(1 for e in a_venir_publies if e.est_complet),
             "brouillons": nb_brouillons,
             "annules": nb_annules,
+            "remplissage_moyen": _remplissage_moyen(a_venir_publies),
+            "inscrits_a_venir": Participation.objects.filter(
+                statut=S.CONFIRMEE, evenement__statut=Evenement.Statut.PUBLIE,
+                evenement__date_evenement__gte=maintenant).count(),
         },
         "page_courante": request.get_full_path(),
     })
+
+
+PAR_PAGE_GESTION = 10
+
+TRIS_GESTION = {
+    "date": "Date",
+    "recent": "Plus récents",
+    "remplissage": "Remplissage",
+    "titre": "Titre (A → Z)",
+}
+
+
+def _trier_gestion(evenements, tri, filtre):
+    if tri == "recent":
+        return sorted(evenements, key=lambda e: e.date_evenement.timestamp() if e.date_evenement else 0, reverse=True)
+    if tri == "remplissage":
+        return sorted(evenements, key=lambda e: -(e.taux_remplissage or 0))
+    if tri == "titre":
+        return sorted(evenements, key=lambda e: recherche.sans_accents(e.titre))
+    return evenements
+
+
+def _remplissage_moyen(evenements):
+    taux = [e.taux_remplissage for e in evenements if e.capacite]
+    return round(sum(taux) / len(taux)) if taux else 0
 
 
 def _statut_demande(request, evenement):
@@ -698,7 +785,7 @@ def _statut_demande(request, evenement):
 @admin_required
 def creer(request):
     """Création d'un événement depuis l'interface DocHub (EV-01)."""
-    form = EvenementForm(request.POST or None)
+    form = EvenementForm(request.POST or None, request.FILES or None)
     if request.method == "POST":
         form.instance.statut = _statut_demande(request, form.instance)
         if form.is_valid():
@@ -706,6 +793,7 @@ def creer(request):
             evenement.cree_par = request.user
             evenement.save()
             geocodage.completer_position(evenement)
+            semantique.indexer_en_arriere_plan(evenement.pk)
             if evenement.est_brouillon:
                 messages.success(request, f"Brouillon « {evenement.titre} » enregistré : il n'est visible "
                                           "que par les administrateurs. Complétez-le puis publiez-le.")
@@ -727,13 +815,14 @@ def modifier(request, pk):
     """Modification d'un événement existant ; les inscrits sont prévenus des changements (EV-04)."""
     evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
     avant = services.capturer(evenement)
-    form = EvenementForm(request.POST or None, instance=evenement)
+    form = EvenementForm(request.POST or None, request.FILES or None, instance=evenement)
     if request.method == "POST":
         if evenement.est_brouillon and request.POST.get("action") == "publier":
             form.instance.statut = Evenement.Statut.PUBLIE
         if form.is_valid():
             evenement = form.save()
             geocodage.completer_position(evenement)
+            semantique.indexer_en_arriere_plan(evenement.pk)
             nb = services.apres_enregistrement(avant, evenement)
             # Capacité augmentée : les nouvelles places vont à la liste d'attente (EV-07)
             nb_proposees = inscriptions.remplir_places(evenement.pk)

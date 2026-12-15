@@ -259,3 +259,18 @@ def position_carte(evenement):
     if evenement.latitude is not None and evenement.longitude is not None:
         return f"{evenement.latitude:f},{evenement.longitude:f}"
     return evenement.lieu
+
+
+@register.simple_tag(takes_context=True)
+def lien_google_agenda(context, evenement):
+    from django.urls import reverse
+
+    from evenements.agenda import lien_google
+
+    if not getattr(evenement, "date_evenement", None):
+        return ""
+    url_fiche = reverse("evenements:detail", args=[evenement.pk])
+    requete = context.get("request")
+    if requete is not None:
+        url_fiche = requete.build_absolute_uri(url_fiche)
+    return lien_google(evenement, url_fiche)

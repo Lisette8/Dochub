@@ -150,6 +150,28 @@ class RechercheSemantiqueTests(BaseTests):
         self.assertIn("3 événement(s) indexé(s)", sortie.getvalue())
         self.assertEqual(EvenementEmbedding.objects.count(), 3)
 
+    def test_indexation_a_la_creation_et_modification(self):
+        evenement = creer_evenement(titre="Initiation à Scikit-learn")
+
+        class ThreadImmediat:
+            def __init__(self, target, args, daemon):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        with mock.patch.object(semantique.threading, "Thread", ThreadImmediat), \
+                mock.patch.object(semantique.connection, "close"):
+            with self.captureOnCommitCallbacks(execute=True):
+                semantique.indexer_en_arriere_plan(evenement.pk)
+        stocke = EvenementEmbedding.objects.get(evenement=evenement)
+        self.assertEqual(stocke.empreinte, semantique.empreinte(evenement))
+
+    def test_mots_vides_ignores(self):
+        evenement = creer_evenement(titre="Atelier Docker", description="conteneurs")
+        self.assertEqual(semantique.score_mots("recette de couscous au poisson", evenement), 0)
+        self.assertEqual(semantique.score_mots("des conteneurs", evenement), 1)
+
 
 @override_settings(EVENEMENTS_IA_ACTIVE=True)
 class ModeDegradeTests(BaseTests):

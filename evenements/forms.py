@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 
 from .models import AvisEvenement, Evenement
@@ -8,6 +9,8 @@ from .models import AvisEvenement, Evenement
 # Format des champs <input type="datetime-local"> du navigateur
 FORMAT_DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
 PREFIXE_JOUR = "jour_"   # champs radio du programme hybride : jour_2026-12-05 = EN_LIGNE
+FORMATS_COUVERTURE = {"JPEG", "PNG", "WEBP"}
+TAILLE_MAX_COUVERTURE = 5 * 1024 * 1024
 
 
 class EvenementForm(forms.ModelForm):
@@ -37,7 +40,7 @@ class EvenementForm(forms.ModelForm):
         model = Evenement
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
-            "mode", "lieu", "latitude", "longitude", "lien_visio", "capacite",
+            "mode", "lieu", "latitude", "longitude", "lien_visio", "capacite", "image_couverture",
         ]
         labels = {
             "titre": "Titre",
@@ -50,6 +53,7 @@ class EvenementForm(forms.ModelForm):
             "lieu": "Lieu",
             "lien_visio": "Lien de visioconférence",
             "capacite": "Capacité (places)",
+            "image_couverture": "Image de couverture",
         }
         widgets = {
             "titre": forms.TextInput(attrs={
@@ -77,6 +81,7 @@ class EvenementForm(forms.ModelForm):
                 "placeholder": "https://teams.microsoft.com/…", "autocomplete": "off",
             }),
             "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
+            "image_couverture": forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -145,6 +150,17 @@ class EvenementForm(forms.ModelForm):
         if not inchangee and date_fin < timezone.now():
             raise forms.ValidationError("La date de fin ne peut pas être dans le passé.")
         return date_fin
+
+    def clean_image_couverture(self):
+        image = self.cleaned_data.get("image_couverture")
+        if not isinstance(image, UploadedFile):
+            return image
+        if image.size > TAILLE_MAX_COUVERTURE:
+            raise forms.ValidationError("L'image ne doit pas dépasser 5 Mo.")
+        format_image = getattr(getattr(image, "image", None), "format", None)
+        if format_image not in FORMATS_COUVERTURE:
+            raise forms.ValidationError("Formats acceptés : JPG, PNG ou WebP.")
+        return image
 
     def clean_capacite(self):
         capacite = self.cleaned_data.get("capacite")

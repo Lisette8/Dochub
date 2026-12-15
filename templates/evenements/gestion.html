@@ -29,14 +29,14 @@
       <span class="ev-indicateur-aide">non visibles des utilisateurs</span>
     </div>
     <div class="ev-indicateur">
-      <span class="ev-indicateur-titre">Inscriptions confirmées</span>
-      <span class="ev-indicateur-valeur indigo">{{ stats.inscriptions }}</span>
-      <span class="ev-indicateur-aide">{% if stats.en_attente %}+ {{ stats.en_attente }} en liste d'attente{% else %}tous événements confondus{% endif %}</span>
+      <span class="ev-indicateur-titre">Remplissage moyen</span>
+      <span class="ev-indicateur-valeur">{{ stats.remplissage_moyen }}&nbsp;%</span>
+      <span class="ev-indicateur-aide">événements publiés à venir</span>
     </div>
     <div class="ev-indicateur">
-      <span class="ev-indicateur-titre">Annulés</span>
-      <span class="ev-indicateur-valeur">{{ stats.annules }}</span>
-      <span class="ev-indicateur-aide">sur {{ stats.total }} événement{{ stats.total|pluralize }} au total</span>
+      <span class="ev-indicateur-titre">Inscrits à venir</span>
+      <span class="ev-indicateur-valeur indigo">{{ stats.inscrits_a_venir }}</span>
+      <span class="ev-indicateur-aide">{% if stats.en_attente %}+ {{ stats.en_attente }} en liste d'attente{% else %}inscriptions confirmées{% endif %}</span>
     </div>
   </div>
 
@@ -45,33 +45,39 @@
       <h2 id="cycle-titre">Cycle de vie</h2>
     </div>
     <nav class="ev-cycle" aria-label="Filtrer par étape du cycle de vie">
-      {% with f=filtres.0 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point tous"></span><span><strong>Tous</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
+      {% with f=filtres.0 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}{% if tri != "date" %}&amp;tri={{ tri }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point tous"></span><span><strong>Tous</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
       <span class="ev-cycle-sep" aria-hidden="true"></span>
-      {% with f=filtres.3 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point brouillon"></span><span><strong>Brouillon</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
+      {% with f=filtres.3 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}{% if tri != "date" %}&amp;tri={{ tri }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point brouillon"></span><span><strong>Brouillon</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
       <span class="ev-cycle-fleche" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
-      {% with f=filtres.1 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point publie"></span><span><strong>Publié · à venir</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
+      {% with f=filtres.1 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}{% if tri != "date" %}&amp;tri={{ tri }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point publie"></span><span><strong>Publié · à venir</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
       <span class="ev-cycle-fleche" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       <span class="ev-cycle-etape statique"><span class="ev-point complet"></span><span><strong>Complet</strong></span><span class="ev-nb">{{ stats.complets }}</span></span>
       <span class="ev-cycle-fleche" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
-      {% with f=filtres.2 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point termine"></span><span><strong>Terminé</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
+      {% with f=filtres.2 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}{% if tri != "date" %}&amp;tri={{ tri }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point termine"></span><span><strong>Terminé</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
       <span class="ev-cycle-sep" aria-hidden="true"></span>
-      {% with f=filtres.4 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point annule"></span><span><strong>Annulé</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
+      {% with f=filtres.4 %}<a class="ev-cycle-etape{% if filtre == f.code %} actif{% endif %}" href="?filtre={{ f.code }}{% if recherche %}&amp;q={{ suite_q }}{% endif %}{% if categorie %}&amp;categorie={{ categorie }}{% endif %}{% if tri != "date" %}&amp;tri={{ tri }}{% endif %}"{% if filtre == f.code %} aria-current="true"{% endif %}><span class="ev-point annule"></span><span><strong>Annulé</strong></span><span class="ev-nb">{{ f.nombre }}</span></a>{% endwith %}
     </nav>
   </section>
 
   <section class="ev-carte" aria-labelledby="tableau-titre">
     <h2 class="ev-sr" id="tableau-titre">Liste des événements</h2>
-    <form class="ev-explorer-haut" method="get" role="search" style="margin-bottom:16px">
+    <form class="ev-explorer-haut ev-gestion-filtres" method="get" role="search">
       <input type="hidden" name="filtre" value="{{ filtre }}">
-      <div class="ev-champ-icone" style="flex: 2 1 260px">
+      <div class="ev-champ-icone ev-gestion-recherche">
         {% include "partials/icon.html" with name="search" %}
         <input type="search" name="q" value="{{ recherche }}" placeholder="Titre ou lieu…" aria-label="Rechercher un événement par titre ou lieu">
       </div>
-      <div class="ev-tri" style="flex: 1 1 220px">
+      <div class="ev-tri">
         <label for="gestion-categorie">Catégorie</label>
         <select name="categorie" id="gestion-categorie" data-envoi-auto>
           <option value="">Toutes</option>
           {% for c in categories %}<option value="{{ c.code }}"{% if c.active %} selected{% endif %}>{{ c.libelle }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="ev-tri">
+        <label for="gestion-tri">{% include "partials/icon.html" with name="sort" %} Trier</label>
+        <select name="tri" id="gestion-tri" data-envoi-auto>
+          {% for code, libelle in tris %}<option value="{{ code }}"{% if code == tri %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
         </select>
       </div>
       <button type="submit" class="ev-btn secondaire">{% include "partials/icon.html" with name="search" %} Filtrer</button>
@@ -95,7 +101,8 @@
               <tr class="{{ evt|couleur }}{% if evt.est_annule %} est-annule{% endif %}">
                 <td>
                   <div class="ev-evt">
-                    <span class="ev-tuile-date{% if evt.est_brouillon %} pointille{% endif %}" aria-hidden="true"><span class="n">{{ evt.date_evenement|date:"j"|default:"–" }}</span><span class="m">{{ evt.date_evenement|mois_court }}</span></span>
+                    {% if evt.image_couverture %}<span class="ev-tuile-date image" aria-hidden="true"><img src="{{ evt.image_couverture.url }}" alt="" loading="lazy"></span>
+                    {% else %}<span class="ev-tuile-date{% if evt.est_brouillon %} pointille{% endif %}" aria-hidden="true"><span class="n">{{ evt.date_evenement|date:"j"|default:"–" }}</span><span class="m">{{ evt.date_evenement|mois_court }}</span></span>{% endif %}
                     <div>
                       <a class="ev-evt-titre" href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a>
                       <span class="ev-evt-cat">{{ evt.categorie_libelle }}</span>
@@ -174,7 +181,24 @@
           </tbody>
         </table>
       </div>
-      <p class="ev-aide" style="margin:12px 0 0">{{ evenements|length }} événement{{ evenements|length|pluralize }} affiché{{ evenements|length|pluralize }} sur {{ stats.total }}.</p>
+      <div class="ev-gestion-pied">
+        <p class="ev-aide">{{ page.start_index }}–{{ page.end_index }} sur {{ page.paginator.count }} événement{{ page.paginator.count|pluralize }}</p>
+        {% if page.paginator.num_pages > 1 %}
+          <nav class="ev-pagination" aria-label="Pagination">
+            {% if page.has_previous %}
+              <a class="ev-btn secondaire" href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ page.previous_page_number }}">{% include "partials/icon.html" with name="chevron-left" %} Précédent</a>
+            {% else %}
+              <span class="ev-btn secondaire" aria-disabled="true">{% include "partials/icon.html" with name="chevron-left" %} Précédent</span>
+            {% endif %}
+            <span class="ev-pagination-page" aria-current="page">Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}
+              <a class="ev-btn secondaire" href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ page.next_page_number }}">Suivant {% include "partials/icon.html" with name="chevron-right" %}</a>
+            {% else %}
+              <span class="ev-btn secondaire" aria-disabled="true">Suivant {% include "partials/icon.html" with name="chevron-right" %}</span>
+            {% endif %}
+          </nav>
+        {% endif %}
+      </div>
     {% else %}
       <div class="ev-vide">
         {% include "partials/icon.html" with name="calendar" %}

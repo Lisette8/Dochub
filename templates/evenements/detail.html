@@ -28,7 +28,11 @@
     </div>
   {% endif %}
 
-  <section class="ev-bandeau {{ evenement|couleur }}" aria-labelledby="ev-titre">
+  {% if evenement.image_couverture %}
+    <figure class="ev-fiche-couverture"><img src="{{ evenement.image_couverture.url }}" alt="" decoding="async"></figure>
+  {% endif %}
+
+  <section class="ev-bandeau {{ evenement|couleur }}{% if evenement.image_couverture %} avec-couverture{% endif %}" aria-labelledby="ev-titre">
     <svg class="ev-bandeau-deco" viewBox="0 0 1000 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
       <path d="M700 0v70M665 35h70" stroke="#C7D2FE" stroke-opacity=".3" stroke-width="1.5"/>
       <rect x="790" y="10" width="140" height="140" rx="28" fill="none" stroke="#4F46E5" stroke-opacity=".55" stroke-width="2"/>
@@ -89,10 +93,6 @@
         </div>
       </div>
 
-      {% if evenement.a_du_presentiel and evenement.lieu %}
-        {% include "evenements/_carte_lieu.html" with requete=evenement|position_carte %}
-      {% endif %}
-
       {% if evenement.programme_hybride %}
         <section class="ev-carte" aria-labelledby="programme-titre">
           <h2 class="ev-carte-titre" id="programme-titre">{% include "partials/icon.html" with name="shuffle" %} Programme hybride, jour par jour</h2>
@@ -121,6 +121,10 @@
           </div>
         {% endif %}
       </section>
+
+      {% if evenement.a_du_presentiel and evenement.lieu %}
+        {% include "evenements/_carte_lieu.html" with requete=evenement|position_carte %}
+      {% endif %}
 
       {% if avis.visible %}{% include "evenements/_avis.html" %}{% endif %}
 
@@ -216,6 +220,13 @@
           {% with evt=evenement %}{% include "evenements/_inscription.html" with disposition="colonne" %}{% endwith %}
         {% endif %}
       </section>
+
+      {% if evenement.date_evenement and evenement.est_publie and not evenement.est_termine %}
+        <section class="ev-carte" aria-labelledby="agenda-titre">
+          <h2 class="ev-carte-titre" id="agenda-titre">{% include "partials/icon.html" with name="calendar-plus" %} Ajouter à mon agenda</h2>
+          {% include "evenements/_agenda.html" with evt=evenement %}
+        </section>
+      {% endif %}
 
       {% if evenement.est_a_venir and evenement.date_evenement and not evenement.est_annule %}
         <section class="ev-carte" aria-labelledby="rappels-titre">
