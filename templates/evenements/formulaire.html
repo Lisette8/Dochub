@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load evenements_extras static %}
-{% block title %}{% if evenement %}Modifier l'événement{% else %}Nouvel événement{% endif %} — DocHub{% endblock %}
+{% block title %}{% if evenement %}Modifier l'événement{% else %}Nouvel événement{% endif %} — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
 
@@ -8,22 +8,34 @@
 {% with mode_actuel=form.mode.value categorie_actuelle=form.categorie.value %}
 <div class="ev-page ev-form">
   <nav class="ev-fil" aria-label="Fil d'Ariane">
-    <a href="{% url 'evenements:gestion' %}">Gestion des événements</a> <span aria-hidden="true">/</span>
+    <a href="{% url 'evenements:liste' %}">Événements</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'evenements:gestion' %}">Gestion</a> <span aria-hidden="true">›</span>
     {% if evenement %}
-      <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">/</span>
+      <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
       <span aria-current="page">Modifier</span>
     {% else %}
       <span aria-current="page">Nouvel événement</span>
     {% endif %}
   </nav>
 
-  <div class="ev-entete">
+  <header class="ev-ph">
     <div>
-      <div class="ev-surtitre">Événements · Administration</div>
-      <h1>{% if evenement %}Modifier l'événement{% else %}Nouvel événement{% endif %}</h1>
+      <div class="ev-kick">{% if evenement %}Fiche n° EVT-{{ evenement.created_at|date:"Y" }}-{{ evenement.pk|stringformat:"03d" }} · {{ evenement|cycle_libelle }}{% else %}Fiche n° EVT-{{ maintenant|date:"Y" }} · Nouvelle{% endif %}</div>
+      <h1>{% if evenement %}Modifier <em>l'événement</em>{% else %}Nouvel <em>événement</em>{% endif %}</h1>
     </div>
-    {% if evenement %}<span class="ev-pastille {{ evenement|cycle }}">{{ evenement|cycle_libelle }}</span>{% endif %}
-  </div>
+    <div class="ev-ph-actions">
+      <a class="ev-btn secondaire" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Annuler</a>
+      {% if not evenement %}
+        <button type="submit" form="ev-form" name="action" value="brouillon" class="ev-btn secondaire">Enregistrer en brouillon</button>
+        <button type="submit" form="ev-form" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="send" %} Publier l'événement</button>
+      {% elif evenement.est_brouillon %}
+        <button type="submit" form="ev-form" name="action" value="brouillon" class="ev-btn secondaire">Enregistrer le brouillon</button>
+        <button type="submit" form="ev-form" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="send" %} Enregistrer et publier</button>
+      {% else %}
+        <button type="submit" form="ev-form" name="action" value="enregistrer" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer les modifications</button>
+      {% endif %}
+    </div>
+  </header>
 
   {% if form.errors %}
     <div class="ev-erreurs" role="alert" id="ev-erreurs" tabindex="-1">
@@ -47,7 +59,7 @@
     <div class="ev-grille large-droite">
       <div class="ev-col">
         <section class="ev-carte ev-section" aria-labelledby="section-1">
-          <h2 class="ev-section-titre" id="section-1"><span class="ev-section-num" aria-hidden="true">1</span> Informations</h2>
+          <h2 class="ev-section-titre" id="section-1"><span class="ev-section-num" aria-hidden="true">I.</span> Informations</h2>
 
           <div class="ev-champ{% if form.titre.errors %} has-error{% endif %}">
             <label for="{{ form.titre.id_for_label }}">Titre<span class="ev-requis" aria-hidden="true">*</span>
@@ -91,11 +103,14 @@
               </div>
               <div class="ev-couverture-actions">
                 <input type="file" class="ev-couverture-fichier" name="{{ form.image_couverture.html_name }}" id="{{ form.image_couverture.id_for_label }}" accept="image/jpeg,image/png,image/webp" aria-labelledby="couverture-titre">
-                <label class="ev-btn secondaire" for="{{ form.image_couverture.id_for_label }}">{% include "partials/icon.html" with name="image" %} {% if evenement.image_couverture %}Changer l'image{% else %}Choisir une image{% endif %}</label>
                 <span class="ev-couverture-nom" id="ev-couverture-nom"></span>
-                {% if evenement.image_couverture %}
-                  <label class="ev-couverture-retirer"><input type="checkbox" name="{{ form.image_couverture.html_name }}-clear" id="ev-couverture-retirer"> Retirer l'image</label>
-                {% endif %}
+                <span class="ev-couverture-formats">JPG · PNG · WEBP</span>
+                <span class="ev-couverture-boutons">
+                  <label class="ev-btn secondaire petit" for="{{ form.image_couverture.id_for_label }}">{% include "partials/icon.html" with name="image" %} {% if evenement.image_couverture %}Changer{% else %}Choisir une image{% endif %}</label>
+                  {% if evenement.image_couverture %}
+                    <label class="ev-couverture-retirer"><input type="checkbox" name="{{ form.image_couverture.html_name }}-clear" id="ev-couverture-retirer"> Retirer l'image</label>
+                  {% endif %}
+                </span>
               </div>
             </div>
             {% for e in form.image_couverture.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
@@ -103,7 +118,7 @@
         </section>
 
         <section class="ev-carte ev-section" aria-labelledby="section-2">
-          <h2 class="ev-section-titre" id="section-2"><span class="ev-section-num" aria-hidden="true">2</span> Date, lieu et mode</h2>
+          <h2 class="ev-section-titre" id="section-2"><span class="ev-section-num" aria-hidden="true">II.</span> Date, lieu et mode</h2>
 
           <div class="ev-champs-2">
             <div class="ev-champ{% if form.date_evenement.errors %} has-error{% endif %}">
@@ -125,58 +140,61 @@
               {% for radio in form.mode %}
                 <label class="ev-radio ev-mode-carte" for="{{ radio.id_for_label }}">
                   {{ radio.tag }}
-                  <span class="ev-mode-ui">
-                    {% include "partials/icon.html" with name=radio.data.value|icone_mode %}
-                    <span>
-                      <strong>{{ radio.choice_label }}</strong>
-                    </span>
-                  </span>
+                  <span class="ev-mode-ui">{% include "partials/icon.html" with name=radio.data.value|icone_mode %}<strong>{{ radio.choice_label }}</strong></span>
                 </label>
               {% endfor %}
             </div>
             {% for e in form.mode.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
           </fieldset>
 
-          <div class="ev-champ{% if form.lieu.errors %} has-error{% endif %}" id="bloc-lieu"{% if mode_actuel == "EN_LIGNE" %} hidden{% endif %}>
-            <label for="{{ form.lieu.id_for_label }}">Lieu<span class="ev-requis" aria-hidden="true">*</span>
-              <span class="ev-compteur" data-compteur="{{ form.lieu.id_for_label }}" data-max="255">0 / 255</span></label>
-            <div class="ev-lieu-ligne">
-              <div class="ev-champ-icone">{% include "partials/icon.html" with name="pin" %}{{ form.lieu }}</div>
-              <button type="button" class="ev-btn-carte" id="ev-ouvrir-carte" aria-haspopup="dialog" aria-controls="ev-carte-dialog" hidden>{% include "partials/icon.html" with name="map" %}<span>Carte</span></button>
-            </div>
-            {{ form.latitude }}{{ form.longitude }}
-            <div class="ev-lieu-position" id="ev-lieu-position"{% if not form.latitude.value or not form.longitude.value %} hidden{% endif %}>
-              <span class="ev-pastille succes">{% include "partials/icon.html" with name="map" %} Position sur la carte</span>
-              <button type="button" class="ev-lien" id="ev-retirer-position">Retirer</button>
-            </div>
-            {% for e in form.lieu.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
-          </div>
-
-          <div class="ev-champ{% if form.lien_visio.errors %} has-error{% endif %}" id="bloc-visio"{% if mode_actuel == "PRESENTIEL" %} hidden{% endif %}>
-            <label for="{{ form.lien_visio.id_for_label }}">Lien de visioconférence<span class="ev-requis" aria-hidden="true">*</span></label>
-            <div class="ev-champ-icone">{% include "partials/icon.html" with name="video" %}{{ form.lien_visio }}</div>
-            {% for e in form.lien_visio.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
-          </div>
-
           <div class="ev-champ{% if form.planning_hybride.errors %} has-error{% endif %}" id="bloc-planning"{% if mode_actuel != "HYBRIDE" %} hidden{% endif %}>
-            <span class="ev-libelle">Programme hybride : mode de chaque jour<span class="ev-requis" aria-hidden="true">*</span></span>
-            <div id="planning-jours" class="ev-planning"></div>
-            <div class="field-error" id="planning-trop" hidden>Un événement hybride ne peut pas dépasser 31 jours.</div>
-            <div class="ev-planning-raccourcis" id="planning-raccourcis" hidden>
-              <span>Tout mettre en :</span>
-              <button type="button" class="ev-preset" data-tout="PRESENTIEL">Présentiel</button>
-              <button type="button" class="ev-preset" data-tout="EN_LIGNE">En ligne</button>
+            <div class="ev-planning-tete">
+              <span class="ev-libelle">Programme jour par jour<span class="ev-requis" aria-hidden="true">*</span></span>
+              <div class="ev-planning-raccourcis" id="planning-raccourcis" hidden>
+                <button type="button" class="ev-btn secondaire petit ev-preset" data-tout="PRESENTIEL">Tout en présentiel</button>
+                <button type="button" class="ev-btn secondaire petit ev-preset" data-tout="EN_LIGNE">Tout en ligne</button>
+              </div>
             </div>
+            <div id="planning-jours" class="ev-planning"></div>
+            <div class="ev-planning-bilan" id="planning-bilan" hidden>
+              <span class="ev-puce-mode presentiel">{% include "partials/icon.html" with name="pin" %} <span id="planning-nb-presentiel">0</span></span>
+              <span class="ev-puce-mode en-ligne">{% include "partials/icon.html" with name="video" %} <span id="planning-nb-en-ligne">0</span></span>
+            </div>
+            <div class="field-error" id="planning-trop" hidden>Un événement hybride ne peut pas dépasser 31 jours.</div>
             {% for e in form.planning_hybride.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+
+          <div class="ev-champs-lieu">
+            <div class="ev-champ{% if form.lieu.errors %} has-error{% endif %}" id="bloc-lieu"{% if mode_actuel == "EN_LIGNE" %} hidden{% endif %}>
+              <label for="{{ form.lieu.id_for_label }}">Lieu<span class="ev-requis" aria-hidden="true">*</span>
+                <span class="ev-compteur" data-compteur="{{ form.lieu.id_for_label }}" data-max="255">0 / 255</span></label>
+              <div class="ev-lieu-ligne">
+                <div class="ev-champ-icone">{% include "partials/icon.html" with name="pin" %}{{ form.lieu }}</div>
+                <button type="button" class="ev-btn secondaire ev-btn-carte" id="ev-ouvrir-carte" aria-haspopup="dialog" aria-controls="ev-carte-dialog" hidden>{% include "partials/icon.html" with name="map" %}<span>Carte</span></button>
+              </div>
+              {{ form.latitude }}{{ form.longitude }}
+              <div class="ev-lieu-position" id="ev-lieu-position"{% if not form.latitude.value or not form.longitude.value %} hidden{% endif %}>
+                <span class="ev-lieu-position-texte">{% include "partials/icon.html" with name="check" %} Position sur la carte</span>
+                <span aria-hidden="true">·</span>
+                <button type="button" class="ev-lien" id="ev-retirer-position">Retirer</button>
+              </div>
+              {% for e in form.lieu.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+            </div>
+
+            <div class="ev-champ{% if form.lien_visio.errors %} has-error{% endif %}" id="bloc-visio"{% if mode_actuel == "PRESENTIEL" %} hidden{% endif %}>
+              <label for="{{ form.lien_visio.id_for_label }}">Lien de visioconférence<span class="ev-requis" aria-hidden="true">*</span></label>
+              <div class="ev-champ-icone">{% include "partials/icon.html" with name="video" %}{{ form.lien_visio }}</div>
+              {% for e in form.lien_visio.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+            </div>
           </div>
         </section>
 
         <section class="ev-carte ev-section" aria-labelledby="section-3">
-          <h2 class="ev-section-titre" id="section-3"><span class="ev-section-num" aria-hidden="true">3</span> Inscriptions</h2>
+          <h2 class="ev-section-titre" id="section-3"><span class="ev-section-num" aria-hidden="true">III.</span> Inscriptions</h2>
 
           <div class="ev-capacite">
             <div class="ev-champ{% if form.capacite.errors %} has-error{% endif %}">
-              <label for="{{ form.capacite.id_for_label }}">Capacité (places)<span class="ev-requis" aria-hidden="true">*</span></label>
+              <label for="{{ form.capacite.id_for_label }}">Capacité<span class="ev-requis" aria-hidden="true">*</span></label>
               <div class="ev-capacite-ligne">
                 <div class="ev-stepper">
                   <button type="button" class="ev-step" data-pas="-1" aria-label="Retirer une place">{% include "partials/icon.html" with name="minus" %}</button>
@@ -190,8 +208,8 @@
                   <button type="button" class="ev-preset" data-valeur="50">50</button>
                   <button type="button" class="ev-preset" data-valeur="100">100</button>
                 </div>
+                <label class="ev-interrupteur" for="{{ form.capacite_illimitee.id_for_label }}">{{ form.capacite_illimitee }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> Capacité illimitée</label>
               </div>
-              <label class="ev-interrupteur" for="{{ form.capacite_illimitee.id_for_label }}">{{ form.capacite_illimitee }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> Capacité illimitée</label>
               {% for e in form.capacite.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
           </div>
@@ -200,11 +218,11 @@
         <div class="ev-form-actions">
           <a class="ev-btn secondaire" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Fermer</a>
           {% if not evenement %}
-            <button type="submit" name="action" value="brouillon" class="ev-btn secondaire">{% include "partials/icon.html" with name="edit" %} Enregistrer en brouillon</button>
-            <button type="submit" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="check" %} Publier l'événement</button>
+            <button type="submit" name="action" value="brouillon" class="ev-btn secondaire">Enregistrer en brouillon</button>
+            <button type="submit" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="send" %} Publier l'événement</button>
           {% elif evenement.est_brouillon %}
-            <button type="submit" name="action" value="brouillon" class="ev-btn secondaire">{% include "partials/icon.html" with name="edit" %} Enregistrer le brouillon</button>
-            <button type="submit" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer et publier</button>
+            <button type="submit" name="action" value="brouillon" class="ev-btn secondaire">Enregistrer le brouillon</button>
+            <button type="submit" name="action" value="publier" class="ev-btn">{% include "partials/icon.html" with name="send" %} Enregistrer et publier</button>
           {% else %}
             <button type="submit" name="action" value="enregistrer" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer les modifications</button>
           {% endif %}
@@ -212,65 +230,63 @@
       </div>
 
       <aside class="ev-col" aria-label="Cycle de vie et aperçu">
-        <section class="ev-carte">
-          <div class="ev-carte-entete" style="margin-bottom:16px">
-            <h2>Cycle de vie</h2>
-            {% if evenement %}<span class="ev-pastille {{ evenement|cycle }}">{{ evenement|cycle_libelle }}</span>{% else %}<span class="ev-pastille brouillon">Nouveau</span>{% endif %}
-          </div>
+        <section class="ev-carte ev-carte-mini">
+          <div class="ev-kick-gris">Cycle de vie</div>
           {% if evenement %}{% with e=evenement|cycle %}
             {% if e == "annule" %}
               <div class="ev-alerte annule">{% include "partials/icon.html" with name="ban" %}<div>Événement annulé{% if evenement.motif_annulation %} : {{ evenement.motif_annulation }}{% endif %}. Rétablissez-le depuis sa fiche.</div></div>
             {% else %}
-              <ol class="ev-cycle-vertical">
-                <li class="{% if e == 'brouillon' %}actuel{% else %}fait{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>Brouillon</strong></div></li>
-                <li class="{% if e == 'publie' %}actuel{% elif e != 'brouillon' %}fait{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>Publié</strong></div></li>
-                <li class="{% if e == 'complet' %}actuel{% elif e != 'brouillon' and e != 'publie' and evenement.est_complet %}fait{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>Complet</strong></div></li>
-                <li class="{% if e == 'termine' or e == 'encours' %}actuel{% endif %}"><span class="rond" aria-hidden="true"></span><div><strong>{% if e == 'encours' %}En cours{% else %}Terminé{% endif %}</strong></div></li>
+              <ol class="ev-cycle-coches">
+                <li class="fait"><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Créé</strong>{% if e == 'brouillon' %}<span class="ev-tampon m">Brouillon</span>{% endif %}</li>
+                <li class="{% if e != 'brouillon' %}fait{% endif %}"><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Publié</strong>{% if e == 'publie' %}<span class="ev-tampon v">Actuel</span>{% endif %}</li>
+                <li class="{% if e == 'complet' or evenement.est_complet and e != 'brouillon' %}fait{% endif %}"><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Complet</strong>{% if e == 'complet' %}<span class="ev-tampon r">Actuel</span>{% endif %}</li>
+                <li class="{% if e == 'termine' %}fait{% endif %}"><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>{% if e == 'encours' %}En cours{% else %}Terminé{% endif %}</strong>{% if e == 'encours' %}<span class="ev-tampon b">Actuel</span>{% endif %}</li>
               </ol>
             {% endif %}
           {% endwith %}{% else %}
-            <ol class="ev-cycle-vertical">
-              <li class="actuel"><span class="rond" aria-hidden="true"></span><div><strong>Brouillon</strong></div></li>
-              <li><span class="rond" aria-hidden="true"></span><div><strong>Publié</strong></div></li>
-              <li><span class="rond" aria-hidden="true"></span><div><strong>Complet</strong></div></li>
-              <li><span class="rond" aria-hidden="true"></span><div><strong>Terminé</strong></div></li>
+            <ol class="ev-cycle-coches">
+              <li class="fait"><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Créé</strong><span class="ev-tampon m">Brouillon</span></li>
+              <li><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Publié</strong></li>
+              <li><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Complet</strong></li>
+              <li><span class="rond" aria-hidden="true">{% include "partials/icon.html" with name="check" %}</span><strong>Terminé</strong></li>
             </ol>
           {% endif %}
         </section>
 
-        <section class="ev-carte" aria-labelledby="apercu-titre">
-          <h2 class="ev-apercu-titre" id="apercu-titre">Aperçu côté utilisateur</h2>
+        <section class="ev-carte ev-carte-mini">
+          <div class="ev-kick-gris">Prêt à publier</div>
+          <ul class="ev-pret">
+            <li data-pret="titre">Titre {% include "partials/icon.html" with name="check" %}</li>
+            <li data-pret="description">Description {% include "partials/icon.html" with name="check" %}</li>
+            <li data-pret="dates">Dates {% include "partials/icon.html" with name="check" %}</li>
+            <li data-pret="lieu">Lieu {% include "partials/icon.html" with name="check" %}</li>
+            <li data-pret="capacite">Capacité {% include "partials/icon.html" with name="check" %}</li>
+          </ul>
+        </section>
+
+        <section class="ev-apercu" aria-labelledby="apercu-titre">
+          <h2 class="ev-kick-gris" id="apercu-titre">Aperçu côté utilisateur</h2>
           <div aria-hidden="true">
-            <article class="ev-evt-carte cat-{{ categorie_actuelle|lower|default:'autre' }}" id="ap-billet">
-              <span class="ev-evt-visuel">
+            <article class="ev-ticket cat-{{ categorie_actuelle|lower|default:'autre' }}" id="ap-billet">
+              <div class="ev-ticket-sur"><span class="ev-ticket-cat" id="ap-cat"><span id="ap-cat-texte">Catégorie</span></span></div>
+              <span class="ev-ticket-visuel">
                 <span class="ev-couverture">
+                  <svg class="ev-couverture-motif" viewBox="0 0 230 230" fill="none" stroke="#FBF8F1" stroke-width="2" focusable="false"><circle cx="115" cy="115" r="30"/><circle cx="115" cy="115" r="52"/><circle cx="115" cy="115" r="74"/><circle cx="115" cy="115" r="96"/><circle cx="115" cy="115" r="112"/></svg>
+                  <span class="ev-couverture-glyphe">{% for code, libelle in form.fields.categorie.choices %}{% if code %}<span data-glyphe="{{ code }}"{% if code != categorie_actuelle %} hidden{% endif %}>{% include "evenements/_glyphe.html" with name=code|lower taille=36 trait="1.4" %}</span>{% endif %}{% endfor %}</span>
                   <img id="ap-image"{% if evenement.image_couverture %} src="{{ evenement.image_couverture.url }}"{% else %} hidden{% endif %} alt="">
-                  <svg class="ev-couverture-motif" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" focusable="false">
-                    <circle cx="330" cy="40" r="70" fill="#fff" fill-opacity=".10"/>
-                    <circle cx="60" cy="200" r="90" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1.5" stroke-dasharray="5 9"/>
-                    <rect x="230" y="96" width="120" height="120" rx="26" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="2"/>
-                    <path d="M150 30v40M130 50h40" stroke="#fff" stroke-opacity=".35" stroke-width="2" stroke-linecap="round"/>
-                    <circle cx="380" cy="170" r="8" fill="#fff" fill-opacity=".45"/>
-                  </svg>
-                </span>
-                <span class="ev-evt-date">
-                  <span class="j" id="ap-jsem">—</span>
-                  <span class="n" id="ap-jour">--</span>
-                  <span class="m" id="ap-mois">MOIS</span>
+                  <span class="ev-couverture-cote">{% if evenement %}EVT-{{ evenement.created_at|date:"Y" }}-{{ evenement.pk|stringformat:"03d" }}{% else %}EVT-{{ maintenant|date:"Y" }}{% endif %}</span>
                 </span>
               </span>
-              <div class="ev-evt-corps">
-                <div class="ev-pastilles">
-                  <span class="ev-pastille cat" id="ap-cat"><span class="ev-point"></span><span id="ap-cat-texte">Catégorie</span></span>
-                  <span class="ev-pastille mode" id="ap-mode">Présentiel</span>
-                </div>
+              <div class="ev-ticket-corps">
+                <div class="ev-ticket-date" id="ap-date">Date à définir</div>
                 <h3 id="ap-titre" class="ev-placeholder">Titre de l'événement</h3>
-                <div class="ev-meta">
-                  <span>{% include "partials/icon.html" with name="clock" %} <span id="ap-date">Date à définir</span></span>
-                  <span>{% include "partials/icon.html" with name="pin" %} <span id="ap-lieu">Lieu à définir</span></span>
-                  <span>{% include "partials/icon.html" with name="users" %} <strong id="ap-places">Capacité à définir</strong></span>
-                </div>
-                <span class="ev-btn petit">Je participe</span>
+                <div class="ev-ticket-lieu">{% include "partials/icon.html" with name="pin" %} <span id="ap-lieu">Lieu à définir</span> · <span id="ap-mode">Présentiel</span></div>
+                <div class="ev-places"><span class="ev-jauge"><span style="width:0%"></span></span><span class="ev-jauge-legende"><span>0 / –</span><strong id="ap-places">Capacité à définir</strong></span></div>
+              </div>
+              <div class="ev-perfo"></div>
+              <div class="ev-ticket-pied">
+                <span class="ev-rel"><span id="ap-jsem">—</span> <span id="ap-jour">--</span> <span id="ap-mois">MOIS</span></span>
+                <span class="ev-btn petit">+ Je participe</span>
               </div>
             </article>
           </div>
@@ -283,8 +299,8 @@
           </div>
         {% endif %}
 
-        <section class="ev-carte">
-          <h2>Renseigné automatiquement</h2>
+        <section class="ev-carte ev-carte-mini">
+          <div class="ev-kick-gris">Renseigné automatiquement</div>
           <dl class="info-list">
             <div><dt>Créé par</dt><dd>{% if evenement %}{% if evenement.cree_par %}{{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}{% else %}—{% endif %}{% else %}{{ user.get_full_name|default:user.email }}{% endif %}</dd></div>
             <div><dt>Créé le</dt><dd>{% if evenement %}{{ evenement.created_at|date:"d/m/Y · H:i" }}{% else %}{{ maintenant|date:"d/m/Y · H:i" }}{% endif %}</dd></div>
@@ -297,22 +313,26 @@
 
   <dialog class="ev-carte-dialog" id="ev-carte-dialog" aria-labelledby="ev-carte-titre">
     <div class="ev-carte-dialog-tete">
-      <h2 id="ev-carte-titre">{% include "partials/icon.html" with name="map" %} Choisir le lieu</h2>
+      <h2 id="ev-carte-titre">Choisir le lieu</h2>
       <button type="button" class="ev-btn secondaire icone" data-fermer-carte aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
     </div>
-    {% if google_maps_cle %}
-      <div class="ev-carte-recherche" id="ev-carte-recherche"></div>
-    {% else %}
-      <form class="ev-carte-recherche" id="ev-carte-form" role="search">
-        <div class="ev-champ-icone">
-          {% include "partials/icon.html" with name="search" %}
-          <input type="search" id="ev-carte-saisie" placeholder="Rechercher un lieu, une adresse" aria-label="Rechercher un lieu" autocomplete="off">
-        </div>
-        <button type="submit" class="ev-btn">Rechercher</button>
-      </form>
-      <ul class="ev-carte-resultats" id="ev-carte-resultats" hidden></ul>
-    {% endif %}
-    <div class="ev-carte-map" id="ev-carte-map" role="application" aria-label="Carte"></div>
+    <div class="ev-carte-dialog-corps">
+      <div class="ev-carte-dialog-gauche">
+        {% if google_maps_cle %}
+          <div class="ev-carte-recherche" id="ev-carte-recherche"></div>
+        {% else %}
+          <form class="ev-carte-recherche" id="ev-carte-form" role="search">
+            <div class="ev-champ-icone">
+              {% include "partials/icon.html" with name="search" %}
+              <input type="search" id="ev-carte-saisie" placeholder="Rechercher un lieu, une adresse" aria-label="Rechercher un lieu" autocomplete="off">
+            </div>
+            <button type="submit" class="ev-btn petit">Rechercher</button>
+          </form>
+          <ul class="ev-carte-resultats" id="ev-carte-resultats" hidden></ul>
+        {% endif %}
+      </div>
+      <div class="ev-carte-map" id="ev-carte-map" role="application" aria-label="Carte"></div>
+    </div>
     <div class="ev-carte-pied">
       <p class="ev-carte-choix" id="ev-carte-choix" aria-live="polite"></p>
       <p class="ev-carte-erreur" id="ev-carte-erreur" role="alert" hidden>{% include "partials/icon.html" with name="alert" %} <span id="ev-carte-erreur-texte">La carte n'a pas pu être chargée.</span></p>
@@ -408,31 +428,53 @@
         var libelle = document.createElement("span");
         libelle.className = "ev-planning-jour";
         libelle.id = "jour-libelle-" + cle;
-        libelle.textContent = JOURS[d.getDay()] + " " + String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+        libelle.textContent = JOURS[d.getDay()].charAt(0).toUpperCase() + JOURS[d.getDay()].slice(1) + " " + d.getDate() + " " + d.toLocaleDateString("fr-FR", {month: "short"});
         ligne.setAttribute("aria-labelledby", libelle.id);
+        var ephem = document.createElement("span");
+        ephem.className = "ev-ephem petit";
+        ephem.setAttribute("aria-hidden", "true");
+        var ephemMois = document.createElement("i");
+        ephemMois.textContent = MOIS[d.getMonth()];
+        var ephemJour = document.createElement("b");
+        ephemJour.textContent = d.getDate();
+        ephem.appendChild(ephemMois);
+        ephem.appendChild(ephemJour);
+        ligne.appendChild(ephem);
         ligne.appendChild(libelle);
         var choix = document.createElement("div");
         choix.className = "ev-planning-choix";
         MODES_JOUR.forEach(function (m) {
           var label = document.createElement("label");
-          label.className = "ev-radio ev-radio-sm";
+          label.className = "ev-radio ev-radio-sm mode-" + m[0].toLowerCase();
           var input = document.createElement("input");
           input.type = "radio";
           input.name = "jour_" + cle;
           input.value = m[0];
           input.checked = planning[cle] === m[0];
           label.appendChild(input);
-          label.appendChild(document.createTextNode(" " + m[1]));
+          var texte = document.createElement("span");
+          texte.textContent = m[1];
+          label.appendChild(texte);
           choix.appendChild(label);
         });
         ligne.appendChild(choix);
         conteneur.appendChild(ligne);
       });
+      bilanPlanning();
     }
+    function bilanPlanning() {
+      var p = form.querySelectorAll('#planning-jours input[value="PRESENTIEL"]:checked').length;
+      var l = form.querySelectorAll('#planning-jours input[value="EN_LIGNE"]:checked').length;
+      $("planning-bilan").hidden = !(p || l);
+      $("planning-nb-presentiel").textContent = p + " jour" + (p > 1 ? "s" : "") + " en présentiel";
+      $("planning-nb-en-ligne").textContent = l + " jour" + (l > 1 ? "s" : "") + " en ligne";
+    }
+    $("planning-jours").addEventListener("change", bilanPlanning);
     form.querySelectorAll("[data-tout]").forEach(function (b) {
       b.addEventListener("click", function () {
         form.querySelectorAll('#planning-jours input[value="' + b.dataset.tout + '"]').forEach(function (r) { r.checked = true; });
         memoriserPlanning();
+        bilanPlanning();
       });
     });
 
@@ -459,7 +501,8 @@
       var c = categorieCochee(), libelleCat = c ? c.dataset.libelle : "Catégorie";
       if (c && c.value === "AUTRE" && categorieAutre.value.trim()) { libelleCat = categorieAutre.value.trim(); }
       $("ap-cat-texte").textContent = libelleCat;
-      $("ap-billet").className = "ev-evt-carte cat-" + (c ? c.value.toLowerCase() : "autre");
+      $("ap-billet").className = "ev-ticket cat-" + (c ? c.value.toLowerCase() : "autre");
+      $("ap-billet").querySelectorAll("[data-glyphe]").forEach(function (g) { g.hidden = g.dataset.glyphe !== (c ? c.value : "AUTRE"); });
 
       var d = debut.value ? new Date(debut.value) : null;
       if (d && !isNaN(d)) {
@@ -482,6 +525,16 @@
         b.setAttribute("aria-pressed", actif ? "true" : "false");
       });
       cap.disabled = illimitee.checked;
+
+      var desc = champ("description"), visio = champ("lien_visio");
+      var pret = {
+        titre: !!t,
+        description: !!(desc && desc.value.trim()),
+        dates: !!(debut.value && fin.value),
+        lieu: mode === "EN_LIGNE" ? !!(visio && visio.value.trim()) : (!!lieu.value.trim() && (mode !== "HYBRIDE" || !!(visio && visio.value.trim()))),
+        capacite: illimitee.checked || n > 0
+      };
+      document.querySelectorAll("[data-pret]").forEach(function (li) { li.classList.toggle("ok", !!pret[li.dataset.pret]); });
     }
 
     form.querySelectorAll(".ev-step").forEach(function (b) {

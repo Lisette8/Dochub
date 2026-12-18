@@ -1,0 +1,1 @@
+{% load evenements_extras %}<span class="ev-ephem{% if petit %} petit{% endif %}" aria-hidden="true"><i>{{ date|mois_court|default:"—" }}</i><b>{{ date|date:"j"|default:"–" }}</b>{% if not petit %}<s>{{ date|jour_court|cut:"."|default:"" }}</s>{% endif %}</span>

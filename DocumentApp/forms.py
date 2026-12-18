@@ -42,7 +42,7 @@ class AdminDocumentForm(forms.ModelForm):
         }
         widgets = {
             "titreDocument": forms.TextInput(attrs={
-                "placeholder": "Ex : Spécifications techniques DocHub v2...",
+                "placeholder": "Ex : Spécifications techniques Insight Hub v2...",
                 "autofocus": True,
             }),
             "thematique": forms.Select(),

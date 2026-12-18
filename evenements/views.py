@@ -517,6 +517,10 @@ def notifications(request):
     return render(request, "evenements/notifications.html", {
         "notifications": liste_notifs,
         "nb_non_lues": sum(1 for n in liste_notifs if not n.lue),
+        "prochains_rappels": (Participation.objects.filter(
+            utilisateur=request.user, statut=S.CONFIRMEE, evenement__statut=Evenement.Statut.PUBLIE,
+            evenement__date_evenement__gte=timezone.now())
+            .select_related("evenement").order_by("evenement__date_evenement")[:3]),
     })
 
 
@@ -569,12 +573,13 @@ def inscription(request, pk):
 
     titre = participation.evenement.titre
     if participation.est_confirmee:
-        messages.success(request, f"Inscription confirmée à « {titre} ».")
+        messages.success(request, f"Inscription confirmée à « {titre} ».", extra_tags="notif")
     else:
         messages.info(
             request,
             f"« {titre} » est complet : vous êtes {_ordinal(participation.position_attente)} sur la "
             "liste d'attente. Vous serez prévenu si une place se libère.",
+            extra_tags="notif",
         )
     return redirect(retour)
 
@@ -595,11 +600,11 @@ def desinscription(request, pk):
     if ancien is None:
         messages.error(request, "Vous n'étiez pas inscrit à cet événement.")
     elif ancien == S.LISTE_ATTENTE:
-        messages.success(request, f"Vous avez quitté la liste d'attente de « {evenement.titre} ».")
+        messages.success(request, f"Vous avez quitté la liste d'attente de « {evenement.titre} ».", extra_tags="notif")
     elif ancien == S.PROPOSEE:
-        messages.success(request, f"Place refusée : elle est proposée à la personne suivante.")
+        messages.success(request, f"Place refusée : elle est proposée à la personne suivante.", extra_tags="notif")
     else:
-        messages.success(request, f"Votre inscription à « {evenement.titre} » a été annulée.")
+        messages.success(request, f"Votre inscription à « {evenement.titre} » a été annulée.", extra_tags="notif")
     return redirect(retour)
 
 
@@ -617,7 +622,8 @@ def confirmer_place(request, pk):
     except inscriptions.InscriptionImpossible as erreur:
         messages.error(request, str(erreur))
         return redirect(retour)
-    messages.success(request, f"Place confirmée : vous êtes inscrit à « {participation.evenement.titre} ».")
+    messages.success(request, f"Place confirmée : vous êtes inscrit à « {participation.evenement.titre} ».",
+                     extra_tags="notif")
     return redirect(retour)
 
 
@@ -1013,6 +1019,23 @@ def export_participants(request, pk, format):
     reponse = HttpResponse(contenu, content_type=TYPES_EXPORT[format])
     reponse["Content-Disposition"] = f'attachment; filename="{_nom_fichier(evenement, format)}"'
     return reponse
+
+
+@admin_required
+def imprimer_participants(request, pk):
+    evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
+    qs, recherche, presence = _participants_filtres(request, evenement)
+    participants_liste = list(qs)
+    attente = list(_liste_attente(evenement))
+    return render(request, "evenements/participants_impression.html", {
+        "evenement": evenement,
+        "participants": participants_liste,
+        "attente": attente,
+        "nb_presents": sum(1 for p in participants_liste if p.present),
+        "filtre_libelle": FILTRES_PRESENCE[presence],
+        "recherche": recherche,
+        "maintenant": timezone.now(),
+    })
 
 
 @admin_required

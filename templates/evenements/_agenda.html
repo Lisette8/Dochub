@@ -1,4 +1,47 @@
-{% load evenements_extras %}{% lien_google_agenda evt as lien_google %}<div class="ev-agenda{% if compact %} compact{% endif %}" role="group" aria-label="Ajouter « {{ evt.titre }} » à mon agenda">
-  <a class="ev-btn secondaire{% if compact %} petit{% endif %}" href="{{ lien_google }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="calendar-plus" %} Google Agenda</a>
-  <a class="ev-btn secondaire{% if compact %} petit{% endif %}" href="{% url 'evenements:ics' evt.pk %}" download>{% include "partials/icon.html" with name="download" %} Outlook, Apple (.ics)</a>
+{% load evenements_extras %}{% lien_google_agenda evt as lien_google %}{% if compact %}<button type="button" class="ev-btn secondaire petit{% if icone_seule %} icone{% endif %}" data-ev-ouvrir="ev-agenda-{{ evt.pk }}" aria-haspopup="dialog"{% if icone_seule %} aria-label="Ajouter à mon agenda"{% endif %}>{% include "partials/icon.html" with name="calendar" %}{% if not icone_seule %} Agenda{% endif %}</button>
+{% else %}<div class="ev-agenda" role="group" aria-label="Ajouter « {{ evt.titre }} » à mon agenda">
+  <a class="ev-btn secondaire petit" href="{{ lien_google }}" target="_blank" rel="noopener">{% include "evenements/_glyphe.html" with name="globe" taille=15 %} Google</a>
+  <a class="ev-btn secondaire petit" href="{% url 'evenements:ics' evt.pk %}" download>{% include "partials/icon.html" with name="download" %} Outlook · .ics</a>
 </div>
+<button type="button" class="ev-lien ev-agenda-plus" data-ev-ouvrir="ev-agenda-{{ evt.pk }}" aria-haspopup="dialog">Toutes les options</button>
+{% endif %}<dialog class="ev-dialog ev-agenda-dialog" id="ev-agenda-{{ evt.pk }}" aria-labelledby="ev-agenda-titre-{{ evt.pk }}">
+  <div class="ev-dialog-tete">
+    <div>
+      <h2 id="ev-agenda-titre-{{ evt.pk }}">Ajouter à mon agenda</h2>
+    </div>
+    <button type="button" class="ev-btn icone petit" data-ev-fermer aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
+  </div>
+  <div class="ev-agenda-corps">
+    <div class="ev-agenda-options">
+      <a class="ev-agenda-option principale" href="{{ lien_google }}" target="_blank" rel="noopener">
+        <span class="ev-agenda-ic">{% include "evenements/_glyphe.html" with name="globe" %}</span>
+        <span><strong>Google Agenda</strong><small>Ouvre Google Agenda</small></span>
+        {% include "partials/icon.html" with name="chevron-right" %}
+      </a>
+      <a class="ev-agenda-option" href="{% url 'evenements:ics' evt.pk %}" download>
+        <span class="ev-agenda-ic">{% include "partials/icon.html" with name="download" %}</span>
+        <span><strong>Outlook, Apple Calendrier</strong><small>Fichier .ics</small></span>
+        {% include "partials/icon.html" with name="chevron-right" %}
+      </a>
+      <button type="button" class="ev-agenda-option" data-copier-lien data-lien="{% url 'evenements:detail' evt.pk %}" aria-describedby="ev-agenda-copie-{{ evt.pk }}" hidden>
+        <span class="ev-agenda-ic">{% include "partials/icon.html" with name="link" %}</span>
+        <span><strong>Copier le lien de l'événement</strong><small>{{ request.get_host }}{% url 'evenements:detail' evt.pk %}</small></span>
+        {% include "partials/icon.html" with name="chevron-right" %}
+      </button>
+      <span class="ev-copie-ok" id="ev-agenda-copie-{{ evt.pk }}" role="status" aria-live="polite"></span>
+    </div>
+    {% with a=evt|apercu_agenda %}{% if a %}
+      <div class="ev-agenda-apercu {{ evt|couleur }}" aria-hidden="true">
+        <div class="ev-agenda-apercu-tete"><strong>{{ evt.date_evenement|date:"l j F"|capfirst }}</strong><span class="ev-kick">Aperçu</span></div>
+        <div class="ev-agenda-grille" style="--lignes: {{ a.heures|length }}">
+          {% for h in a.heures %}<span class="ev-agenda-heure" style="grid-row: {{ forloop.counter }}">{{ h }}</span>{% endfor %}
+          <div class="ev-agenda-bloc" style="grid-row: {{ a.ligne }} / span {{ a.lignes }}">
+            <strong>{{ evt.titre }}</strong>
+            <small>{{ evt|horaire }}{% if evt.lieu %} · {{ evt.lieu }}{% endif %}</small>
+            <small>{% include "partials/icon.html" with name="bell" %} 1 jour avant</small>
+          </div>
+        </div>
+      </div>
+    {% endif %}{% endwith %}
+  </div>
+</dialog>

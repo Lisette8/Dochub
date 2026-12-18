@@ -1,43 +1,32 @@
 {% extends "base.html" %}
 {% load evenements_extras %}
-{% block title %}Supprimer l'événement — DocHub{% endblock %}
+{% block title %}Supprimer l'événement — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
 
 {% block content %}
 <div class="ev-page">
   <nav class="ev-fil" aria-label="Fil d'Ariane">
-    <a href="{% url 'evenements:gestion' %}">Gestion des événements</a> <span aria-hidden="true">/</span>
-    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">/</span>
+    <a href="{% url 'evenements:gestion' %}">Gestion</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
     <span aria-current="page">Supprimer</span>
   </nav>
 
-  <div class="ev-entete">
-    <div>
-      <div class="ev-surtitre">Événements · Administration</div>
-      <h1>Supprimer l'événement</h1>
+  <section class="ev-acte" aria-labelledby="acte-titre">
+    <div class="ev-acte-tete">
+      <span class="ev-acte-ic" aria-hidden="true">{% include "partials/icon.html" with name="trash" %}</span>
+      <div>
+        <h1 id="acte-titre">Supprimer l'événement</h1>
+        <p>{{ evenement.titre }} · {{ evenement.date_evenement|date_courte|lower }}{% if evenement.date_evenement %} · {{ evenement.date_evenement|time:"H:i" }}{% endif %}</p>
+      </div>
+      <span class="ev-tampon n droit">Définitif</span>
     </div>
-  </div>
 
-  <section class="ev-carte" style="max-width: 680px; display: flex; flex-direction: column; gap: 16px">
-    <article class="ev-billet sur-carte {{ evenement|couleur }}{% if evenement.est_annule %} est-annule{% elif not evenement.est_a_venir %} est-passe{% endif %}">
-      <div class="ev-talon" aria-hidden="true">
-        <span class="j">{{ evenement.date_evenement|jour_court }}</span>
-        <span class="n">{{ evenement.date_evenement|date:"j"|default:"–" }}</span>
-        <span class="m">{{ evenement.date_evenement|mois_court }}</span>
-      </div>
-      <div class="ev-billet-corps">
-        <div class="ev-pastilles">
-          <span class="ev-pastille cat {{ evenement|couleur }}"><span class="ev-point" aria-hidden="true"></span>{{ evenement.categorie_libelle }}</span>
-          <span class="ev-pastille {{ evenement|cycle }}">{{ evenement|cycle_libelle }}</span>
-        </div>
-        <h3>{{ evenement.titre }}</h3>
-        <div class="ev-meta">
-          <span>{% include "partials/icon.html" with name="calendar" %} {{ evenement.date_evenement|date:"l j F Y"|capfirst|default:"Date à définir" }} · {{ evenement|horaire }}</span>
-          <span>{% include "partials/icon.html" with name="pin" %} {{ evenement.lieu|default:"Lieu à définir" }}</span>
-        </div>
-      </div>
-    </article>
+    <div class="ev-acte-chiffres">
+      <div><strong>{{ evenement.nombre_participants }}</strong><span class="ev-kick">Inscrit{{ evenement.nombre_participants|pluralize }}</span></div>
+      <div><strong>{{ evenement.nombre_en_attente }}</strong><span class="ev-kick">En attente</span></div>
+      <div><strong>{% if evenement.est_a_venir and not evenement.est_annule %}{{ evenement.nombre_participants|add:evenement.nombre_en_attente }}{% else %}0{% endif %}</strong><span class="ev-kick">Prévenus</span></div>
+    </div>
 
     <div class="ev-alerte annule" role="alert">
       {% include "partials/icon.html" with name="alert" %}
@@ -53,8 +42,8 @@
 
     <form method="post" class="ev-form-actions">
       {% csrf_token %}
-      <a class="ev-btn secondaire" href="{% url 'evenements:detail' evenement.pk %}">Annuler</a>
-      <button type="submit" class="ev-btn danger">{% include "partials/icon.html" with name="trash" %} Oui, supprimer</button>
+      <a class="ev-btn secondaire" href="{% url 'evenements:detail' evenement.pk %}">Retour</a>
+      <button type="submit" class="ev-btn rouge">{% include "partials/icon.html" with name="trash" %} Supprimer définitivement</button>
     </form>
   </section>
 </div>

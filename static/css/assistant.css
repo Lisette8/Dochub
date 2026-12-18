@@ -1,0 +1,123 @@
+.dochub-assistant {
+  --lg-ink: #FBF8F1; --lg-paper: #121735; --lg-blue: #8C9BFF; --lg-red: #D0463E;
+  position: relative;
+  padding: 26px 26px 22px;
+  min-width: 0;
+  margin: 0 0 20px;
+  overflow-wrap: anywhere;
+  color: #E7E9F7;
+  background-color: var(--nuit);
+  background-image: radial-gradient(rgba(140, 155, 255, .14) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  border: 1px solid #0D1129;
+  border-radius: 12px;
+  box-shadow: 0 24px 50px -30px rgba(18, 23, 53, .7);
+}
+.dochub-assistant-page-head { margin-bottom: 22px; }
+.dochub-assistant__thread { min-width: 0; min-height: 110px; }
+.dochub-assistant__loading { min-height: 80px; color: #B9C3FF; display: flex; flex-direction: column; justify-content: center; }
+.dochub-assistant__loading-note { margin: 10px 0; font: 500 .76rem/1.5 var(--mono); letter-spacing: .06em; color: #B9C3FF; }
+.dochub-assistant__replies { display: grid; gap: 18px; }
+.dochub-assistant__reply { min-width: 0; }
+.dochub-assistant__summary {
+  margin: 0 0 14px; font: 500 .74rem/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #B9C3FF;
+}
+.dochub-assistant__answer-section {
+  border: 0;
+  border-top: 3px solid var(--bleu);
+  border-radius: 8px;
+  background: var(--velin);
+  color: var(--encre);
+  padding: 20px 22px;
+  margin: 0 0 14px;
+  box-shadow: 0 18px 36px -24px rgba(0, 0, 0, .6);
+}
+.dochub-assistant__answer-title { margin: 0 0 10px; color: var(--encre); font-family: var(--serif); font-weight: 600; }
+.dochub-assistant__featured { font-size: 1.04rem; line-height: 1.6; }
+.dochub-assistant__excerpt {
+  color: var(--encre);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 9px 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--kraft);
+  line-height: 1.6;
+}
+.dochub-assistant__excerpt mark {
+  color: var(--encre);
+  background: rgba(35, 56, 168, .14);
+  box-shadow: inset 0 -2px 0 var(--bleu);
+  font-weight: 700;
+  padding: 0 2px;
+}
+.dochub-assistant__source {
+  margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--ligne2);
+  color: var(--muted); font: 500 .74rem/1.5 var(--mono); letter-spacing: .04em;
+}
+.dochub-assistant__source a { margin-left: 6px; font-weight: 600; color: var(--bleu); }
+.dochub-assistant__others {
+  border: 1px solid var(--ligne2);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-top: 16px;
+  background: var(--papier);
+}
+.dochub-assistant__others > summary { cursor: pointer; font-weight: 600; color: var(--encre); }
+.dochub-assistant__other-passage { border-top: 1px dashed var(--ligne2); margin-top: 14px; padding-top: 8px; }
+.dochub-assistant__other-title { font-size: 1rem; margin: 8px 0; font-family: var(--serif); }
+.dochub-assistant__attribution { color: #9AA3D6; font: 500 .7rem/1.5 var(--mono); letter-spacing: .06em; margin: 14px 0 0; }
+.dochub-assistant__empty-message, .dochub-assistant__error { color: #FBF8F1; font-weight: 600; }
+.dochub-assistant__error { color: #F2B8B2; }
+.dochub-assistant__empty-tip { color: #B9C3FF; }
+.dochub-assistant__examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.dochub-assistant__example {
+  border: 1px solid rgba(185, 195, 255, .35);
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, .04);
+  color: #DDE2FF;
+  font: inherit;
+  font-size: .88rem;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.dochub-assistant__example:hover { background: rgba(140, 155, 255, .16); border-color: #8C9BFF; }
+.dochub-assistant__form {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  border-top: 1px solid rgba(185, 195, 255, .18);
+  padding-top: 18px;
+  margin-top: 20px;
+}
+.dochub-assistant__form textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  max-height: 180px;
+  resize: vertical;
+  border: 1px solid rgba(185, 195, 255, .3);
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: var(--encre);
+  background: var(--velin);
+  font: inherit;
+}
+.dochub-assistant__form textarea::placeholder { color: var(--muet2); }
+.dochub-assistant__form .btn { background: var(--bleu); border-color: var(--bleu); color: #fff; min-height: 50px; }
+.dochub-assistant__form .btn:hover { background: #3A4FC4; border-color: #3A4FC4; }
+.dochub-assistant__form textarea:focus,
+.dochub-assistant__example:focus-visible,
+.dochub-assistant__others > summary:focus-visible {
+  outline: 2px solid #8C9BFF;
+  outline-offset: 2px;
+}
+.dochub-assistant__form button:disabled { opacity: .65; cursor: wait; }
+.dochub-assistant__form button .spinner { margin-right: 7px; vertical-align: middle; }
+
+@media (max-width: 560px) {
+  .dochub-assistant { padding: 16px; }
+  .dochub-assistant__answer-section { padding: 14px; }
+  .dochub-assistant__form { flex-direction: column; align-items: stretch; }
+  .dochub-assistant__form button { width: 100%; }
+}

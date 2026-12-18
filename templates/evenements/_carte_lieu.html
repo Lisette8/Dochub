@@ -1,30 +1,40 @@
 {% load evenements_extras %}
 <section class="ev-carte ev-carte-lieu" aria-labelledby="lieu-titre">
-  <div class="ev-carte-entete">
-    <h2 class="ev-carte-titre" id="lieu-titre">{% include "partials/icon.html" with name="map" %} Lieu de l'événement</h2>
+  <div class="ev-carte-tete">
+    <h2 id="lieu-titre">Lieu de l'événement</h2>
     <div class="ev-btn-duo">
+      <a class="ev-btn secondaire petit" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "evenements/_glyphe.html" with name="route" taille=15 %} Itinéraire</a>
+      <a class="ev-btn secondaire petit" href="https://www.google.com/maps/search/?api=1&amp;query={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="map" %} Google Maps</a>
       {% if evenement.latitude is not None and evenement.longitude is not None %}
         {% if google_maps_cle %}
-          <button type="button" class="ev-btn" id="ev-ouvrir-360" aria-haspopup="dialog" aria-controls="ev-360-dialog">{% include "partials/icon.html" with name="panorama" %} Vue 360°</button>
+          <button type="button" class="ev-btn bleu petit" id="ev-ouvrir-360" aria-haspopup="dialog" aria-controls="ev-360-dialog">{% include "evenements/_glyphe.html" with name="cube" taille=15 %} Vue 360°</button>
         {% else %}
-          <a class="ev-btn" id="ev-lien-360" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ evenement.latitude|stringformat:'f' }},{{ evenement.longitude|stringformat:'f' }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="panorama" %} Vue 360°</a>
+          <a class="ev-btn bleu petit" id="ev-lien-360" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ evenement.latitude|stringformat:'f' }},{{ evenement.longitude|stringformat:'f' }}" target="_blank" rel="noopener">{% include "evenements/_glyphe.html" with name="cube" taille=15 %} Vue 360°</a>
         {% endif %}
       {% endif %}
-      <a class="ev-btn secondaire" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="navigation" %} Itinéraire</a>
-      <a class="ev-btn secondaire" href="https://www.google.com/maps/search/?api=1&amp;query={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="external-link" %} Google Maps</a>
     </div>
   </div>
   {% if google_maps_cle %}
-    <iframe class="ev-carte-iframe" title="Carte : {{ evenement.lieu }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen
+    <iframe class="ev-carte-iframe ev-carte-plan" title="Carte : {{ evenement.lieu }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen
             src="https://www.google.com/maps/embed/v1/place?key={{ google_maps_cle|urlencode }}&amp;q={{ requete|urlencode }}&amp;language=fr&amp;zoom=16"></iframe>
     {% if evenement.latitude is not None and evenement.longitude is not None %}
       <dialog class="ev-carte-dialog ev-360-dialog" id="ev-360-dialog" aria-labelledby="ev-360-titre">
         <div class="ev-carte-dialog-tete">
-          <h2 id="ev-360-titre">{% include "partials/icon.html" with name="panorama" %} {{ evenement.lieu }}</h2>
-          <button type="button" class="ev-btn secondaire icone" data-fermer-360 aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
+          <div class="ev-360-titre-bloc">
+            <span class="ev-360-ic">{% include "evenements/_glyphe.html" with name="cube" taille=16 %}</span>
+            <div>
+              <h2 id="ev-360-titre">Vue 360° du lieu</h2>
+              <span class="ev-kick">{{ evenement.lieu }} · {{ evenement.latitude|stringformat:'.4f' }}, {{ evenement.longitude|stringformat:'.4f' }}</span>
+            </div>
+          </div>
+          <button type="button" class="ev-btn secondaire icone petit" data-fermer-360 aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
         </div>
         <iframe class="ev-360-vue" id="ev-360-vue" title="Vue 360° : {{ evenement.lieu }}" referrerpolicy="no-referrer-when-downgrade" allowfullscreen
                 data-src="https://www.google.com/maps/embed/v1/streetview?key={{ google_maps_cle|urlencode }}&amp;location={{ evenement.latitude|stringformat:'f' }},{{ evenement.longitude|stringformat:'f' }}&amp;heading=0&amp;pitch=0&amp;fov=90&amp;language=fr"></iframe>
+        <div class="ev-carte-dialog-actions ev-360-pied">
+          <a class="ev-btn secondaire petit" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "evenements/_glyphe.html" with name="route" taille=15 %} Itinéraire</a>
+          <a class="ev-btn petit" href="https://www.google.com/maps/search/?api=1&amp;query={{ requete|urlencode }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="map" %} Ouvrir dans Google Maps</a>
+        </div>
       </dialog>
       <script>
         (function () {
@@ -43,7 +53,7 @@
       </script>
     {% endif %}
   {% elif evenement.latitude is not None and evenement.longitude is not None %}
-    <div class="ev-carte-iframe" id="ev-carte-fiche" role="region" aria-label="Carte : {{ evenement.lieu }}"
+    <div class="ev-carte-iframe ev-carte-plan" id="ev-carte-fiche" role="region" aria-label="Carte : {{ evenement.lieu }}"
          data-lat="{{ evenement.latitude|stringformat:'f' }}" data-lng="{{ evenement.longitude|stringformat:'f' }}" data-css="{{ evenement|couleur }}"></div>
     {% include "evenements/_leaflet.html" %}
     <script>

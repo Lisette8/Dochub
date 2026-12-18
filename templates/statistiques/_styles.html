@@ -1,5 +1,4 @@
 <style>
-  /* Amélioration visuelle soignée pour les formulaires et champs (Statistiques) */
   .field {
     margin-bottom: 16px;
   }
@@ -7,11 +6,10 @@
     display: block;
     font-weight: 600;
     font-size: 0.86rem;
-    color: #334155;
+    color: #3E4A51;
     margin-bottom: 6px;
   }
 
-  /* Inputs, selects et textareas unifiés, doux et modernes */
   .field input[type=text],
   .field input[type=date],
   .field input[type=email],
@@ -23,10 +21,10 @@
     width: 100%;
     height: 42px;
     padding: 9px 14px;
-    border: 1px solid #D1D5DB !important;
-    border-radius: 10px !important;
-    background-color: #FFFFFF !important;
-    color: #1E293B !important;
+    border: 1px solid #D3C7B2 !important;
+    border-radius: 7px !important;
+    background-color: #FBF8F1 !important;
+    color: #1E1B16 !important;
     font-family: inherit !important;
     font-size: 0.92rem !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
@@ -35,7 +33,6 @@
     outline: none !important;
   }
 
-  /* Textarea propre, bords doux, hauteur confortable */
   .field textarea,
   textarea {
     height: auto !important;
@@ -45,7 +42,6 @@
     resize: vertical;
   }
 
-  /* Datepicker moderne : texte à gauche, icône calendrier ancrée à l'extrémité droite */
   input[type=date] {
     position: relative !important;
     display: inline-flex !important;
@@ -67,10 +63,9 @@
   }
   input[type=date]::-webkit-calendar-picker-indicator:hover {
     opacity: 1 !important;
-    background-color: #F1F5F9;
+    background-color: #EFE8DA;
   }
 
-  /* Select personnalisé sans contour bleu agressif */
   .field select,
   select {
     appearance: none !important;
@@ -84,19 +79,17 @@
     background-size: 16px 16px !important;
   }
 
-  /* Focus moderne : anneau doux violet/indigo au lieu du bleu natif flash */
   .field input:focus,
   .field select:focus,
   .field textarea:focus,
   input[type=date]:focus,
   select:focus,
   textarea:focus {
-    border-color: #6366F1 !important;
+    border-color: #2338A8 !important;
     box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15) !important;
     outline: none !important;
   }
 
-  /* Boutons bien alignés et ergonomiques */
   .btn {
     border-radius: 10px;
     font-size: 0.9rem;
@@ -106,27 +99,25 @@
     transform: scale(0.98);
   }
 
-  /* Tableau et lignes aérées */
   table tbody tr:hover {
-    background-color: #F8FAFC !important;
+    background-color: #F6F1E6 !important;
   }
 
-  /* Cadre rouge bien visible et stylé en cas d'erreur de validation */
   .field.has-error input,
   .field.has-error select,
   .field.has-error textarea,
   input[aria-invalid="true"],
   select[aria-invalid="true"],
   textarea[aria-invalid="true"] {
-    border-color: #EF4444 !important;
-    background-color: #FEF2F2 !important;
+    border-color: #A3302A !important;
+    background-color: #F5E3DF !important;
     box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
   }
   .field.has-error label {
-    color: #DC2626 !important;
+    color: #A3302A !important;
   }
   .field-error {
-    color: #DC2626 !important;
+    color: #A3302A !important;
     font-size: 0.84rem;
     font-weight: 500;
     margin-top: 6px;

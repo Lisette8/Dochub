@@ -4,8 +4,16 @@ djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1
 oracledb==26.1.0
 pip-chill==1.0.5
+qdrant-client==1.20.1
+pypdf
+python-docx
+beautifulsoup4
 reportlab==4.4.4
 openpyxl==3.1.5
 fastembed==0.10.0
 icalendar==7.3.3
 pillow==13.0.0
+pyotp==2.12.4
+qrcode==8.2
+pytesseract==0.3.13
+pypdfium2==5.15.2

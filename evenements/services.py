@@ -126,7 +126,7 @@ def notifier(utilisateurs, evenement, type_notif, titre, message, email=True):
         if evenement is not None and evenement.pk:
             corps = f"{message}\n\n{resume_evenement(evenement)}"
         mails = [
-            (f"DocHub — {titre}", f"Bonjour {u.first_name},\n\n{corps}\n\nL'équipe DocHub", None, [u.email])
+            (f"Insight Hub — {titre}", f"Bonjour {u.first_name},\n\n{corps}\n\nL'équipe Insight Hub", None, [u.email])
             for u in utilisateurs if u.email
         ]
         if mails:
@@ -384,79 +384,131 @@ def export_csv(evenement, participations):
     return tampon.getvalue().encode("utf-8")
 
 
+ENCRE_HEX, PAPIER_HEX, VELIN_HEX, KRAFT_HEX = "1E1B16", "F3EEE3", "FBF8F1", "EAE3D4"
+CACHET_HEX, VERT_HEX, BLEU_HEX, MUET_HEX, LIGNE_HEX = "A3302A", "2F6B3A", "2338A8", "6E6559", "E2D8C6"
+
+
+def _reference(evenement):
+    annee = timezone.localtime(evenement.created_at).year if evenement.created_at else timezone.localtime().year
+    return f"EVT-{annee}-{evenement.pk:03d}"
+
+
+def _ligne_resume(evenement):
+    morceaux = [evenement.categorie_libelle, evenement.get_mode_display()]
+    if evenement.lieu:
+        morceaux.append(evenement.lieu)
+    if evenement.date_evenement:
+        morceaux.append(timezone.localtime(evenement.date_evenement).strftime("%d/%m/%Y"))
+        morceaux.append(_horaire(evenement))
+    return "  ·  ".join(morceaux)
+
+
+def _remplissage(evenement, nb):
+    if evenement.capacite is None:
+        return "—"
+    if not evenement.capacite:
+        return "100 %"
+    return f"{min(round(nb * 100 / evenement.capacite), 100)} %"
+
+
 def export_xlsx(evenement, participations, attente=()):
-    """Classeur Excel mis en forme : en-tête de l'événement, tableau des participants
-    (filtres, volet figé, colonnes ajustées) et, si besoin, onglet « Liste d'attente »."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
-    indigo, indigo_clair, gris = "4F46E5", "EEF0FF", "6B7280"
-    fin = Side(style="thin", color="E5E7EB")
-    bordure = Border(left=fin, right=fin, top=fin, bottom=fin)
+    fin = Side(style="thin", color=LIGNE_HEX)
+    fort = Side(style="medium", color=ENCRE_HEX)
+    police_titre = "Georgia"
 
-    def feuille_tableau(ws, titre, sous_titre, entetes, lignes, largeurs, colonne_statut=None):
+    def remplir(couleur):
+        return PatternFill("solid", fgColor=couleur)
+
+    def feuille_tableau(ws, titre, infos, entetes, lignes, largeurs, colonne_statut=None):
         nb_col = len(entetes)
         derniere = get_column_letter(nb_col)
         ws.sheet_view.showGridLines = False
+        ws.sheet_properties.tabColor = ENCRE_HEX
 
         ws.merge_cells(f"A1:{derniere}1")
         ws["A1"] = titre
-        ws["A1"].font = Font(bold=True, size=15, color="FFFFFF")
-        ws["A1"].fill = PatternFill("solid", fgColor=indigo)
+        ws["A1"].font = Font(name=police_titre, bold=True, size=16, color=VELIN_HEX)
         ws["A1"].alignment = Alignment(vertical="center", indent=1)
-        ws.row_dimensions[1].height = 30
+        ws.row_dimensions[1].height = 34
+        ws.merge_cells(f"A2:{derniere}2")
+        ws["A2"] = "   ·   ".join(infos[:1]).upper()
+        ws["A2"].font = Font(name="Consolas", size=9, color="BDB3A2")
+        ws["A2"].alignment = Alignment(vertical="center", indent=1)
+        ws.row_dimensions[2].height = 20
+        for col in range(1, nb_col + 1):
+            ws.cell(row=1, column=col).fill = remplir(ENCRE_HEX)
+            ws.cell(row=2, column=col).fill = remplir(ENCRE_HEX)
+            ws.cell(row=2, column=col).border = Border(bottom=Side(style="thick", color=CACHET_HEX))
 
-        for i, texte in enumerate(sous_titre, start=2):
+        for i, texte in enumerate(infos[1:], start=3):
             ws.merge_cells(f"A{i}:{derniere}{i}")
             ws[f"A{i}"] = texte
-            ws[f"A{i}"].font = Font(size=10, color=gris)
-            ws[f"A{i}"].alignment = Alignment(indent=1)
+            ws[f"A{i}"].font = Font(size=10, color=MUET_HEX)
+            ws[f"A{i}"].alignment = Alignment(vertical="center", indent=1)
+            ws.row_dimensions[i].height = 18
 
-        ligne_entete = len(sous_titre) + 3
+        ligne_entete = len(infos) + 3
         for col, texte in enumerate(entetes, start=1):
             cellule = ws.cell(row=ligne_entete, column=col, value=texte)
-            cellule.font = Font(bold=True, color="FFFFFF")
-            cellule.fill = PatternFill("solid", fgColor="1E2A4A")
-            cellule.alignment = Alignment(vertical="center", horizontal="center" if col == 1 else "left")
-            cellule.border = bordure
-        ws.row_dimensions[ligne_entete].height = 22
+            cellule.font = Font(bold=True, size=10, color=ENCRE_HEX)
+            cellule.fill = remplir(KRAFT_HEX)
+            cellule.alignment = Alignment(vertical="center", horizontal="center" if col == 1 else "left", indent=0 if col == 1 else 1)
+            cellule.border = Border(top=fin, bottom=fort, left=fin, right=fin)
+        ws.row_dimensions[ligne_entete].height = 24
 
         for r, ligne in enumerate(lignes, start=ligne_entete + 1):
             for col, valeur in enumerate(ligne, start=1):
                 cellule = ws.cell(row=r, column=col, value=valeur)
-                cellule.border = bordure
-                cellule.alignment = Alignment(vertical="center", horizontal="center" if col == 1 else "left")
-                if (r - ligne_entete) % 2 == 0:
-                    cellule.fill = PatternFill("solid", fgColor="F7F8FA")
+                cellule.border = Border(bottom=fin, left=fin, right=fin)
+                cellule.fill = remplir("FFFFFF" if (r - ligne_entete) % 2 else VELIN_HEX)
+                cellule.font = Font(size=10, color=ENCRE_HEX)
+                cellule.alignment = Alignment(vertical="center", horizontal="center" if col == 1 else "left", indent=0 if col == 1 else 1)
                 if hasattr(valeur, "year"):
                     cellule.number_format = "DD/MM/YYYY HH:MM"
             if colonne_statut:
                 cellule = ws.cell(row=r, column=colonne_statut)
-                vert = cellule.value in ("Présent", "Place proposée")
-                cellule.font = Font(bold=True, color="15803D" if vert else gris)
-            ws.row_dimensions[r].height = 18
+                if cellule.value in ("Présent", "Place proposée"):
+                    cellule.font = Font(bold=True, size=10, color=VERT_HEX)
+                    cellule.fill = remplir("E4EEE4")
+                elif cellule.value == "Non pointé":
+                    cellule.font = Font(bold=True, size=10, color=CACHET_HEX)
+                    cellule.fill = remplir("F5E3DF")
+                else:
+                    cellule.font = Font(bold=True, size=10, color=BLEU_HEX)
+                    cellule.fill = remplir("E6E9F7")
+            ws.row_dimensions[r].height = 20
 
         if not lignes:
-            ws.cell(row=ligne_entete + 1, column=2, value="Aucune personne").font = Font(italic=True, color=gris)
+            ws.cell(row=ligne_entete + 1, column=2, value="Aucune personne").font = Font(italic=True, color=MUET_HEX)
         else:
             ws.auto_filter.ref = f"A{ligne_entete}:{derniere}{ligne_entete + len(lignes)}"
         ws.freeze_panes = f"A{ligne_entete + 1}"
         for col, largeur in enumerate(largeurs, start=1):
             ws.column_dimensions[get_column_letter(col)].width = largeur
         ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
         ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
         ws.print_title_rows = f"{ligne_entete}:{ligne_entete}"
+        ws.oddFooter.left.text = f"Insight Hub · {_reference(evenement)}"
+        ws.oddFooter.right.text = "Page &P / &N"
 
     classeur = Workbook()
     ws = classeur.active
     ws.title = "Participants"
     capacite = "illimitée" if evenement.capacite is None else f"{evenement.capacite} places"
     participations = list(participations)
+    nb_presents = sum(1 for p in participations if p.present)
     infos = [
-        f"{evenement.categorie_libelle} · {evenement.get_mode_display()} · {evenement.lieu}",
+        f"{_reference(evenement)} · {evenement.categorie_libelle} · {evenement.get_mode_display()}",
+        f"Lieu : {evenement.lieu or '—'}",
         f"Date : {_date(evenement.date_evenement)}  ·  Horaire : {_horaire(evenement)}  ·  Capacité : {capacite}",
-        f"Inscrits : {len(participations)}  ·  Présents : {sum(1 for p in participations if p.present)}"
+        f"Inscrits : {len(participations)}  ·  Présents : {nb_presents}  ·  Remplissage : {_remplissage(evenement, len(participations))}"
         f"  ·  Exporté le {timezone.localtime():%d/%m/%Y à %H:%M}",
     ]
     lignes = [
@@ -464,7 +516,7 @@ def export_xlsx(evenement, participations, attente=()):
          _local(p.date_inscription).replace(tzinfo=None), "Présent" if p.present else "Non pointé"]
         for i, p in enumerate(participations, start=1)
     ]
-    feuille_tableau(ws, evenement.titre, infos, ENTETES_EXPORT, lignes, [7, 22, 20, 34, 18, 14], colonne_statut=6)
+    feuille_tableau(ws, evenement.titre, infos, ENTETES_EXPORT, lignes, [7, 22, 20, 36, 19, 15], colonne_statut=6)
 
     attente = list(attente)
     if attente:
@@ -480,9 +532,9 @@ def export_xlsx(evenement, participations, attente=()):
                             _local(p.date_inscription).replace(tzinfo=None), etat, echeance])
         feuille_tableau(
             ws2, f"Liste d'attente — {evenement.titre}",
-            ["Ordre d'arrivée : la personne n°1 reçoit la prochaine place libérée (24 h pour confirmer)."],
+            [infos[0], infos[1], infos[2], f"En attente : {len(attente)}  ·  Exporté le {timezone.localtime():%d/%m/%Y à %H:%M}"],
             ["Ordre", "Nom", "Prénom", "E-mail", "Arrivée", "État", "À confirmer avant"],
-            lignes2, [8, 22, 20, 34, 18, 16, 20], colonne_statut=6,
+            lignes2, [8, 22, 20, 36, 19, 17, 20], colonne_statut=6,
         )
 
     tampon = io.BytesIO()
@@ -490,35 +542,25 @@ def export_xlsx(evenement, participations, attente=()):
     return tampon.getvalue()
 
 
-# --- PDF ---------------------------------------------------------------
-COULEURS_CATEGORIES = {
-    "ATELIER": "#4F46E5", "CONFERENCE": "#0369A1", "FORMATION": "#15803D", "REUNION": "#475569",
-    "HACKATHON": "#C2410C", "SOCIAL": "#BE185D", "AUTRE": "#7E22CE",
-}
-
-
 def export_pdf(evenement, participations, attente=()):
-    """Feuille d'émargement PDF (ReportLab) : bandeau, fiche de l'événement,
-    indicateurs, tableau des participants avec signature, liste d'attente,
-    pagination « Page x / y »."""
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_RIGHT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas as rl_canvas
-    from reportlab.platypus import (
-        KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
-    )
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    INDIGO = colors.HexColor("#4F46E5")
-    NUIT = colors.HexColor("#1E2A4A")
-    GRIS = colors.HexColor("#6B7280")
-    TRAIT = colors.HexColor("#E5E7EB")
-    FOND = colors.HexColor("#F7F8FA")
-    VERT = colors.HexColor("#15803D")
-    ORANGE = colors.HexColor("#B45309")
-    ACCENT = colors.HexColor(COULEURS_CATEGORIES.get(evenement.categorie, "#4F46E5"))
+    ENCRE = colors.HexColor("#" + ENCRE_HEX)
+    CACHET = colors.HexColor("#" + CACHET_HEX)
+    VERT = colors.HexColor("#" + VERT_HEX)
+    BLEU = colors.HexColor("#" + BLEU_HEX)
+    MUET = colors.HexColor("#" + MUET_HEX)
+    MUET2 = colors.HexColor("#9A9081")
+    LIGNE = colors.HexColor("#" + LIGNE_HEX)
+    LIGNE2 = colors.HexColor("#D3C7B2")
+    VELIN = colors.HexColor("#" + VELIN_HEX)
+    OCRE = colors.HexColor("#B9781A")
     LARGEUR, HAUTEUR = A4
     MARGE = 16 * mm
     UTILE = LARGEUR - 2 * MARGE
@@ -526,31 +568,29 @@ def export_pdf(evenement, participations, attente=()):
     participations = list(participations)
     attente = list(attente)
     nb_presents = sum(1 for p in participations if p.present)
-    genere_le = timezone.localtime().strftime("%d/%m/%Y à %H:%M")
+    maintenant = timezone.localtime()
+    reference = _reference(evenement)
 
     def style(nom, **kw):
-        base = dict(fontName="Helvetica", fontSize=9, leading=12, textColor=NUIT)
+        base = dict(fontName="Helvetica", fontSize=9, leading=12, textColor=ENCRE)
         base.update(kw)
         return ParagraphStyle(nom, **base)
 
-    st_sur_titre = style("sur", fontName="Helvetica-Bold", fontSize=8.5, textColor=ACCENT, leading=11)
-    st_titre = style("titre", fontName="Helvetica-Bold", fontSize=20, leading=24)
-    st_label = style("label", fontName="Helvetica-Bold", fontSize=7, textColor=GRIS, leading=9)
-    st_valeur = style("valeur", fontName="Helvetica-Bold", fontSize=9.5, leading=12)
-    st_kpi = style("kpi", fontName="Helvetica-Bold", fontSize=19, leading=22, alignment=TA_CENTER)
-    st_kpi_label = style("kpil", fontSize=7.5, textColor=GRIS, leading=9, alignment=TA_CENTER)
-    st_section = style("section", fontName="Helvetica-Bold", fontSize=11.5, leading=14)
+    st_titre = style("titre", fontName="Times-Bold", fontSize=21, leading=25)
+    st_sous = style("sous", fontSize=8.5, leading=11, textColor=MUET)
+    st_label = style("label", fontName="Courier", fontSize=6.5, leading=8, textColor=MUET)
+    st_valeur = style("valeur", fontName="Helvetica-Bold", fontSize=9, leading=11.5)
+    st_kpi = style("kpi", fontName="Times-Bold", fontSize=18, leading=21)
+    st_section = style("section", fontName="Times-Bold", fontSize=12.5, leading=15)
     st_cell = style("cell", fontSize=8.5, leading=10.5)
     st_cell_b = style("cellb", fontName="Helvetica-Bold", fontSize=8.8, leading=11)
-    st_cell_mail = style("mail", fontSize=7.5, leading=9.5, textColor=GRIS)
-    st_entete = style("entete", fontName="Helvetica-Bold", fontSize=7.8, textColor=colors.white, leading=10)
-    st_note = style("note", fontSize=7.5, textColor=GRIS, leading=10)
-    st_droite = style("droite", fontSize=8.5, leading=10.5, alignment=TA_RIGHT)
+    st_cell_mail = style("mail", fontName="Courier", fontSize=7, leading=9, textColor=MUET)
+    st_mono = style("mono", fontName="Courier", fontSize=7.5, leading=10, textColor=MUET)
+    st_mono_droite = style("monod", fontName="Courier", fontSize=7.5, leading=10, textColor=MUET, alignment=TA_RIGHT)
+    st_entete = style("entete", fontName="Courier-Bold", fontSize=6.8, textColor=VELIN, leading=9)
+    st_num = style("num", fontName="Courier", fontSize=8, alignment=TA_CENTER, textColor=MUET)
 
-    # ---------- Bandeau et pied de page (sur chaque page) ----------
     class CanvasNumerote(rl_canvas.Canvas):
-        """Mémorise les pages pour écrire « Page x / y » une fois le total connu."""
-
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self._pages = []
@@ -567,213 +607,209 @@ def export_pdf(evenement, participations, attente=()):
                 super().showPage()
             super().save()
 
+        def _logo(self, x, y):
+            self.setStrokeColor(ENCRE)
+            self.setLineWidth(1.3)
+            self.circle(x, y, 5.2 * mm / 2, stroke=1, fill=0)
+            self.setFillColor(BLEU)
+            self.circle(x, y, 1.5 * mm, stroke=0, fill=1)
+            self.setFillColor(ENCRE)
+            self.circle(x, y, 0.6 * mm, stroke=0, fill=1)
+            self.setStrokeColor(CACHET)
+            self.setLineWidth(1.6)
+            self.line(x + 1.9 * mm, y - 1.9 * mm, x + 3.6 * mm, y - 3.6 * mm)
+
         def _decor(self, total):
-            # Bandeau supérieur
-            self.setFillColor(NUIT)
-            self.rect(0, HAUTEUR - 18 * mm, LARGEUR, 18 * mm, stroke=0, fill=1)
-            self.setFillColor(ACCENT)
-            self.rect(0, HAUTEUR - 19.2 * mm, LARGEUR, 1.2 * mm, stroke=0, fill=1)
-            self.setFillColor(colors.white)
-            self.setFont("Helvetica-Bold", 15)
-            self.drawString(MARGE, HAUTEUR - 11.5 * mm, "DocHub")
-            self.setFont("Helvetica", 8.5)
-            self.setFillColor(colors.HexColor("#C7D2FE"))
-            decalage = self.stringWidth("DocHub", "Helvetica-Bold", 15) + 8
-            self.drawString(MARGE + decalage, HAUTEUR - 11.5 * mm, "|   Module Événements")
-            self.setFont("Helvetica-Bold", 9)
-            self.setFillColor(colors.white)
-            self.drawRightString(LARGEUR - MARGE, HAUTEUR - 11.5 * mm, "FEUILLE D'ÉMARGEMENT")
-            # Pied de page
-            self.setStrokeColor(TRAIT)
+            haut = HAUTEUR - 13 * mm
+            self._logo(MARGE + 2.6 * mm, haut)
+            self.setFillColor(ENCRE)
+            self.setFont("Times-Bold", 15)
+            self.drawString(MARGE + 7.5 * mm, haut + 0.6 * mm, "Insight Hub")
+            self.setFont("Courier", 6)
+            self.setFillColor(MUET)
+            self.drawString(MARGE + 7.5 * mm, haut - 3.6 * mm, "F E U I L L E   D ' É M A R G E M E N T")
+            self.saveState()
+            largeur_cote = self.stringWidth(reference, "Courier-Bold", 7.5) + 5 * mm
+            self.translate(LARGEUR - MARGE - largeur_cote / 2, haut)
+            self.rotate(3)
+            self.setStrokeColor(CACHET)
+            self.setLineWidth(1.1)
+            self.rect(-largeur_cote / 2, -2.6 * mm, largeur_cote, 5.6 * mm, stroke=1, fill=0)
+            self.setFillColor(CACHET)
+            self.setFont("Courier-Bold", 7.5)
+            self.drawCentredString(0, -0.9 * mm, reference)
+            self.restoreState()
+            self.setStrokeColor(ENCRE)
+            self.setLineWidth(1.8)
+            self.line(MARGE, HAUTEUR - 20 * mm, LARGEUR - MARGE, HAUTEUR - 20 * mm)
+            self.setStrokeColor(LIGNE2)
             self.setLineWidth(0.6)
             self.line(MARGE, 13 * mm, LARGEUR - MARGE, 13 * mm)
-            self.setFont("Helvetica", 7.5)
-            self.setFillColor(GRIS)
-            titre = evenement.titre if len(evenement.titre) <= 70 else evenement.titre[:67] + "..."
-            self.drawString(MARGE, 8.5 * mm, f"{titre}  ·  généré le {genere_le}")
-            self.drawRightString(LARGEUR - MARGE, 8.5 * mm, f"Page {self._pageNumber} / {total}")
+            self.setFont("Courier", 6.8)
+            self.setFillColor(MUET)
+            self.drawString(MARGE, 8.5 * mm, f"EXPORTÉ LE {maintenant:%d.%m.%Y}  ·  {maintenant:%H:%M}")
+            self.drawRightString(LARGEUR - MARGE, 8.5 * mm, f"PAGE {self._pageNumber} / {total}")
 
-    histoire = []
-
-    # ---------- En-tête de l'événement ----------
-    sur_titre = f"{evenement.categorie_libelle.upper()}  ·  {evenement.get_mode_display().upper()}  ·  {evenement.etat.upper()}"
-    histoire += [
-        Paragraph(escape(sur_titre), st_sur_titre),
-        Spacer(1, 2 * mm),
+    histoire = [
         Paragraph(escape(evenement.titre), st_titre),
+        Spacer(1, 1.5 * mm),
+        Paragraph(escape(_ligne_resume(evenement)), st_sous),
         Spacer(1, 5 * mm),
     ]
 
-    # ---------- Fiche : 3 colonnes x 2 lignes ----------
-    date_txt = (timezone.localtime(evenement.date_evenement).strftime("%d/%m/%Y")
-                if evenement.date_evenement else "À définir")
     capacite = "Illimitée" if evenement.capacite is None else f"{evenement.capacite} places"
     organisateur = "—"
     if evenement.cree_par_id:
         organisateur = evenement.cree_par.get_full_name() or evenement.cree_par.email
     infos = [
-        ("DATE", date_txt), ("HORAIRE", _horaire(evenement)), ("LIEU", evenement.lieu or "—"),
+        ("DATE", timezone.localtime(evenement.date_evenement).strftime("%d/%m/%Y") if evenement.date_evenement else "À définir"),
+        ("HORAIRE", _horaire(evenement)), ("LIEU", evenement.lieu or "—"),
         ("MODE", evenement.get_mode_display()), ("CAPACITÉ", capacite), ("ORGANISÉ PAR", organisateur),
     ]
-    cellules = [[Paragraph(label, st_label), Spacer(1, 1.2 * mm), Paragraph(escape(str(valeur)), st_valeur)]
+    cellules = [[Paragraph(label, st_label), Spacer(1, 1 * mm), Paragraph(escape(str(valeur)), st_valeur)]
                 for label, valeur in infos]
     fiche = Table([cellules[0:3], cellules[3:6]], colWidths=[UTILE / 3] * 3)
     fiche.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), FOND),
-        ("LINEABOVE", (0, 1), (-1, 1), 0.6, TRAIT),
-        ("LINEAFTER", (0, 0), (1, -1), 0.6, TRAIT),
+        ("BOX", (0, 0), (-1, -1), 0.6, LIGNE2),
+        ("LINEABOVE", (0, 1), (-1, 1), 0.5, LIGNE),
+        ("LINEAFTER", (0, 0), (1, -1), 0.5, LIGNE),
+        ("BACKGROUND", (0, 0), (-1, -1), VELIN),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-        ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-        ("ROUNDEDCORNERS", [6, 6, 6, 6]),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
     histoire += [fiche, Spacer(1, 4 * mm)]
 
-    # Programme hybride : un mode par jour
     if evenement.programme_hybride:
-        jours = evenement.programme_hybride
-        entete = [Paragraph("PROGRAMME", st_label)]
         valeurs = []
-        for j in jours:
-            couleur = "#15803D" if j["mode"] == "PRESENTIEL" else "#0369A1"
+        for j in evenement.programme_hybride:
+            couleur = VERT_HEX if j["mode"] == "PRESENTIEL" else BLEU_HEX
             valeurs.append(Paragraph(
-                f'<b>{j["date"].strftime("%d/%m")}</b><br/><font color="{couleur}">{j["libelle"]}</font>',
-                style("jour", fontSize=7.5, leading=9.5, alignment=TA_CENTER),
+                f'<font name="Times-Bold" size="11">{j["date"].strftime("%d/%m")}</font><br/>'
+                f'<font color="#{couleur}">{escape(j["libelle"])}</font>',
+                style("jour", fontSize=7.5, leading=11, alignment=TA_CENTER),
             ))
         par_ligne = 8
         lignes_prog = [valeurs[i:i + par_ligne] for i in range(0, len(valeurs), par_ligne)]
         lignes_prog = [l + [""] * (par_ligne - len(l)) for l in lignes_prog]
-        prog = Table([[entete[0]] + [""] * (par_ligne - 1)] + lignes_prog,
+        prog = Table([[Paragraph("PROGRAMME JOUR PAR JOUR", st_label)] + [""] * (par_ligne - 1)] + lignes_prog,
                      colWidths=[UTILE / par_ligne] * par_ligne)
         prog.setStyle(TableStyle([
             ("SPAN", (0, 0), (-1, 0)),
-            ("BOX", (0, 0), (-1, -1), 0.6, TRAIT),
-            ("INNERGRID", (0, 1), (-1, -1), 0.4, TRAIT),
+            ("BOX", (0, 0), (-1, -1), 0.6, LIGNE2),
+            ("INNERGRID", (0, 1), (-1, -1), 0.4, LIGNE),
             ("LEFTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("ROUNDEDCORNERS", [6, 6, 6, 6]),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         histoire += [prog, Spacer(1, 4 * mm)]
 
-    # ---------- Indicateurs ----------
-    remplissage = "—" if evenement.capacite is None else (
-        f"{min(round(len(participations) * 100 / evenement.capacite), 100)} %" if evenement.capacite else "100 %"
-    )
     kpis = [
-        (str(len(participations)), "INSCRITS CONFIRMÉS", INDIGO),
+        (str(len(participations)), "INSCRITS", CACHET),
         (str(nb_presents), "PRÉSENTS", VERT),
-        (remplissage, "REMPLISSAGE", NUIT),
-        (str(len(attente)), "EN LISTE D'ATTENTE", ORANGE),
+        (_remplissage(evenement, len(participations)), "REMPLISSAGE", BLEU),
+        (str(len(attente)), "EN ATTENTE", OCRE),
     ]
-    tuiles = [[Paragraph(f'<font color="{c.hexval().replace("0x", "#")}">{v}</font>', st_kpi),
-               Spacer(1, 1 * mm), Paragraph(l, st_kpi_label)] for v, l, c in kpis]
-    largeur_tuile = (UTILE - 3 * 4 * mm) / 4
-    ligne_kpi = Table([[tuiles[0], "", tuiles[1], "", tuiles[2], "", tuiles[3]]],
-                      colWidths=[largeur_tuile, 4 * mm] * 3 + [largeur_tuile])
-    style_kpi = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                 ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]
-    for col in (0, 2, 4, 6):
-        style_kpi += [("BOX", (col, 0), (col, 0), 0.8, TRAIT), ("BACKGROUND", (col, 0), (col, 0), colors.white)]
-    ligne_kpi.setStyle(TableStyle(style_kpi))
-    histoire += [ligne_kpi, Spacer(1, 7 * mm)]
+    ecart = 4 * mm
+    largeur_tuile = (UTILE - 3 * ecart) / 4
+    ligne = []
+    for i, (valeur, libelle, couleur) in enumerate(kpis):
+        ligne.append([Paragraph(libelle, st_label), Spacer(1, 1.5 * mm), Paragraph(valeur, st_kpi)])
+        if i < 3:
+            ligne.append("")
+    bloc_kpi = Table([ligne], colWidths=[largeur_tuile, ecart] * 3 + [largeur_tuile])
+    style_kpi = [("VALIGN", (0, 0), (-1, -1), "TOP"),
+                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 6),
+                 ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]
+    for i, (_, _, couleur) in enumerate(kpis):
+        col = i * 2
+        style_kpi += [
+            ("BOX", (col, 0), (col, 0), 0.6, LIGNE2),
+            ("LINEABOVE", (col, 0), (col, 0), 2.2, couleur),
+            ("BACKGROUND", (col, 0), (col, 0), colors.white),
+        ]
+    bloc_kpi.setStyle(TableStyle(style_kpi))
+    histoire += [bloc_kpi, Spacer(1, 7 * mm)]
 
-    # ---------- Tableau des participants ----------
-    def titre_section(texte, couleur):
-        t = Table([[Paragraph(texte, st_section)]], colWidths=[UTILE])
+    def titre_section(texte, nombre):
+        t = Table([[Paragraph(escape(texte), st_section), Paragraph(f"{nombre} LIGNE{'S' if nombre > 1 else ''}", st_mono_droite)]],
+                  colWidths=[UTILE * 0.7, UTILE * 0.3])
         t.setStyle(TableStyle([
-            ("LINEBEFORE", (0, 0), (0, 0), 3, couleur),
-            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 1),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+            ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ]))
         return t
 
-    histoire.append(titre_section(f"Participants confirmés ({len(participations)})", INDIGO))
-    histoire.append(Spacer(1, 3 * mm))
+    def style_registre(nb_lignes, couleur_entete):
+        regles = [
+            ("BACKGROUND", (0, 0), (-1, 0), couleur_entete),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, 0), 6), ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
+            ("TOPPADDING", (0, 1), (-1, -1), 6), ("BOTTOMPADDING", (0, 1), (-1, -1), 6),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.5, LIGNE),
+        ]
+        for r in range(2, nb_lignes, 2):
+            regles.append(("BACKGROUND", (0, r), (-1, r), VELIN))
+        return regles
 
-    colonnes = [10 * mm, 66 * mm, 30 * mm, 24 * mm, UTILE - 130 * mm]
+    histoire += [titre_section("Participants confirmés", len(participations)), Spacer(1, 1.5 * mm)]
+    colonnes = [10 * mm, 70 * mm, 28 * mm, 24 * mm, UTILE - 132 * mm]
     donnees = [[Paragraph(t, st_entete) for t in ("N°", "PARTICIPANT", "INSCRIT LE", "PRÉSENCE", "SIGNATURE")]]
     for i, p in enumerate(participations, start=1):
         u = p.utilisateur
         nom = escape(f"{u.last_name.upper()} {u.first_name}".strip() or u.email)
-        presence = ('<font color="#15803D"><b>Présent</b></font>' if p.present
-                    else '<font color="#9CA3AF">Non pointé</font>')
+        presence = (f'<font color="#{VERT_HEX}"><b>Présent</b></font>' if p.present
+                    else '<font color="#9A9081">—</font>')
         donnees.append([
-            Paragraph(str(i), style("n", fontSize=8.5, alignment=TA_CENTER, textColor=GRIS)),
+            Paragraph(str(i), st_num),
             [Paragraph(nom, st_cell_b), Paragraph(escape(u.email), st_cell_mail)],
-            Paragraph(_local(p.date_inscription).strftime("%d/%m/%Y<br/>%H:%M"), st_cell),
+            Paragraph(_local(p.date_inscription).strftime("%d.%m.%Y"), st_mono),
             Paragraph(presence, st_cell),
             "",
         ])
     if not participations:
         donnees.append(["", Paragraph("<i>Aucun participant confirmé.</i>", st_cell), "", "", ""])
-
     tableau = Table(donnees, colWidths=colonnes, repeatRows=1)
-    style_tableau = [
-        ("BACKGROUND", (0, 0), (-1, 0), NUIT),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, 0), 6), ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
-        ("TOPPADDING", (0, 1), (-1, -1), 7), ("BOTTOMPADDING", (0, 1), (-1, -1), 7),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.5, TRAIT),
-        ("ROUNDEDCORNERS", [5, 5, 0, 0]),
-    ]
+    regles = style_registre(len(donnees), ENCRE)
     for r in range(1, len(donnees)):
-        if r % 2 == 0:
-            style_tableau.append(("BACKGROUND", (0, r), (-1, r), FOND))
-        # Ligne de signature en pointillés dans la dernière colonne
-        style_tableau.append(("LINEBELOW", (4, r), (4, r), 0.6, colors.HexColor("#C7CBD3"), 0, (1, 2)))
-    tableau.setStyle(TableStyle(style_tableau))
+        regles.append(("LINEBELOW", (4, r), (4, r), 0.6, MUET2, 0, (1, 2)))
+    tableau.setStyle(TableStyle(regles))
     histoire.append(tableau)
 
-    # ---------- Liste d'attente ----------
     if attente:
-        histoire.append(Spacer(1, 8 * mm))
         lignes_attente = [[Paragraph(t, st_entete) for t in ("ORDRE", "PERSONNE", "ARRIVÉE", "ÉTAT")]]
         for i, p in enumerate(attente, start=1):
             u = p.utilisateur
             if p.statut == Participation.Statut.PROPOSEE:
-                etat = (f'<font color="#15803D"><b>Place proposée</b></font><br/>'
-                        f'<font color="#6B7280">à confirmer avant le {_date(p.expiration_proposition)}</font>')
+                etat = (f'<font color="#{BLEU_HEX}"><b>Place proposée</b></font><br/>'
+                        f'<font color="#{MUET_HEX}" size="7">à confirmer avant le {_date(p.expiration_proposition)}</font>')
             else:
-                etat = '<font color="#B45309"><b>En attente</b></font>'
+                etat = '<font color="#B9781A"><b>En attente</b></font>'
             lignes_attente.append([
-                Paragraph(f"<b>{i}</b>", style("o", fontSize=9, alignment=TA_CENTER)),
+                Paragraph(f"<b>{i}</b>", style("o", fontName="Times-Bold", fontSize=11, alignment=TA_CENTER)),
                 [Paragraph(escape(f"{u.last_name.upper()} {u.first_name}".strip() or u.email), st_cell_b),
                  Paragraph(escape(u.email), st_cell_mail)],
-                Paragraph(_local(p.date_inscription).strftime("%d/%m/%Y %H:%M"), st_cell),
+                Paragraph(_local(p.date_inscription).strftime("%d.%m.%Y %H:%M"), st_mono),
                 Paragraph(etat, st_cell),
             ])
-        t_attente = Table(lignes_attente, colWidths=[16 * mm, 72 * mm, 32 * mm, UTILE - 120 * mm], repeatRows=1)
-        st_att = [
-            ("BACKGROUND", (0, 0), (-1, 0), ORANGE),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.5, TRAIT),
-            ("ROUNDEDCORNERS", [5, 5, 0, 0]),
+        t_attente = Table(lignes_attente, colWidths=[16 * mm, 72 * mm, 34 * mm, UTILE - 122 * mm], repeatRows=1)
+        t_attente.setStyle(TableStyle(style_registre(len(lignes_attente), CACHET)))
+        histoire += [
+            Spacer(1, 8 * mm),
+            KeepTogether([
+                titre_section("Liste d'attente", len(attente)),
+                Spacer(1, 1.5 * mm),
+                t_attente,
+            ]),
         ]
-        for r in range(2, len(lignes_attente), 2):
-            st_att.append(("BACKGROUND", (0, r), (-1, r), colors.HexColor("#FFFBEB")))
-        t_attente.setStyle(TableStyle(st_att))
-        histoire.append(KeepTogether([
-            titre_section(f"Liste d'attente ({len(attente)})", ORANGE),
-            Spacer(1, 1.5 * mm),
-            Paragraph("Ordre d'arrivée : la personne n°1 reçoit la prochaine place libérée "
-                      "et dispose de 24 h pour la confirmer.", st_note),
-            Spacer(1, 2.5 * mm),
-            t_attente,
-        ]))
-
-    histoire += [
-        Spacer(1, 8 * mm),
-        Paragraph(f"Document généré automatiquement par DocHub le {genere_le}. "
-                  "Seules les inscriptions confirmées figurent dans la liste d'émargement.", st_note),
-    ]
 
     tampon = io.BytesIO()
     doc = SimpleDocTemplate(
-        tampon, pagesize=A4, leftMargin=MARGE, rightMargin=MARGE,
+        tampon, pagesize=A4, leftMargin=MARGE - 6, rightMargin=MARGE - 6,
         topMargin=27 * mm, bottomMargin=19 * mm,
-        title=f"Participants - {evenement.titre}", author="DocHub", subject="Feuille d'émargement",
+        title=f"Feuille d'émargement - {evenement.titre}", author="Insight Hub", subject="Feuille d'émargement",
     )
     doc.build(histoire, canvasmaker=CanvasNumerote)
     return tampon.getvalue()

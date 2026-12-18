@@ -1,32 +1,29 @@
 {% load evenements_extras %}
-<article class="ev-evt-carte {{ evt|couleur }}{% if evt.est_annule %} est-annule{% elif not evt.est_a_venir %} est-passe{% endif %}{% if evt.est_brouillon %} est-brouillon{% endif %}{% if selection.pk == evt.pk %} selection{% endif %}">
-  <a class="ev-evt-visuel" href="{% url 'evenements:detail' evt.pk %}" tabindex="-1" aria-hidden="true">
-    {% include "evenements/_couverture.html" %}
-    <span class="ev-evt-date">
-      <span class="j">{{ evt.date_evenement|jour_court|default:"—" }}</span>
-      <span class="n">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
-      <span class="m">{{ evt.date_evenement|mois_court }}</span>
-    </span>
-    {% with etape=evt|cycle %}
-      {% if etape != "publie" %}<span class="ev-pastille ev-evt-etat {{ etape }}">{{ evt|cycle_libelle }}</span>
-      {% elif evt.presque_complet %}<span class="ev-pastille ev-evt-etat presque">Dernières places</span>{% endif %}
-    {% endwith %}
-  </a>
-  <div class="ev-evt-corps">
-    <div class="ev-pastilles">
-      <span class="ev-pastille cat {{ evt|couleur }}"><span class="ev-point" aria-hidden="true"></span>{{ evt.categorie_libelle }}</span>
-      <span class="ev-pastille mode">{{ evt.get_mode_display }}</span>
-      {% if evt.pk in inscrits %}<span class="ev-pastille inscrit">{% include "partials/icon.html" with name="check" %} Inscrit·e</span>{% endif %}
-    </div>
+{% with p=mes_participations|cle:evt.pk etape=evt|cycle %}
+<article class="ev-ticket {{ evt|couleur }}{% if evt.est_annule %} est-annule{% elif evt.est_termine %} est-passe{% endif %}{% if evt.est_brouillon %} est-brouillon{% endif %}{% if selection.pk == evt.pk %} selection{% endif %}">
+  {% if evt.est_annule %}<span class="ev-tampon r ev-tampon-grand" aria-hidden="true">Annulé</span>{% endif %}
+  <div class="ev-ticket-sur">
+    <span class="ev-ticket-cat"><span class="ev-point" aria-hidden="true"></span>{{ evt.categorie_libelle }}</span>
+    {% if evt.pk in inscrits and not evt.est_annule %}<span class="ev-tampon v inscrit">Inscrit·e</span>
+    {% elif p.est_proposee and not evt.est_annule %}<span class="ev-tampon b">Place proposée</span>
+    {% elif p.est_en_attente and not evt.est_annule %}<span class="ev-tampon b">Liste d'attente · {{ p.position_attente|ordinal }}</span>
+    {% elif etape == "complet" %}<span class="ev-tampon r">Complet</span>
+    {% elif etape == "brouillon" %}<span class="ev-tampon m">Brouillon</span>
+    {% elif etape == "encours" %}<span class="ev-tampon b">En cours</span>
+    {% elif etape == "termine" %}<span class="ev-tampon m">Terminé</span>
+    {% elif etape == "publie" and evt.presque_complet %}<span class="ev-tampon k">Dernières places</span>{% endif %}
+  </div>
+  <a class="ev-ticket-visuel" href="{% url 'evenements:detail' evt.pk %}" tabindex="-1" aria-hidden="true">{% include "evenements/_couverture.html" %}</a>
+  <div class="ev-ticket-corps">
+    <div class="ev-ticket-date">{{ evt.date_evenement|date_courte }}{% if evt.date_evenement %} · {{ evt.date_evenement|time:"H:i" }}{% endif %}<span class="ev-sr"> ({{ evt.date_evenement|date:"l j F Y" }})</span></div>
     <h3><a href="{% url 'evenements:detail' evt.pk %}" data-surligner>{{ evt.titre }}</a></h3>
-    <div class="ev-meta">
-      <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}{% if evt.date_evenement %} · {{ evt.date_evenement|date_relative }}<span class="ev-sr"> ({{ evt.date_evenement|date:"l j F Y" }})</span>{% endif %}</span>
-      <span>{% include "partials/icon.html" with name=evt.mode|icone_mode %} <span data-surligner>{{ evt.lieu|default:"Lieu à définir" }}</span></span>
-    </div>
-    {% include "evenements/_places.html" %}
-    <div class="ev-billet-actions">
-      {% include "evenements/_inscription.html" %}
-      <a class="ev-btn icone" href="{% url 'evenements:detail' evt.pk %}" aria-label="Voir la fiche : {{ evt.titre }}">{% include "partials/icon.html" with name="chevron-right" %}</a>
-    </div>
+    <div class="ev-ticket-lieu">{% include "partials/icon.html" with name=evt.mode|icone_mode %}<span data-surligner>{% if evt.mode == "EN_LIGNE" %}En ligne{% else %}{{ evt.lieu|default:"Lieu à définir" }}{% endif %}</span></div>
+    {% include "evenements/_places.html" with compact=True %}
+  </div>
+  <div class="ev-perfo" aria-hidden="true"></div>
+  <div class="ev-ticket-pied">
+    <span class="ev-rel">{{ evt.date_evenement|date_relative|default:"Date à définir" }}</span>
+    {% include "evenements/_inscription.html" %}
   </div>
 </article>
+{% endwith %}

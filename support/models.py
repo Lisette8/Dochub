@@ -1,6 +1,16 @@
 from django.conf import settings
 from django.db import models
 
+import uuid
+
+from django.core.validators import FileExtensionValidator
+
+
+def capture_upload_to(instance, filename):
+    # Nom aléatoire : l'adresse de l'image ne se devine pas
+    return f"tickets/{uuid.uuid4().hex}.{filename.rsplit('.', 1)[-1].lower()}"
+
+
 # Create your models here.
 class Ticket(models.Model):
 
@@ -23,6 +33,20 @@ class Ticket(models.Model):
         EN_ATTENTE = "EN_ATTENTE", "En attente de l'utilisateur"
         RESOLU = "RESOLU", "Résolu"
         FERME = "FERME", "Fermé"
+
+    TRANSITIONS = {
+        Statut.OUVERT: [Statut.EN_COURS, Statut.EN_ATTENTE, Statut.RESOLU, Statut.FERME],
+        Statut.EN_COURS: [Statut.EN_ATTENTE, Statut.RESOLU, Statut.FERME],
+        Statut.EN_ATTENTE: [Statut.EN_COURS, Statut.RESOLU, Statut.FERME],
+        Statut.RESOLU: [Statut.EN_COURS, Statut.FERME],
+        Statut.FERME: [Statut.EN_COURS],
+    }
+    ACTIONS = {
+        Statut.EN_COURS: "Mettre en cours",
+        Statut.EN_ATTENTE: "Attendre l'utilisateur",
+        Statut.RESOLU: "Marquer résolu",
+        Statut.FERME: "Fermer",
+    }
 
     titre = models.CharField("titre", max_length=200)
     description = models.TextField("description")
@@ -51,6 +75,13 @@ class Ticket(models.Model):
         related_name="tickets_assignes",
         verbose_name="assigné à",
     )
+
+    archive = models.BooleanField("archivé", default=False)
+    capture = models.FileField(
+        "capture d'écran", upload_to=capture_upload_to, blank=True,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "gif", "webp"])],
+    )
+
     created_at = models.DateTimeField("créé le", auto_now_add=True)
     updated_at = models.DateTimeField("modifié le", auto_now=True)
 
@@ -77,6 +108,39 @@ class Ticket(models.Model):
                 return True
             return False
 
+    @property
+    def actions(self):
+            """Boutons de changement de statut : liste de (valeur, libellé)."""
+            if self.archive:
+                return []
+            rouvre = self.statut in (self.Statut.RESOLU, self.Statut.FERME)
+            return [
+                (s, "Rouvrir" if rouvre and s == self.Statut.EN_COURS else self.ACTIONS[s])
+                for s in self.TRANSITIONS[self.statut]
+            ]
+
+    def changer_statut(self, nouveau):
+        """Applique une transition autorisée. Renvoie False si elle est interdite."""
+        if self.archive or nouveau not in self.TRANSITIONS[self.statut]:
+            return False
+        self.statut = nouveau
+        self.save(update_fields=["statut", "updated_at"])
+        return True
+
+    def assigner(self, admin):
+        """Assigne le ticket (None = désassigner). Un ticket « Ouvert » passe « En cours »."""
+        self.assigne_a = admin
+        if admin and self.statut == self.Statut.OUVERT:
+            self.statut = self.Statut.EN_COURS
+        self.save(update_fields=["assigne_a", "statut", "updated_at"])
+
+    def archiver(self, valeur=True):
+            """Archive (ou désarchive) un ticket. Seul un ticket Résolu ou Fermé peut être archivé."""
+            if valeur and self.statut not in (self.Statut.RESOLU, self.Statut.FERME):
+                return False
+            self.archive = valeur
+            self.save(update_fields=["archive", "updated_at"])
+            return True
 
 
 
@@ -94,6 +158,7 @@ class Commentaire(models.Model):
         verbose_name="auteur",
     )
     contenu = models.TextField("message")
+    interne = models.BooleanField("note interne", default=False)
     created_at = models.DateTimeField("envoyé le", auto_now_add=True)
 
     class Meta:

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django import template
 from django.utils import timezone
@@ -16,8 +16,7 @@ def mois_court(valeur):
     """Mois abrégé en majuscules pour les pastilles de date : 18 / NOV."""
     if not valeur:
         return ""
-    if timezone.is_aware(valeur):
-        valeur = timezone.localtime(valeur)
+    valeur = _local(valeur)
     return MOIS_COURTS[valeur.month - 1]
 
 
@@ -61,6 +60,89 @@ def nb_notifications_non_lues(user):
     from evenements.models import Notification
 
     return Notification.objects.filter(destinataire=user, lue=False).count()
+
+
+@register.simple_tag
+def nb_inscriptions_a_venir(user):
+    if not getattr(user, "is_authenticated", False):
+        return 0
+    from evenements.models import Evenement, Participation
+
+    return (Participation.objects.filter(utilisateur=user, evenement__date_evenement__gte=timezone.now())
+            .exclude(statut=Participation.Statut.ANNULEE)
+            .exclude(evenement__statut=Evenement.Statut.ANNULE).count())
+
+
+@register.filter
+def pourcentage(valeur):
+    try:
+        return max(0, min(100, int(round(float(valeur) * 100))))
+    except (TypeError, ValueError):
+        return 0
+
+
+@register.filter
+def apercu_agenda(evenement):
+    if not getattr(evenement, "date_evenement", None):
+        return None
+    debut = timezone.localtime(evenement.date_evenement)
+    fin = timezone.localtime(evenement.date_fin) if evenement.date_fin else debut + timedelta(hours=1)
+    if fin.date() != debut.date() or fin <= debut:
+        fin = debut + timedelta(hours=1)
+    duree = max(1, min(6, -(-int((fin - debut).total_seconds()) // 3600)))
+    premiere = max(0, debut.hour - 1)
+    nb = min(24 - premiere, duree + 2)
+    return {
+        "heures": [f"{h:02d}:00" for h in range(premiere, premiere + nb)],
+        "ligne": debut.hour - premiere + 1,
+        "lignes": duree,
+    }
+
+
+@register.filter
+def mois_seul(titre):
+    return (titre or "").rsplit(" ", 1)[0]
+
+
+@register.filter
+def annee_seule(titre):
+    morceaux = (titre or "").rsplit(" ", 1)
+    return morceaux[1] if len(morceaux) == 2 else ""
+
+
+@register.filter
+def split_mots(texte):
+    return (texte or "").split()
+
+
+JOURS_LONGS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+MOIS_LONGS = ["janvier", "février", "mars", "avril", "mai", "juin",
+              "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+
+
+@register.filter(expects_localtime=True)
+def jour_relatif(valeur):
+    if not valeur:
+        return ""
+    d = timezone.localtime(valeur).date() if timezone.is_aware(valeur) else valeur.date()
+    ecart = (timezone.localdate() - d).days
+    if ecart == 0:
+        return "Aujourd'hui"
+    if ecart == 1:
+        return "Hier"
+    if 1 < ecart < 7:
+        return "Cette semaine"
+    return f"{JOURS_LONGS[d.weekday()]} {d.day} {MOIS_LONGS[d.month - 1]} {d.year}"
+
+
+@register.filter(expects_localtime=True)
+def heure_ou_jour(valeur):
+    if not valeur:
+        return ""
+    v = timezone.localtime(valeur) if timezone.is_aware(valeur) else valeur
+    if (timezone.localdate() - v.date()).days <= 1:
+        return v.strftime("%H:%M")
+    return f"{JOURS_COURTS[v.weekday()].upper()} {v.day}"
 
 
 @register.filter
@@ -147,7 +229,9 @@ CYCLE = {
 
 
 def _local(valeur):
-    return timezone.localtime(valeur) if timezone.is_aware(valeur) else valeur
+    if isinstance(valeur, datetime) and timezone.is_aware(valeur):
+        return timezone.localtime(valeur)
+    return valeur
 
 
 @register.filter(expects_localtime=True)

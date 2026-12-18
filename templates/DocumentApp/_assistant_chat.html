@@ -1,0 +1,26 @@
+{% load static %}
+<section class="dochub-assistant card" data-ask-url="{% url 'DocumentApp:assistant_ask' %}">
+  <div class="dochub-assistant__thread" aria-live="polite">
+    <div class="dochub-assistant__loading" hidden>
+      {% include "partials/_spinner.html" with spinner_size="large" spinner_sr_text="Recherche en cours" spinner_label="Recherche en cours…" %}
+      <p class="dochub-assistant__loading-note" hidden></p>
+    </div>
+    <div class="dochub-assistant__replies" aria-busy="false"></div>
+  </div>
+
+  <form class="dochub-assistant__form">
+    {% csrf_token %}
+    <textarea name="question" rows="2" aria-label="Votre question" placeholder="Ex. : Quelles stories sont dans le Sprint 1 ?" required></textarea>
+    <button class="btn" type="submit">Rechercher</button>
+  </form>
+
+  <template class="dochub-assistant__examples-template">
+    <div class="dochub-assistant__examples">
+      <button class="dochub-assistant__example" type="button">Quelles stories sont dans le Sprint 1 ?</button>
+      <button class="dochub-assistant__example" type="button">Quelle est la différence entre le Sprint 1 et le Sprint 2 ?</button>
+      <button class="dochub-assistant__example" type="button">Que doit-on livrer à la fin du projet ?</button>
+    </div>
+  </template>
+</section>
+<script src="{% static 'js/rag_common.js' %}" defer></script>
+<script src="{% static 'js/assistant.js' %}" defer></script>

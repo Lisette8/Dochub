@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ collection.name|default:"Collection" }} — Qdrant{% endblock %}
+{% block nav_qdrant_admin %}active{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <p><a href="{% url 'DocumentApp:qdrant_collections' %}">← Collections vectorielles</a></p>
+    {% if collection %}
+      <h1>{{ collection.name }}{% if collection.name == active_collection %} <span class="badge admin">Active</span>{% endif %}</h1>
+      <p>{{ collection.points_count }} point{{ collection.points_count|pluralize }} · Dimension {{ collection.dimension_display }} · Distance {{ collection.distance_display }} · {{ collection.status }}</p>
+    {% else %}
+      <h1>Collection indisponible</h1>
+    {% endif %}
+  </div>
+</div>
+
+{% if collection %}
+<div class="card" style="margin-bottom:16px;">
+  <h2>Tester une recherche</h2>
+  <form method="post" action="{% url 'DocumentApp:qdrant_detail' collection.name %}" class="filtres">
+    {% csrf_token %}
+    <div class="field">
+      <label for="search-query">Requête</label>
+      <input id="search-query" type="search" name="query" value="{{ search_query }}" required>
+    </div>
+    <div class="form-actions"><button class="btn" type="submit">Rechercher</button></div>
+  </form>
+  {% if search_query %}
+    <h3>Résultats</h3>
+    {% for result in search_results %}
+      <div class="card" style="margin-top:10px;">
+        <p><strong>Score cosinus : {{ result.score|floatformat:2 }}</strong></p>
+        <p>{{ result.text|default:"Aucun extrait disponible."|truncatechars:800 }}</p>
+      </div>
+    {% empty %}
+      <p class="empty">Aucun résultat trouvé.</p>
+    {% endfor %}
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Points</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>ID</th><th>Payload</th></tr></thead>
+      <tbody>
+        {% for point in points %}
+          <tr><td>{{ point.id }}</td><td><pre>{{ point.payload_preview }}</pre></td></tr>
+        {% empty %}
+          <tr><td colspan="2" class="empty">Aucun point sur cette page.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pager">
+    {% if offset > 0 %}
+      <a class="btn secondary" href="?offset={{ previous_offset }}">Précédent</a>
+    {% endif %}
+    <span>Offset {{ offset }}</span>
+    {% if next_offset != None %}
+      <a class="btn secondary" href="?offset={{ next_offset }}">Suivant</a>
+    {% endif %}
+  </div>
+</div>
+
+{% endif %}
+{% endblock %}

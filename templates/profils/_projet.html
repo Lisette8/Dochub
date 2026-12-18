@@ -1,0 +1,15 @@
+<div class="pf-ligne{% if f.errors %} has-error{% endif %}" data-ligne>
+  <div class="pf-ligne-tete">
+    <span class="pf-ligne-num" data-numero></span>
+    <span class="pf-supprimer">{{ f.DELETE }}</span>
+    <button type="button" class="link-btn danger" data-retirer>{% include "partials/icon.html" with name="trash" %} Retirer</button>
+  </div>
+  {% for e in f.non_field_errors %}<div class="alert" role="alert">{{ e }}</div>{% endfor %}
+  <div class="pf-grille">
+    <div class="pf-col-2">{% include "partials/field.html" with field=f.titre %}</div>
+    {% include "partials/field.html" with field=f.annee %}
+    {% include "partials/field.html" with field=f.lien %}
+    <div class="pf-col-2">{% include "partials/field.html" with field=f.technologies %}</div>
+    <div class="pf-col-2">{% include "partials/field.html" with field=f.description %}</div>
+  </div>
+</div>

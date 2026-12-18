@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinLengthValidator
@@ -117,7 +118,7 @@ class Rapport(models.Model):
 
         return (
             f"====================================================\n"
-            f"         RAPPORT STATISTIQUE D'ACTIVITÉ DOCHUB      \n"
+            f"         RAPPORT STATISTIQUE D'ACTIVITÉ INSIGHT HUB \n"
             f"====================================================\n"
             f"Titre du rapport   : {self.titre}\n"
             f"Synthèse du {d_deb} au {d_fin}\n"
@@ -131,5 +132,34 @@ class Rapport(models.Model):
             f"  • Événements enregistrés               : {total_evenements}\n"
             f"  • Tickets de support ouverts           : {tickets_ouverts}\n"
             f"----------------------------------------------------\n"
-            f"Génération automatique DocHub — Module Statistiques."
+            f"Génération automatique Insight Hub — Module Statistiques."
         )
+
+
+class Activite(models.Model):
+    """US-14 : journal des activités qui alimente les graphiques (US-30)."""
+
+    class Type(models.TextChoices):
+        CONNEXION = "CONNEXION", "Connexion"
+        CONSULTATION_DOCUMENT = "CONSULT_DOC", "Consultation d'un document"
+        TELECHARGEMENT = "TELECHARGE", "Téléchargement d'un document"
+        CONSULTATION_ACTUALITE = "CONSULT_ACT", "Consultation d'une actualité"
+
+    type = models.CharField(max_length=12, choices=Type.choices)
+    utilisateur = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activites",
+    )
+    objet_id = models.PositiveIntegerField(null=True, blank=True)  # pk du document ou de l'actualité
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Activité"
+        verbose_name_plural = "Activités"
+
+    def __str__(self):
+        return f"{self.get_type_display()} — {self.created_at:%d/%m/%Y %H:%M}"

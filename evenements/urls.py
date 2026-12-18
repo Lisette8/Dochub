@@ -38,6 +38,8 @@ urlpatterns = [
     path("gestion/<int:pk>/participants/", views.participants, name="participants"),
     path("gestion/<int:pk>/participants/export.<str:format>", views.export_participants,
          name="export_participants"),
+    path("gestion/<int:pk>/participants/imprimer/", views.imprimer_participants,
+         name="imprimer_participants"),
     path("gestion/participations/<int:pk>/presence/", views.presence, name="presence"),
     path("gestion/participations/<int:pk>/retirer/", views.retirer, name="retirer"),
 ]

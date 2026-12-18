@@ -1,5 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Utilisateurs — DocHub{% endblock %}
+{% load static %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profils.css' %}?v=3">{% endblock %}
+{% block title %}Utilisateurs — Insight Hub{% endblock %}
 {% block nav_users %}active{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -33,6 +35,13 @@
         {% for value, label in statuts %}<option value="{{ value }}"{% if value == params.statut %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 160px;">
+      <label for="user-fiche">Fiche profil</label>
+      <select id="user-fiche" name="fiche" data-autosubmit>
+        <option value="">Toutes les fiches</option>
+        {% for value, label in etats_fiche %}<option value="{{ value }}"{% if value == params.fiche %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
     <input type="hidden" name="tri" value="{{ params.tri }}">
     <div class="form-actions">
       <button class="btn" type="submit">Filtrer</button>
@@ -43,7 +52,6 @@
   </form>
 </div>
 
-{# Suppression d'un seul compte : formulaire à part pour ne pas envoyer les autres cases cochées #}
 <form id="delete-one" method="post" action="{% url 'users:users_delete' %}">{% csrf_token %}</form>
 
 <form method="post" id="bulk">
@@ -61,13 +69,14 @@
       <span class="cell-hint" id="selected-count" aria-live="polite"></span>
     </div>
     <div class="table-wrap">
-      <table class="table">
+      <table class="table ih-comptes">
         <thead>
           <tr>
             <th class="col-check"><input type="checkbox" id="check-all" aria-label="Tout cocher"></th>
             {% for c in columns %}
             <th aria-sort="{{ c.sort }}"><a href="{% querystring tri=c.tri page=None %}">{{ c.label }} {{ c.arrow }}</a></th>
             {% endfor %}
+            <th>Fiche profil</th>
             <th class="right">Actions</th>
           </tr>
         </thead>
@@ -77,15 +86,21 @@
             <td class="col-check"><input type="checkbox" name="comptes" value="{{ compte.pk }}" aria-label="Cocher {{ compte.get_full_name }}"></td>
             <td>
               <a class="person" href="{% url 'users:user_update' compte.pk %}">
-                <span class="avatar">{{ compte.first_name|slice:":1"|upper }}{{ compte.last_name|slice:":1"|upper }}</span>
-                <span><strong>{{ compte.get_full_name }}</strong>{% if compte.pk == user.pk %} <span class="cell-hint">(vous)</span>{% endif %}<br><span class="cell-hint">{{ compte.email }}</span></span>
+                {% include "partials/avatar.html" with u=compte %}
+                <span><strong>{{ compte.get_full_name }}</strong>{% if compte.pk == user.pk %} <span class="cell-hint">(vous)</span>{% endif %}<br><span class="cell-hint" title="{{ compte.email }}">{{ compte.email }}</span></span>
               </a>
             </td>
             <td>{% include "users/_badges.html" with badge="role" %}</td>
             <td>{% include "users/_badges.html" with badge="statut" %}</td>
-            <td class="nowrap cell-hint">{% if compte.last_login %}{{ compte.last_login|date:"d/m/Y · H:i" }}{% else %}Jamais{% endif %}</td>
+            <td class="nowrap cell-hint">{% if compte.last_login %}{{ compte.last_login|date:"d/m/Y" }}<br>{{ compte.last_login|date:"H:i" }}{% else %}Jamais{% endif %}</td>
             <td class="nowrap cell-hint">{{ compte.date_joined|date:"d/m/Y" }}</td>
+            <td class="nowrap">
+              {% if compte.is_admin %}<span class="cell-hint">—</span>
+              {% elif compte.etat_fiche == "vide" %}<a class="pf-pastille vide" href="{% url 'profils:admin_fiche' compte.pk %}" title="Non remplie" aria-label="Fiche profil de {{ compte.get_full_name }} : non remplie">Vide</a>
+              {% else %}<a class="pf-pastille {{ compte.etat_fiche }}" href="{% url 'profils:admin_fiche' compte.pk %}" style="--pf-pct: {{ compte.fiche.pourcentage }}" title="{% if compte.etat_fiche == 'complet' %}Complète{% else %}Incomplète{% endif %}" aria-label="Fiche profil de {{ compte.get_full_name }} : {{ compte.fiche.pourcentage }} %"><i></i>{{ compte.fiche.pourcentage }} %</a>{% endif %}
+            </td>
             <td class="nowrap right">
+              {% if not compte.is_admin %}<a class="icon-btn bordered" href="{% url 'profils:admin_fiche' compte.pk %}" title="Fiche profil" aria-label="Fiche profil de {{ compte.get_full_name }}">{% include "partials/icon.html" with name="id-card" %}</a>{% endif %}
               <a class="icon-btn bordered" href="{% url 'users:user_update' compte.pk %}" title="Modifier" aria-label="Modifier {{ compte.get_full_name }}">{% include "partials/icon.html" with name="edit" %}</a>
               {% if compte.pk != user.pk %}
               <button class="icon-btn bordered danger" type="submit" form="delete-one" name="comptes" value="{{ compte.pk }}" title="Supprimer" aria-label="Supprimer {{ compte.get_full_name }}">{% include "partials/icon.html" with name="trash" %}</button>
@@ -93,7 +108,7 @@
             </td>
           </tr>
           {% empty %}
-          <tr><td colspan="7" class="empty">Aucun compte ne correspond à cette recherche.</td></tr>
+          <tr><td colspan="8" class="empty">Aucun compte ne correspond à cette recherche.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -109,7 +124,6 @@
 </form>
 
 <script>
-  // Confort seulement : tout fonctionne aussi sans JavaScript.
   (function () {
     document.querySelectorAll("[data-autosubmit]").forEach(function (s) {
       s.addEventListener("change", function () { s.form.submit(); });

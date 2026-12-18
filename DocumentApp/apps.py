@@ -7,6 +7,8 @@ class DocumentappConfig(AppConfig):
     name = "DocumentApp"
 
     def ready(self):
+        from . import signals
+
         # Auto-migration automatique au démarrage / rechargement du serveur de développement
         if any("runserver" in arg for arg in sys.argv):
             try:

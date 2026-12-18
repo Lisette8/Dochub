@@ -41,7 +41,11 @@ PRENOM_2, NOM_2 = make_name(), make_name()
 
 
 def make_user(email=None, role=None, **kw):
+    """Compte de test. Sans email : make_email() pour le premier, puis une adresse unique
+    (plusieurs make_user() dans un même test ne se gênent pas)."""
     User = get_user_model()
+    if email is None and User.objects.filter(email=make_email()).exists():
+        email = make_email(f"user-{secrets.token_hex(4)}")
     kw.setdefault("first_name", make_name())
     kw.setdefault("last_name", make_name())
     return User.objects.create_user(email=email or make_email(), password=PASSWORD,

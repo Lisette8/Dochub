@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Modifier le ticket #{{ ticket.pk }} — DocHub{% endblock %}
+{% block title %}Modifier le ticket #{{ ticket.pk }} — Insight Hub{% endblock %}
 {% block nav_support_admin %}active{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'support/css/support.css' %}?v=2">{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'support/css/support.css' %}">
 
 <div style="max-width: 780px; margin: 0 auto;">
   <div style="margin-bottom: 16px; font-size: 0.85rem; color: var(--muted);">
@@ -40,7 +40,6 @@
     <form method="post" novalidate id="admin-ticket-form">
       {% csrf_token %}
 
-      {# Titre #}
       <div class="field{% if form.titre.errors %} has-error{% endif %}" style="margin-bottom: 18px;">
         <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
           <label for="{{ form.titre.id_for_label }}" style="font-weight: 600; font-size: 0.88rem;">
@@ -58,7 +57,6 @@
         {% endif %}
       </div>
 
-      {# Catégorie & Priorité #}
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 18px;">
         <div class="field{% if form.categorie.errors %} has-error{% endif %}">
           <label for="{{ form.categorie.id_for_label }}" style="font-weight: 600; font-size: 0.88rem; margin-bottom: 6px; display: block;">
@@ -85,7 +83,6 @@
         </div>
       </div>
 
-      {# Statut & Assigné à #}
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 18px;">
         <div class="field{% if form.statut.errors %} has-error{% endif %}">
           <label for="{{ form.statut.id_for_label }}" style="font-weight: 600; font-size: 0.88rem; margin-bottom: 6px; display: block;">
@@ -109,12 +106,11 @@
               {% for err in form.assigne_a.errors %}{{ err }}{% endfor %}
             </div>
           {% else %}
-            <div class="cell-hint" style="margin-top: 4px; font-size: 0.8rem;">Seuls les administrateurs DocHub peuvent être assignés.</div>
+            <div class="cell-hint" style="margin-top: 4px; font-size: 0.8rem;">Seuls les administrateurs Insight Hub peuvent être assignés.</div>
           {% endif %}
         </div>
       </div>
 
-      {# Description #}
       <div class="field{% if form.description.errors %} has-error{% endif %}" style="margin-bottom: 24px;">
         <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
           <label for="{{ form.description.id_for_label }}" style="font-weight: 600; font-size: 0.88rem;">
@@ -132,7 +128,6 @@
         {% endif %}
       </div>
 
-      {# Actions #}
       <div style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border);">
         <a class="btn secondary" href="{% url 'support:gestion_detail' ticket.pk %}">
           Annuler

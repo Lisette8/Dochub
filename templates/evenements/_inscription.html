@@ -1,45 +1,52 @@
 {% load evenements_extras %}
 <div class="ev-actions{% if disposition == 'colonne' %} colonne{% endif %}">
   {% if user.is_admin %}
-    {% if evt.nombre_en_attente %}<span class="ev-pastille attente">{{ evt.nombre_en_attente }} en attente</span>{% endif %}
+    {% if evt.nombre_en_attente %}<span class="ev-tampon b">{{ evt.nombre_en_attente }} en attente</span>{% endif %}
     {% if base_query is not None %}
       {% if selection and selection.pk == evt.pk %}
         <a class="ev-btn petit" href="?{{ base_query }}">{% include "partials/icon.html" with name="users" %} Participants affichés</a>
       {% else %}
-        <a class="ev-btn secondaire petit" href="?{% if base_query %}{{ base_query }}&amp;{% endif %}participants={{ evt.pk }}#participants">{% include "partials/icon.html" with name="users" %} Voir les participants</a>
+        <a class="ev-btn secondaire petit" href="?{% if base_query %}{{ base_query }}&amp;{% endif %}participants={{ evt.pk }}#participants">{% include "partials/icon.html" with name="users" %} Participants</a>
       {% endif %}
     {% endif %}
 
   {% else %}
     {% with p=mes_participations|cle:evt.pk %}
       {% if evt.est_annule %}
-        <span class="ev-pastille annule">{% include "partials/icon.html" with name="ban" %} Événement annulé</span>
-        {% if p %}<span class="ev-pastille">{% if p.est_confirmee %}Vous étiez inscrit·e{% else %}Vous étiez sur la liste d'attente{% endif %}</span>{% endif %}
+        {% if disposition == 'colonne' %}
+          <span class="ev-etat-bloc annule"><span class="ev-tampon r">Annulé</span>{% if p %}<small>{% if p.est_confirmee %}Vous étiez inscrit·e{% else %}Vous étiez sur la liste d'attente{% endif %}</small>{% endif %}</span>
+        {% else %}
+          <span class="ev-btn fantome petit inactif" aria-disabled="true">Événement annulé</span>
+        {% endif %}
 
       {% elif p.est_confirmee or evt.pk in inscrits %}
-        <div class="ev-btn-duo">
-          <span class="ev-btn etat">{% include "partials/icon.html" with name="check" %} {% if disposition == 'colonne' %}Vous êtes inscrit·e{% else %}Inscrit·e{% endif %}</span>
-          {% if evt.est_a_venir %}
-            <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
-                  data-confirm="Votre place sera libérée et proposée à la première personne de la liste d'attente."
-                  data-confirm-titre="Annuler votre inscription ?" data-confirm-cible="{{ evt.titre }}"
-                  data-confirm-ok="Oui, me désinscrire" data-confirm-retour="Garder ma place">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ page_courante }}">
-              <button type="submit" class="ev-btn danger-doux">Se désinscrire</button>
-            </form>
-          {% endif %}
-        </div>
+        {% if disposition == 'colonne' %}<span class="ev-etat-bloc inscrit">{% include "partials/icon.html" with name="check" %} Vous participez</span>{% endif %}
+        {% if evt.est_a_venir %}
+          <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
+                data-confirm="Votre place sera libérée et proposée à la première personne de la liste d'attente."
+                data-confirm-titre="Annuler votre inscription ?" data-confirm-cible="{{ evt.titre }}"
+                data-confirm-ok="Oui, me désinscrire" data-confirm-retour="Garder ma place">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ page_courante }}">
+            <button type="submit" class="ev-btn fantome{% if disposition == 'colonne' %} bloc{% else %} petit{% endif %}">Se désinscrire</button>
+          </form>
+        {% elif disposition != 'colonne' %}
+          <span class="ev-tampon v">Inscrit·e</span>
+        {% endif %}
 
       {% elif p.est_proposee and evt.est_a_venir %}
         <div class="ev-proposition" role="status">
-          <span><strong>Une place vous est proposée</strong> jusqu'au {{ p.expiration_proposition|date:"d/m à H:i" }}
-            · temps restant : <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}" aria-live="polite">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></span>
+          {% if disposition == 'colonne' %}
+            <span class="ev-proposition-texte"><strong>Une place vous est proposée</strong> jusqu'au {{ p.expiration_proposition|date:"d/m à H:i" }}
+              · <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}" aria-live="polite">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></span>
+          {% else %}
+            <span class="ev-sr">Une place vous est proposée, temps restant : </span><span class="ev-compte-rebours ev-sr" data-echeance="{{ p.expiration_proposition|date:'c' }}">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span>
+          {% endif %}
           <div class="ev-btn-duo">
             <form method="post" action="{% url 'evenements:confirmer_place' evt.pk %}">
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ page_courante }}">
-              <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} Confirmer ma place</button>
+              <button type="submit" class="ev-btn bleu{% if disposition != 'colonne' %} petit{% endif %}">{% include "partials/icon.html" with name="check" %} {% if disposition == 'colonne' %}Confirmer ma place{% else %}Confirmer{% endif %}</button>
             </form>
             <form method="post" action="{% url 'evenements:refuser_place' evt.pk %}"
                   data-confirm="La place sera aussitôt proposée à la personne suivante de la liste d'attente."
@@ -47,41 +54,41 @@
                   data-confirm-ok="Refuser la place" data-confirm-retour="Retour">
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ page_courante }}">
-              <button type="submit" class="ev-btn danger-doux">Refuser</button>
+              <button type="submit" class="ev-btn secondaire{% if disposition != 'colonne' %} petit{% endif %}">Refuser</button>
             </form>
           </div>
         </div>
 
       {% elif p.est_en_attente and evt.est_a_venir %}
-        <span class="ev-pastille attente">{% include "partials/icon.html" with name="clock" %} Liste d'attente · {{ p.position_attente|ordinal }} sur {{ p.total_attente }}</span>
+        {% if disposition == 'colonne' %}<span class="ev-etat-bloc attente">{% include "evenements/_glyphe.html" with name="hourglass" taille=16 %} Liste d'attente · {{ p.position_attente|ordinal }} sur {{ p.total_attente }}</span>{% else %}<span class="ev-sr">Liste d'attente · {{ p.position_attente|ordinal }} sur {{ p.total_attente }}</span>{% endif %}
         <form method="post" action="{% url 'evenements:desinscription' evt.pk %}"
               data-confirm="Vous perdrez votre position actuelle ({{ p.position_attente|ordinal }}) dans la liste d'attente."
               data-confirm-titre="Quitter la liste d'attente ?" data-confirm-cible="{{ evt.titre }}"
               data-confirm-ok="Quitter la liste" data-confirm-retour="Rester sur la liste">
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ page_courante }}">
-          <button type="submit" class="ev-lien danger">Quitter la liste</button>
+          <button type="submit" class="ev-btn fantome{% if disposition == 'colonne' %} bloc{% else %} petit{% endif %}">Quitter la file</button>
         </form>
 
       {% elif not evt.est_a_venir %}
-        {% if evt.est_en_cours %}<span class="ev-pastille encours">En cours</span>{% else %}<span class="ev-pastille termine">Événement terminé</span>{% endif %}
+        {% if evt.est_en_cours %}<span class="ev-tampon b">En cours</span>{% else %}<span class="ev-tampon m">Terminé</span>{% endif %}
 
       {% elif evt.est_complet %}
         <form method="post" action="{% url 'evenements:inscription' evt.pk %}">
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ page_courante }}">
-          <button type="submit" class="ev-btn secondaire{% if disposition == 'colonne' %} bloc{% endif %}">{% include "partials/icon.html" with name="clock" %} Rejoindre la liste d'attente</button>
+          <button type="submit" class="ev-btn secondaire{% if disposition == 'colonne' %} bloc grand{% else %} petit{% endif %}">{% include "evenements/_glyphe.html" with name="hourglass" taille=15 %} {% if disposition == 'colonne' %}Rejoindre la liste d'attente{% else %}Liste d'attente{% endif %}</button>
         </form>
 
       {% elif evt.inscription_ouverte %}
         <form method="post" action="{% url 'evenements:inscription' evt.pk %}">
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ page_courante }}">
-          <button type="submit" class="ev-btn{% if disposition == 'colonne' %} bloc{% endif %}">{% include "partials/icon.html" with name="ticket" %} Je participe</button>
+          <button type="submit" class="ev-btn{% if disposition == 'colonne' %} bloc grand{% else %} petit{% endif %}">{% include "partials/icon.html" with name="plus" %} Je participe</button>
         </form>
 
       {% else %}
-        <span class="ev-btn inactif" aria-disabled="true">Inscriptions fermées</span>
+        <span class="ev-btn inactif{% if disposition != 'colonne' %} petit{% else %} bloc{% endif %}" aria-disabled="true">Inscriptions closes</span>
       {% endif %}
     {% endwith %}
   {% endif %}
