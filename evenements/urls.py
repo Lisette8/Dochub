@@ -28,6 +28,7 @@ urlpatterns = [
     # Administration (rôle Administrateur)
     path("gestion/", views.gestion, name="gestion"),
     path("gestion/creer/", views.creer, name="creer"),
+    path("gestion/visio/creer/", views.visio_creer, name="visio_creer"),
     path("gestion/<int:pk>/modifier/", views.modifier, name="modifier"),
     path("gestion/<int:pk>/supprimer/", views.supprimer, name="supprimer"),
     path("gestion/<int:pk>/publier/", views.publier, name="publier"),

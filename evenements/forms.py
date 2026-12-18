@@ -40,7 +40,7 @@ class EvenementForm(forms.ModelForm):
         model = Evenement
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
-            "mode", "lieu", "latitude", "longitude", "lien_visio", "capacite", "image_couverture",
+            "mode", "lieu", "latitude", "longitude", "plateforme_visio", "lien_visio", "capacite", "image_couverture",
         ]
         labels = {
             "titre": "Titre",
@@ -51,6 +51,7 @@ class EvenementForm(forms.ModelForm):
             "date_fin": "Date et heure de fin",
             "mode": "Mode",
             "lieu": "Lieu",
+            "plateforme_visio": "Plateforme",
             "lien_visio": "Lien de visioconférence",
             "capacite": "Capacité (places)",
             "image_couverture": "Image de couverture",
@@ -77,8 +78,9 @@ class EvenementForm(forms.ModelForm):
                 "placeholder": "Ex. : Salle B12, Amphi A…",
                 "maxlength": 255, "autocomplete": "off",
             }),
+            "plateforme_visio": forms.Select(attrs={"class": "ev-visio-plateforme", "aria-label": "Plateforme"}),
             "lien_visio": forms.URLInput(attrs={
-                "placeholder": "https://teams.microsoft.com/…", "autocomplete": "off",
+                "placeholder": "https://…", "autocomplete": "off",
             }),
             "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
             "image_couverture": forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
@@ -96,8 +98,9 @@ class EvenementForm(forms.ModelForm):
         # Rien n'est obligatoire au niveau du formulaire, sauf le titre et les choix :
         # les champs obligatoires pour PUBLIER sont vérifiés par le modèle.
         for nom in ("categorie_autre", "description", "date_evenement", "date_fin",
-                    "lieu", "lien_visio", "capacite"):
+                    "lieu", "plateforme_visio", "lien_visio", "capacite"):
             self.fields[nom].required = False
+        self.fields["plateforme_visio"].choices = [("", "Plateforme")] + list(Evenement.PlateformeVisio.choices)
 
         # Événement existant publié / annulé sans capacité = capacité illimitée
         if (self.instance.pk and self.instance.capacite is None

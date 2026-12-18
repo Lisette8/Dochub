@@ -183,7 +183,13 @@
 
             <div class="ev-champ{% if form.lien_visio.errors %} has-error{% endif %}" id="bloc-visio"{% if mode_actuel == "PRESENTIEL" %} hidden{% endif %}>
               <label for="{{ form.lien_visio.id_for_label }}">Lien de visioconférence<span class="ev-requis" aria-hidden="true">*</span></label>
-              <div class="ev-champ-icone">{% include "partials/icon.html" with name="video" %}{{ form.lien_visio }}</div>
+              <div class="ev-visio-ligne">
+                <div class="ev-visio-choix">{% include "partials/icon.html" with name="video" %}{{ form.plateforme_visio }}</div>
+                <button type="button" class="ev-btn-carte ev-visio-creer" id="ev-visio-creer" data-url="{% url 'evenements:visio_creer' %}" data-api="{{ visio_api|join:',' }}" hidden>{% include "partials/icon.html" with name="plus" %}<span>Créer la réunion</span></button>
+              </div>
+              <div class="ev-champ-icone">{% include "partials/icon.html" with name="link" %}{{ form.lien_visio }}</div>
+              <div class="ev-visio-etat" id="ev-visio-etat" role="status" aria-live="polite" hidden></div>
+              {% for e in form.plateforme_visio.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
               {% for e in form.lien_visio.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
             </div>
           </div>
@@ -962,6 +968,112 @@
         if (retirer.checked) { champ.value = ""; nom.textContent = ""; afficher(""); } else { afficher(origine); }
       });
     }
+  })();
+</script>
+<script>
+  (function () {
+    var form = document.getElementById("ev-form");
+    var bouton = document.getElementById("ev-visio-creer");
+    if (!form || !bouton) { return; }
+    var champ = function (nom) { return form.querySelector('[name="' + nom + '"]'); };
+    var plateforme = champ("plateforme_visio"), lien = champ("lien_visio");
+    var titre = champ("titre"), debut = champ("date_evenement"), fin = champ("date_fin");
+    var etat = document.getElementById("ev-visio-etat");
+    var api = (bouton.dataset.api || "").split(",").filter(Boolean);
+    var PLATEFORMES = {
+      GOOGLE_MEET: {nom: "Google Meet", domaines: ["meet.google.com"]},
+      TEAMS: {nom: "Microsoft Teams", domaines: ["teams.microsoft.com", "teams.live.com"]},
+      ZOOM: {nom: "Zoom", domaines: ["zoom.us", "zoom.com"]}
+    };
+
+    function detecter(url) {
+      var hote = "";
+      try { hote = new URL(url.trim()).hostname.toLowerCase(); } catch (e) { return ""; }
+      for (var code in PLATEFORMES) {
+        if (PLATEFORMES[code].domaines.some(function (d) { return hote === d || hote.slice(-(d.length + 1)) === "." + d; })) { return code; }
+      }
+      return "";
+    }
+
+    function afficherEtat(texte, erreur, lienManuel) {
+      etat.textContent = texte || "";
+      etat.classList.toggle("erreur", !!erreur);
+      if (lienManuel && PLATEFORMES[plateforme.value]) {
+        var a = document.createElement("a");
+        a.href = lienManuel;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "Ouvrir " + PLATEFORMES[plateforme.value].nom;
+        etat.appendChild(document.createTextNode(" "));
+        etat.appendChild(a);
+      }
+      etat.hidden = !etat.textContent;
+    }
+
+    function iso(date) {
+      return date.toISOString().replace(/\.\d{3}Z$/, "Z");
+    }
+
+    function lienManuel(code) {
+      if (code === "GOOGLE_MEET") { return "https://meet.google.com/new"; }
+      if (code === "ZOOM") { return "https://zoom.us/meeting/schedule"; }
+      var params = [];
+      if (titre.value.trim()) { params.push("subject=" + encodeURIComponent(titre.value.trim())); }
+      var d = debut.value ? new Date(debut.value) : null;
+      if (d && !isNaN(d)) {
+        var f = fin.value ? new Date(fin.value) : null;
+        if (!f || isNaN(f) || f <= d) { f = new Date(d.getTime() + 3600000); }
+        params.push("startTime=" + encodeURIComponent(iso(d)), "endTime=" + encodeURIComponent(iso(f)));
+      }
+      return "https://teams.microsoft.com/l/meeting/new" + (params.length ? "?" + params.join("&") : "");
+    }
+
+    function majBouton() {
+      var code = plateforme.value;
+      bouton.hidden = !PLATEFORMES[code];
+      if (PLATEFORMES[code]) {
+        bouton.querySelector("span").textContent = api.indexOf(code) >= 0 ? "Créer la réunion" : "Ouvrir " + PLATEFORMES[code].nom;
+      }
+    }
+
+    plateforme.addEventListener("change", function () { afficherEtat(""); majBouton(); });
+    lien.addEventListener("input", function () {
+      var code = detecter(lien.value);
+      if (code && code !== plateforme.value) { plateforme.value = code; majBouton(); }
+    });
+
+    bouton.addEventListener("click", function () {
+      var code = plateforme.value;
+      if (!PLATEFORMES[code]) { return; }
+      if (api.indexOf(code) < 0) {
+        window.open(lienManuel(code), "_blank", "noopener");
+        lien.focus();
+        return;
+      }
+      var donnees = new FormData();
+      donnees.append("csrfmiddlewaretoken", champ("csrfmiddlewaretoken").value);
+      donnees.append("plateforme", code);
+      donnees.append("titre", titre.value);
+      donnees.append("debut", debut.value);
+      donnees.append("fin", fin.value);
+      bouton.disabled = true;
+      afficherEtat("Création de la réunion…");
+      fetch(bouton.dataset.url, {method: "POST", body: donnees, credentials: "same-origin", headers: {"X-Requested-With": "XMLHttpRequest"}})
+        .then(function (r) { return r.json(); })
+        .then(function (rep) {
+          if (rep.ok) {
+            lien.value = rep.lien;
+            lien.dispatchEvent(new Event("input", {bubbles: true}));
+            afficherEtat("Réunion " + PLATEFORMES[code].nom + " créée.");
+          } else {
+            afficherEtat(rep.erreur || "La réunion n'a pas pu être créée.", true, rep.ouvrir);
+          }
+        })
+        .catch(function () { afficherEtat("La réunion n'a pas pu être créée.", true, lienManuel(code)); })
+        .then(function () { bouton.disabled = false; });
+    });
+
+    majBouton();
   })();
 </script>
 {% endblock %}

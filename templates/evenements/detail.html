@@ -85,7 +85,7 @@
           <div class="ev-tuile"><span class="ev-tuile-ic">{% include "partials/icon.html" with name="video" %}</span>
             <div><small>En ligne</small>
               {% if not evenement.lien_visio %}<strong>Lien à venir</strong>
-              {% elif user.is_admin or est_inscrit %}<strong><a href="{{ evenement.lien_visio }}" target="_blank" rel="noopener">Rejoindre en ligne {% include "partials/icon.html" with name="external-link" %}</a></strong>
+              {% elif user.is_admin or est_inscrit %}<strong><a href="{{ evenement.lien_visio }}" target="_blank" rel="noopener">Rejoindre {% if evenement.plateforme_visio and evenement.plateforme_visio != "AUTRE" %}sur {{ evenement.get_plateforme_visio_display }}{% else %}en ligne{% endif %} {% include "partials/icon.html" with name="external-link" %}</a></strong>
               {% else %}<strong>Lien visible après inscription</strong>{% endif %}
             </div>
           </div>

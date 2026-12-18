@@ -78,3 +78,17 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -20px rgba(3
   background: var(--nuit);
 }
 .capture-btn { position: absolute; top: 14px; right: 14px; padding: 6px 10px; font-size: .8rem; }
+.tickets-carte { overflow: hidden; }
+.tickets-carte .table-wrap { overflow-x: auto; }
+.tickets-admin { min-width: 860px; table-layout: auto; }
+.tickets-admin th, .tickets-admin td { padding: 12px 10px; vertical-align: middle; }
+.tickets-admin th { white-space: nowrap; }
+.tickets-admin th:first-child, .tickets-admin td:first-child { padding-left: 20px; }
+.tickets-admin th:last-child, .tickets-admin td:last-child { padding-right: 20px; }
+.tickets-admin .col-num { width: 64px; white-space: nowrap; font-family: var(--mono); font-size: .82rem; color: var(--muted); }
+.tickets-admin .col-titre { min-width: 170px; }
+.tickets-admin .col-titre a { line-height: 1.35; }
+.tickets-admin .col-auteur, .tickets-admin .col-assigne { min-width: 96px; }
+.tickets-admin .badge { white-space: nowrap; }
+.tickets-admin .col-cat .badge { display: inline-block; max-width: 150px; white-space: normal; line-height: 1.35; }
+.tickets-carte .pager { border-top: 1px solid var(--ligne2); }

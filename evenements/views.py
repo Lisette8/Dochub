@@ -45,7 +45,7 @@ from django.views.decorators.http import require_POST
 from users.permissions import admin_required
 
 from . import avis as avis_service
-from . import agenda, geocodage, inscriptions, recherche, semantique, services
+from . import agenda, geocodage, inscriptions, recherche, semantique, services, visio
 from .forms import AnnulationForm, AvisForm, EvenementForm
 from .models import Evenement, Notification, Participation, avec_nb_inscrits, avec_notes
 from .templatetags.evenements_extras import couleur
@@ -813,6 +813,7 @@ def creer(request):
         "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
         "google_maps_map_id": settings.GOOGLE_MAPS_MAP_ID,
         "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
+        "visio_api": visio.plateformes_configurees(),
     })
 
 
@@ -849,7 +850,35 @@ def modifier(request, pk):
         "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
         "google_maps_map_id": settings.GOOGLE_MAPS_MAP_ID,
         "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
+        "visio_api": visio.plateformes_configurees(),
     })
+
+
+def _date_locale(valeur):
+    try:
+        date = datetime.strptime((valeur or "").strip(), "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return None
+    return timezone.make_aware(date)
+
+
+@admin_required
+@require_POST
+def visio_creer(request):
+    code = request.POST.get("plateforme", "")
+    titre = request.POST.get("titre", "")
+    debut = _date_locale(request.POST.get("debut"))
+    fin = _date_locale(request.POST.get("fin"))
+    if code not in visio.PLATEFORMES:
+        return JsonResponse({"ok": False, "erreur": "Choisissez Google Meet, Microsoft Teams ou Zoom."}, status=400)
+    manuel = visio.lien_creation_manuelle(code, titre, debut, fin)
+    if not visio.est_configuree(code):
+        return JsonResponse({"ok": False, "erreur": "", "ouvrir": manuel}, status=200)
+    try:
+        lien = visio.creer_reunion(code, titre, debut, fin)
+    except visio.ErreurVisio as exc:
+        return JsonResponse({"ok": False, "erreur": str(exc), "ouvrir": manuel}, status=502)
+    return JsonResponse({"ok": True, "lien": lien, "plateforme": code})
 
 
 @admin_required

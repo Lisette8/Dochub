@@ -542,6 +542,28 @@ def export_xlsx(evenement, participations, attente=()):
     return tampon.getvalue()
 
 
+LAMELLES_LOGO = (
+    (125, 100, 125.2, 136), (112.5, 121.7, 81.4, 139.9), (87.5, 121.7, 56.2, 103.8),
+    (75, 100, 74.8, 64), (87.5, 78.3, 118.6, 60.1), (112.5, 78.3, 143.8, 96.2),
+)
+
+
+def _police_marque():
+    from django.conf import settings
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    nom = "InsightHubMarque"
+    if nom in pdfmetrics.getRegisteredFontNames():
+        return nom
+    chemin = settings.BASE_DIR / "static" / "fonts" / "CormorantGaramond-Bold.ttf"
+    try:
+        pdfmetrics.registerFont(TTFont(nom, str(chemin)))
+    except Exception:
+        return "Times-Bold"
+    return nom
+
+
 def export_pdf(evenement, participations, attente=()):
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_RIGHT
@@ -565,6 +587,7 @@ def export_pdf(evenement, participations, attente=()):
     MARGE = 16 * mm
     UTILE = LARGEUR - 2 * MARGE
 
+    police_marque = _police_marque()
     participations = list(participations)
     attente = list(attente)
     nb_presents = sum(1 for p in participations if p.present)
@@ -607,27 +630,60 @@ def export_pdf(evenement, participations, attente=()):
                 super().showPage()
             super().save()
 
-        def _logo(self, x, y):
+        def _logo(self, x, y, largeur=12 * mm):
+            k = largeur / 200.0
+
+            def pt(px, py):
+                return x + px * k, y + (100 - py) * k
+
+            self.saveState()
+            self.setLineJoin(1)
+            self.setLineCap(1)
             self.setStrokeColor(ENCRE)
-            self.setLineWidth(1.3)
-            self.circle(x, y, 5.2 * mm / 2, stroke=1, fill=0)
+            self.setLineWidth(9 * k)
+            oeil = self.beginPath()
+            oeil.moveTo(*pt(4, 100))
+            oeil.curveTo(*pt(68, 30.667), *pt(132, 30.667), *pt(196, 100))
+            oeil.curveTo(*pt(132, 169.333), *pt(68, 169.333), *pt(4, 100))
+            oeil.close()
+            self.drawPath(oeil, stroke=1, fill=0)
+            self.setFillColor(VELIN)
+            cx, cy = pt(100, 100)
+            self.circle(cx, cy, 52 * k, stroke=1, fill=1)
+            self.setStrokeColor(colors.HexColor("#8C8983"))
+            self.setLineWidth(2.5 * k)
+            self.circle(cx, cy, 43 * k, stroke=1, fill=0)
+            self.setStrokeColor(colors.HexColor("#817E78"))
+            self.setLineWidth(4 * k)
+            for x1, y1, x2, y2 in LAMELLES_LOGO:
+                self.line(*pt(x1, y1), *pt(x2, y2))
             self.setFillColor(BLEU)
-            self.circle(x, y, 1.5 * mm, stroke=0, fill=1)
-            self.setFillColor(ENCRE)
-            self.circle(x, y, 0.6 * mm, stroke=0, fill=1)
-            self.setStrokeColor(CACHET)
-            self.setLineWidth(1.6)
-            self.line(x + 1.9 * mm, y - 1.9 * mm, x + 3.6 * mm, y - 3.6 * mm)
+            self.circle(cx, cy, 24 * k, stroke=0, fill=1)
+            self.setFillColor(VELIN)
+            eclat = self.beginPath()
+            eclat.moveTo(*pt(100, 87.5))
+            eclat.curveTo(*pt(101.65, 96.975), *pt(103.025, 98.35), *pt(112.5, 100))
+            eclat.curveTo(*pt(103.025, 101.65), *pt(101.65, 103.025), *pt(100, 112.5))
+            eclat.curveTo(*pt(98.35, 103.025), *pt(96.975, 101.65), *pt(87.5, 100))
+            eclat.curveTo(*pt(96.975, 98.35), *pt(98.35, 96.975), *pt(100, 87.5))
+            eclat.close()
+            self.drawPath(eclat, stroke=0, fill=1)
+            self.setStrokeColor(VELIN)
+            self.setLineWidth(5 * k)
+            self.arc(cx - 36 * k, cy - 36 * k, cx + 36 * k, cy + 36 * k, startAng=99.7, extent=46.6)
+            self.setFillColor(CACHET)
+            self.circle(*pt(137, 137), 10 * k, stroke=0, fill=1)
+            self.restoreState()
 
         def _decor(self, total):
             haut = HAUTEUR - 13 * mm
-            self._logo(MARGE + 2.6 * mm, haut)
+            self._logo(MARGE, haut)
             self.setFillColor(ENCRE)
-            self.setFont("Times-Bold", 15)
-            self.drawString(MARGE + 7.5 * mm, haut + 0.6 * mm, "Insight Hub")
+            self.setFont(police_marque, 17)
+            self.drawString(MARGE + 14.5 * mm, haut + 0.2 * mm, "Insight Hub")
             self.setFont("Courier", 6)
             self.setFillColor(MUET)
-            self.drawString(MARGE + 7.5 * mm, haut - 3.6 * mm, "F E U I L L E   D ' É M A R G E M E N T")
+            self.drawString(MARGE + 14.5 * mm, haut - 3.8 * mm, "F E U I L L E   D ' É M A R G E M E N T")
             self.saveState()
             largeur_cote = self.stringWidth(reference, "Courier-Bold", 7.5) + 5 * mm
             self.translate(LARGEUR - MARGE - largeur_cote / 2, haut)
