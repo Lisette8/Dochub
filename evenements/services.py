@@ -134,6 +134,18 @@ def notifier(utilisateurs, evenement, type_notif, titre, message, email=True):
     return len(utilisateurs)
 
 
+def notifier_collaboration(evenement, admins, auteur):
+    admins = [a for a in admins if a.pk != getattr(auteur, "pk", None)]
+    if not admins:
+        return 0
+    nom = auteur.get_full_name() or auteur.email
+    return notifier(
+        admins, evenement, Notification.Type.COLLABORATION,
+        f"Co-organisation : {evenement.titre}",
+        f"{nom} vous a ajouté comme co-organisateur de l'événement « {evenement.titre} ».",
+    )
+
+
 def inscrits(evenement):
     """Personnes concernées par l'événement : inscrits, places proposées et liste d'attente."""
     return [
@@ -714,9 +726,7 @@ def export_pdf(evenement, participations, attente=()):
     ]
 
     capacite = "Illimitée" if evenement.capacite is None else f"{evenement.capacite} places"
-    organisateur = "—"
-    if evenement.cree_par_id:
-        organisateur = evenement.cree_par.get_full_name() or evenement.cree_par.email
+    organisateur = ", ".join(u.get_full_name() or u.email for u in evenement.organisateurs) or "—"
     infos = [
         ("DATE", timezone.localtime(evenement.date_evenement).strftime("%d/%m/%Y") if evenement.date_evenement else "À définir"),
         ("HORAIRE", _horaire(evenement)), ("LIEU", evenement.lieu or "—"),

@@ -161,6 +161,7 @@ def icone_notification(notification):
         "PLACE_PROPOSEE": "check",
         "PLACE_EXPIREE": "x",
         "AVIS_DEMANDE": "sparkle",
+        "COLLABORATION": "users",
     }.get(notification.type, "bell")
 
 
@@ -317,6 +318,7 @@ def ton_notification(notification):
         "RAPPEL_H2": "indigo",
         "LISTE_ATTENTE": "lavande",
         "AVIS_DEMANDE": "bleu",
+        "COLLABORATION": "bleu",
     }.get(notification.type, "indigo")
 
 

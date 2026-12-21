@@ -137,16 +137,20 @@ class FicheProfilTests(TestCase):
             self.assertEqual(reponse.status_code, 302)
             self.assertIn(reverse("users:login"), reponse["Location"])
 
-    def test_administrateur_refuse(self):
+    def test_administrateur_a_sa_fiche(self):
         self.client.force_login(self.admin)
-        self.assertEqual(self.client.get(reverse("profils:fiche")).status_code, 403)
-        self.assertEqual(self.client.get(reverse("profils:modifier")).status_code, 403)
+        self.assertContains(self.client.get(reverse("profils:fiche")), "Remplir le formulaire")
+        self.assertEqual(self.client.get(reverse("profils:modifier")).status_code, 200)
+        reponse = self.client.post(reverse("profils:modifier"), donnees_formulaire())
+        self.assertRedirects(reponse, reverse("profils:fiche"))
+        self.assertTrue(FicheProfil.objects.filter(utilisateur=self.admin).exists())
+        self.assertEqual(self.client.get(reverse("profils:pdf"))["Content-Type"], "application/pdf")
 
-    def test_lien_menu_pour_utilisateur_seulement(self):
+    def test_lien_menu_pour_tous_les_comptes(self):
         lien = f'href="{reverse("profils:fiche")}"'
         self.assertContains(self.client.get(reverse("users:dashboard")), lien)
         self.client.force_login(self.admin)
-        self.assertNotContains(self.client.get(reverse("users:dashboard")), lien)
+        self.assertContains(self.client.get(reverse("users:dashboard")), lien)
         self.assertNotContains(self.client.get(reverse("users:dashboard")), "Fiches profil")
 
     def test_fiche_vide_propose_deux_methodes(self):
@@ -297,7 +301,7 @@ class FicheProfilTests(TestCase):
         liste = self.client.get(reverse("users:user_list"))
         self.assertContains(liste, reverse("profils:admin_fiche", args=[self.amal.pk]))
         self.assertContains(liste, reverse("profils:admin_fiche", args=[self.bob.pk]))
-        self.assertNotContains(liste, reverse("profils:admin_fiche", args=[self.admin.pk]))
+        self.assertContains(liste, reverse("profils:admin_fiche", args=[self.admin.pk]))
         self.assertContains(liste, "Non remplie")
         vides = self.client.get(reverse("users:user_list"), {"fiche": "vide"})
         self.assertContains(vides, self.bob.email)
@@ -317,7 +321,11 @@ class FicheProfilTests(TestCase):
                          "image/png")
         self.assertEqual(self.client.get(reverse("profils:admin_document", args=[self.amal.pk]))["Content-Type"],
                          "application/pdf")
-        self.assertEqual(self.client.get(reverse("profils:admin_fiche", args=[self.admin.pk])).status_code, 404)
+        self.assertRedirects(self.client.get(reverse("profils:admin_fiche", args=[self.admin.pk])),
+                             reverse("profils:fiche"))
+        autre_admin = make_user(role=User.Role.ADMIN)
+        self.assertContains(self.client.get(reverse("profils:admin_fiche", args=[autre_admin.pk])), "pas encore rempli")
+        self.assertEqual(self.client.get(reverse("profils:admin_fiche", args=[999999])).status_code, 404)
 
     def test_utilisateur_simple_sans_acces_admin(self):
         for nom in ("admin_fiche", "admin_pdf", "admin_document"):

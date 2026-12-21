@@ -4,6 +4,8 @@ from django import forms
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 
+from users.models import User
+
 from .models import AvisEvenement, Evenement
 
 # Format des champs <input type="datetime-local"> du navigateur
@@ -41,6 +43,7 @@ class EvenementForm(forms.ModelForm):
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
             "mode", "lieu", "latitude", "longitude", "plateforme_visio", "lien_visio", "capacite", "image_couverture",
+            "co_organisateurs",
         ]
         labels = {
             "titre": "Titre",
@@ -55,6 +58,7 @@ class EvenementForm(forms.ModelForm):
             "lien_visio": "Lien de visioconférence",
             "capacite": "Capacité (places)",
             "image_couverture": "Image de couverture",
+            "co_organisateurs": "Co-organisateurs",
         }
         widgets = {
             "titre": forms.TextInput(attrs={
@@ -83,11 +87,18 @@ class EvenementForm(forms.ModelForm):
                 "placeholder": "https://…", "autocomplete": "off",
             }),
             "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
+            "co_organisateurs": forms.CheckboxSelectMultiple,
             "image_couverture": forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, utilisateur=None, **kwargs):
         super().__init__(*args, **kwargs)
+        createur = self.instance.cree_par if self.instance.pk else utilisateur
+        admins = User.objects.filter(role=User.Role.ADMIN, is_active=True)
+        if createur is not None:
+            admins = admins.exclude(pk=createur.pk)
+        self.fields["co_organisateurs"].queryset = admins.order_by("first_name", "last_name", "email")
+        self.fields["co_organisateurs"].required = False
         # Statut au moment de l'ouverture du formulaire (avant que la vue ne le change)
         self.statut_initial = self.instance.statut if self.instance.pk else None
 

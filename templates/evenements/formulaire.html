@@ -305,6 +305,30 @@
           </div>
         {% endif %}
 
+        <section class="ev-carte ev-carte-mini ev-collab" aria-labelledby="ev-collab-titre">
+          <div class="ev-kick-gris" id="ev-collab-titre">Co-organisateurs <span class="ev-collab-nb" id="ev-collab-nb"></span></div>
+          {% with cases=form.co_organisateurs %}
+          {% if form.co_organisateurs.field.queryset %}
+            <div class="ev-champ-icone ev-collab-recherche">{% include "partials/icon.html" with name="search" %}<input type="search" id="ev-collab-filtre" placeholder="Rechercher un administrateur" aria-label="Rechercher un administrateur" autocomplete="off"></div>
+            <ul class="ev-collab-liste" id="ev-collab-liste">
+              {% for case in cases %}{% with admin=case.data.value.instance %}
+              <li data-texte="{{ admin.get_full_name|lower }} {{ admin.email|lower }}">
+                <label class="ev-collab-item" for="{{ case.id_for_label }}">
+                  {{ case.tag }}
+                  <span class="ev-avatar" aria-hidden="true">{{ admin|initiales }}</span>
+                  <span class="ev-collab-qui"><strong>{{ admin.get_full_name|default:admin.email }}</strong><small>{{ admin.email }}</small></span>
+                </label>
+              </li>
+              {% endwith %}{% endfor %}
+            </ul>
+            <p class="ev-collab-vide" id="ev-collab-aucun" hidden>Aucun administrateur trouvé.</p>
+          {% else %}
+            <p class="ev-collab-vide">Aucun autre administrateur.</p>
+          {% endif %}
+          {% endwith %}
+          {% for e in form.co_organisateurs.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+        </section>
+
         <section class="ev-carte ev-carte-mini">
           <div class="ev-kick-gris">Renseigné automatiquement</div>
           <dl class="info-list">
@@ -1074,6 +1098,31 @@
     });
 
     majBouton();
+  })();
+</script>
+<script>
+  (function () {
+    var filtre = document.getElementById("ev-collab-filtre");
+    var liste = document.getElementById("ev-collab-liste");
+    if (!liste) { return; }
+    var nb = document.getElementById("ev-collab-nb");
+    var aucun = document.getElementById("ev-collab-aucun");
+    function compter() {
+      var n = liste.querySelectorAll("input:checked").length;
+      nb.textContent = n ? "· " + n : "";
+      liste.querySelectorAll("li").forEach(function (li) { li.classList.toggle("choisi", li.querySelector("input").checked); });
+    }
+    liste.addEventListener("change", compter);
+    filtre.addEventListener("input", function () {
+      var q = filtre.value.trim().toLowerCase(), visibles = 0;
+      liste.querySelectorAll("li").forEach(function (li) {
+        var ok = !q || li.dataset.texte.indexOf(q) >= 0;
+        li.hidden = !ok;
+        if (ok) { visibles += 1; }
+      });
+      aucun.hidden = visibles > 0;
+    });
+    compter();
   })();
 </script>
 {% endblock %}

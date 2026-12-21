@@ -1,8 +1,5 @@
-from functools import wraps
-
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -33,17 +30,6 @@ SECTIONS = [
     ("interets", "Intérêts et apprentissage"),
     ("objectifs", "Objectifs"),
 ]
-
-
-def utilisateur_simple(vue):
-    @wraps(vue)
-    @login_required
-    def enveloppe(request, *args, **kwargs):
-        if request.user.is_admin:
-            raise PermissionDenied("La fiche profil est réservée aux utilisateurs.")
-        return vue(request, *args, **kwargs)
-
-    return enveloppe
 
 
 def _fiche(user):
@@ -87,12 +73,12 @@ def _reponse_export(fiche, extension):
     return reponse
 
 
-@utilisateur_simple
+@login_required
 def fiche(request):
     return render(request, "profils/fiche.html", _contexte_fiche(_fiche(request.user)))
 
 
-@utilisateur_simple
+@login_required
 def modifier(request):
     user = request.user
     fiche = _fiche(user)
@@ -132,7 +118,7 @@ def modifier(request):
     })
 
 
-@utilisateur_simple
+@login_required
 def importer(request):
     fiche = _fiche(request.user)
     form = ImportCvForm(request.POST or None, request.FILES or None)
@@ -165,20 +151,20 @@ def importer(request):
 
 
 @require_POST
-@utilisateur_simple
+@login_required
 def annuler_import(request):
     request.session.pop(SESSION_IMPORT, None)
     request.session.pop(SESSION_IMPORT_NOM, None)
     return redirect("profils:modifier")
 
 
-@utilisateur_simple
+@login_required
 def document(request):
     return _reponse_document(_fiche(request.user))
 
 
 @require_POST
-@utilisateur_simple
+@login_required
 def supprimer_document(request):
     fiche = _fiche(request.user)
     if fiche.cv_fichier:
@@ -193,23 +179,25 @@ def supprimer_document(request):
     return redirect("profils:fiche")
 
 
-@utilisateur_simple
+@login_required
 def telecharger_pdf(request):
     return _reponse_export(_fiche(request.user), "pdf")
 
 
-@utilisateur_simple
+@login_required
 def telecharger_image(request):
     return _reponse_export(_fiche(request.user), "png")
 
 
 def _fiche_de(pk):
-    personne = get_object_or_404(User, pk=pk, role=User.Role.UTILISATEUR)
+    personne = get_object_or_404(User, pk=pk)
     return FicheProfil.objects.filter(utilisateur=personne).first() or FicheProfil(utilisateur=personne)
 
 
 @admin_required
 def admin_fiche(request, pk):
+    if pk == request.user.pk:
+        return redirect("profils:fiche")
     return render(request, "profils/fiche.html", {**_contexte_fiche(_fiche_de(pk)), "vue_admin": True})
 
 

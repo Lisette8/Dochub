@@ -140,15 +140,18 @@
           {% else %}
             <p class="ev-muted">Aucune description n'a été fournie pour cet événement.</p>
           {% endif %}
-          {% if evenement.cree_par %}
-            <div class="ev-organisateur">
-              <span class="ev-avatar kraft" aria-hidden="true">{{ evenement.cree_par|initiales }}</span>
-              <div>
-                <small class="ev-kick">Organisé par</small>
-                <strong>{{ evenement.cree_par.get_full_name|default:evenement.cree_par.email }}</strong>
-              </div>
+          {% with equipe=evenement.organisateurs %}
+          {% if equipe %}
+            <div class="ev-organisateur{% if equipe|length > 1 %} ev-organisateurs{% endif %}">
+              <small class="ev-kick">{% if equipe|length > 1 %}Organisé en collaboration par{% else %}Organisé par{% endif %}</small>
+              <ul class="ev-organisateurs-liste">
+                {% for personne in equipe %}
+                <li><span class="ev-avatar kraft" aria-hidden="true">{{ personne|initiales }}</span><strong>{{ personne.get_full_name|default:personne.email }}</strong></li>
+                {% endfor %}
+              </ul>
             </div>
           {% endif %}
+          {% endwith %}
         </div>
       </section>
 

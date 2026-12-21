@@ -139,6 +139,13 @@ class Evenement(models.Model):
         related_name="evenements_crees",
         verbose_name="créé par",
     )
+    co_organisateurs = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name="evenements_coorganises",
+        verbose_name="co-organisateurs",
+        limit_choices_to={"role": "ADMIN"},
+    )
 
     created_at = models.DateTimeField("créé le", auto_now_add=True)
     updated_at = models.DateTimeField("modifié le", auto_now=True)
@@ -245,6 +252,13 @@ class Evenement(models.Model):
         """Note moyenne arrondie à 1 décimale (Decimal), ou None s'il n'y a aucun avis."""
         moyenne, nb = self._avis_agregats()
         return arrondir_note(moyenne) if nb else None
+
+    @property
+    def organisateurs(self):
+        equipe = [self.cree_par] if self.cree_par_id else []
+        if self.pk:
+            equipe += [u for u in self.co_organisateurs.all() if u.pk != self.cree_par_id]
+        return equipe
 
     @property
     def est_en_ligne(self):
@@ -691,6 +705,7 @@ class Notification(models.Model):
         PLACE_PROPOSEE = "PLACE_PROPOSEE", "Place disponible"
         PLACE_EXPIREE = "PLACE_EXPIREE", "Proposition expirée"
         AVIS_DEMANDE = "AVIS_DEMANDE", "Donnez votre avis"
+        COLLABORATION = "COLLABORATION", "Co-organisation"
 
     destinataire = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -1886,6 +1886,22 @@ body.ev-modal-ouvert { overflow: hidden; }
 .ev-visio-etat { margin-top: 6px; font-size: .82rem; color: var(--muted); }
 .ev-visio-etat.erreur { color: var(--danger); }
 .ev-visio-etat a { color: var(--indigo); font-weight: 600; }
+.ev-page .ev-organisateur { flex-direction: column; align-items: flex-start; gap: 10px; }
+.ev-organisateurs-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.ev-organisateurs-liste li { display: flex; align-items: center; gap: 10px; }
+.ev-collab-nb { color: var(--cachet); }
+.ev-collab-recherche input { min-height: 38px !important; font-size: .85rem !important; }
+.ev-collab-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.ev-collab-liste li[hidden] { display: none; }
+.ev-collab-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: background .15s, border-color .15s; }
+.ev-collab-item:hover { background: var(--velin, #FBF8F1); border-color: var(--ligne2); }
+.ev-collab-liste li.choisi .ev-collab-item { background: var(--indigo-soft); border-color: var(--brume); }
+.ev-collab-item input { width: 16px; height: 16px; margin: 0; accent-color: var(--indigo); flex-shrink: 0; }
+.ev-collab-item .ev-avatar { width: 30px; height: 30px; font-size: .7rem; }
+.ev-collab-qui { display: flex; flex-direction: column; min-width: 0; }
+.ev-collab-qui strong { font-size: .86rem; line-height: 1.25; }
+.ev-collab-qui small { font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-collab-vide { margin: 0; font-size: .82rem; color: var(--muted); }
 </style>
 
 <script>

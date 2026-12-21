@@ -791,13 +791,15 @@ def _statut_demande(request, evenement):
 @admin_required
 def creer(request):
     """Création d'un événement depuis l'interface DocHub (EV-01)."""
-    form = EvenementForm(request.POST or None, request.FILES or None)
+    form = EvenementForm(request.POST or None, request.FILES or None, utilisateur=request.user)
     if request.method == "POST":
         form.instance.statut = _statut_demande(request, form.instance)
         if form.is_valid():
             evenement = form.save(commit=False)
             evenement.cree_par = request.user
             evenement.save()
+            form.save_m2m()
+            services.notifier_collaboration(evenement, evenement.co_organisateurs.all(), request.user)
             geocodage.completer_position(evenement)
             semantique.indexer_en_arriere_plan(evenement.pk)
             if evenement.est_brouillon:
@@ -822,12 +824,16 @@ def modifier(request, pk):
     """Modification d'un événement existant ; les inscrits sont prévenus des changements (EV-04)."""
     evenement = get_object_or_404(_evenements().select_related("cree_par"), pk=pk)
     avant = services.capturer(evenement)
-    form = EvenementForm(request.POST or None, request.FILES or None, instance=evenement)
+    form = EvenementForm(request.POST or None, request.FILES or None, instance=evenement, utilisateur=request.user)
     if request.method == "POST":
         if evenement.est_brouillon and request.POST.get("action") == "publier":
             form.instance.statut = Evenement.Statut.PUBLIE
         if form.is_valid():
+            deja = set(evenement.co_organisateurs.values_list("pk", flat=True))
             evenement = form.save()
+            services.notifier_collaboration(
+                evenement, evenement.co_organisateurs.exclude(pk__in=deja), request.user,
+            )
             geocodage.completer_position(evenement)
             semantique.indexer_en_arriere_plan(evenement.pk)
             nb = services.apres_enregistrement(avant, evenement)
