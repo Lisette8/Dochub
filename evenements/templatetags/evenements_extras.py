@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 from django import template
 from django.utils import timezone
 
@@ -14,8 +16,7 @@ def mois_court(valeur):
     """Mois abrégé en majuscules pour les pastilles de date : 18 / NOV."""
     if not valeur:
         return ""
-    if timezone.is_aware(valeur):
-        valeur = timezone.localtime(valeur)
+    valeur = _local(valeur)
     return MOIS_COURTS[valeur.month - 1]
 
 
@@ -61,6 +62,89 @@ def nb_notifications_non_lues(user):
     return Notification.objects.filter(destinataire=user, lue=False).count()
 
 
+@register.simple_tag
+def nb_inscriptions_a_venir(user):
+    if not getattr(user, "is_authenticated", False):
+        return 0
+    from evenements.models import Evenement, Participation
+
+    return (Participation.objects.filter(utilisateur=user, evenement__date_evenement__gte=timezone.now())
+            .exclude(statut=Participation.Statut.ANNULEE)
+            .exclude(evenement__statut=Evenement.Statut.ANNULE).count())
+
+
+@register.filter
+def pourcentage(valeur):
+    try:
+        return max(0, min(100, int(round(float(valeur) * 100))))
+    except (TypeError, ValueError):
+        return 0
+
+
+@register.filter
+def apercu_agenda(evenement):
+    if not getattr(evenement, "date_evenement", None):
+        return None
+    debut = timezone.localtime(evenement.date_evenement)
+    fin = timezone.localtime(evenement.date_fin) if evenement.date_fin else debut + timedelta(hours=1)
+    if fin.date() != debut.date() or fin <= debut:
+        fin = debut + timedelta(hours=1)
+    duree = max(1, min(6, -(-int((fin - debut).total_seconds()) // 3600)))
+    premiere = max(0, debut.hour - 1)
+    nb = min(24 - premiere, duree + 2)
+    return {
+        "heures": [f"{h:02d}:00" for h in range(premiere, premiere + nb)],
+        "ligne": debut.hour - premiere + 1,
+        "lignes": duree,
+    }
+
+
+@register.filter
+def mois_seul(titre):
+    return (titre or "").rsplit(" ", 1)[0]
+
+
+@register.filter
+def annee_seule(titre):
+    morceaux = (titre or "").rsplit(" ", 1)
+    return morceaux[1] if len(morceaux) == 2 else ""
+
+
+@register.filter
+def split_mots(texte):
+    return (texte or "").split()
+
+
+JOURS_LONGS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+MOIS_LONGS = ["janvier", "février", "mars", "avril", "mai", "juin",
+              "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+
+
+@register.filter(expects_localtime=True)
+def jour_relatif(valeur):
+    if not valeur:
+        return ""
+    d = timezone.localtime(valeur).date() if timezone.is_aware(valeur) else valeur.date()
+    ecart = (timezone.localdate() - d).days
+    if ecart == 0:
+        return "Aujourd'hui"
+    if ecart == 1:
+        return "Hier"
+    if 1 < ecart < 7:
+        return "Cette semaine"
+    return f"{JOURS_LONGS[d.weekday()]} {d.day} {MOIS_LONGS[d.month - 1]} {d.year}"
+
+
+@register.filter(expects_localtime=True)
+def heure_ou_jour(valeur):
+    if not valeur:
+        return ""
+    v = timezone.localtime(valeur) if timezone.is_aware(valeur) else valeur
+    if (timezone.localdate() - v.date()).days <= 1:
+        return v.strftime("%H:%M")
+    return f"{JOURS_COURTS[v.weekday()].upper()} {v.day}"
+
+
 @register.filter
 def icone_notification(notification):
     """Icône (partials/icon.html) selon le type de notification."""
@@ -77,6 +161,7 @@ def icone_notification(notification):
         "PLACE_PROPOSEE": "check",
         "PLACE_EXPIREE": "x",
         "AVIS_DEMANDE": "sparkle",
+        "COLLABORATION": "users",
     }.get(notification.type, "bell")
 
 
@@ -128,3 +213,150 @@ def jusqua(valeur):
     if heures:
         return f"{heures} h {minutes:02d} min"
     return f"{max(minutes, 1)} min"
+
+JOURS_COURTS = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."]
+MOIS_ABREGES = ["janv.", "févr.", "mars", "avr.", "mai", "juin",
+                "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+ICONES_MODE = {"PRESENTIEL": "building", "EN_LIGNE": "monitor", "HYBRIDE": "shuffle"}
+
+CYCLE = {
+    "brouillon": "Brouillon",
+    "annule": "Annulé",
+    "complet": "Complet",
+    "publie": "Publié",
+    "encours": "En cours",
+    "termine": "Terminé",
+}
+
+
+def _local(valeur):
+    if isinstance(valeur, datetime) and timezone.is_aware(valeur):
+        return timezone.localtime(valeur)
+    return valeur
+
+
+@register.filter(expects_localtime=True)
+def jour_court(valeur):
+    if not valeur:
+        return ""
+    return JOURS_COURTS[_local(valeur).weekday()].upper()
+
+
+@register.filter(expects_localtime=True)
+def date_courte(valeur):
+    if not valeur:
+        return "Date à définir"
+    d = _local(valeur)
+    return f"{JOURS_COURTS[d.weekday()]} {d.day} {MOIS_ABREGES[d.month - 1]}"
+
+
+@register.filter(expects_localtime=True)
+def date_relative(valeur):
+    if not valeur:
+        return ""
+    ecart = (_local(valeur).date() - timezone.localdate()).days
+    if ecart == 0:
+        return "Aujourd'hui"
+    if ecart == 1:
+        return "Demain"
+    if ecart == -1:
+        return "Hier"
+    if ecart > 1:
+        return f"Dans {ecart} jours"
+    return f"Il y a {-ecart} jours"
+
+
+@register.filter
+def icone_mode(mode):
+    return ICONES_MODE.get(mode, "pin")
+
+
+@register.filter
+def cycle(evenement):
+    if evenement.est_brouillon:
+        return "brouillon"
+    if evenement.est_annule:
+        return "annule"
+    if evenement.est_a_venir:
+        return "complet" if evenement.est_complet else "publie"
+    if evenement.est_en_cours:
+        return "encours"
+    return "termine"
+
+
+@register.filter
+def cycle_libelle(evenement):
+    return CYCLE[cycle(evenement)]
+
+
+@register.filter
+def rappel_j1(evenement):
+    if not evenement.date_evenement:
+        return None
+    return evenement.date_evenement - timedelta(hours=24)
+
+
+@register.filter
+def rappel_h2(evenement):
+    if not evenement.date_evenement:
+        return None
+    return evenement.date_evenement - timedelta(hours=2)
+
+
+@register.filter
+def ton_notification(notification):
+    return {
+        "INSCRIPTION": "succes",
+        "RETABLISSEMENT": "succes",
+        "PLACE_PROPOSEE": "succes",
+        "DESINSCRIPTION": "danger",
+        "ANNULATION": "danger",
+        "SUPPRESSION": "danger",
+        "PLACE_EXPIREE": "danger",
+        "MODIFICATION": "warn",
+        "RAPPEL_J1": "indigo",
+        "RAPPEL_H2": "indigo",
+        "LISTE_ATTENTE": "lavande",
+        "AVIS_DEMANDE": "bleu",
+        "COLLABORATION": "bleu",
+    }.get(notification.type, "indigo")
+
+
+@register.filter
+def initiales(utilisateur):
+    if not utilisateur:
+        return "?"
+    texte = ((utilisateur.first_name or "")[:1] + (utilisateur.last_name or "")[:1]).upper()
+    return texte or (utilisateur.email or "?")[:1].upper()
+
+
+@register.filter
+def remplissage(evenement):
+    taux = evenement.taux_remplissage
+    if taux is None:
+        return ""
+    if taux >= 100 or evenement.est_complet:
+        return "plein"
+    return "presque" if taux >= 90 else ""
+
+
+@register.filter
+def position_carte(evenement):
+    if evenement.latitude is not None and evenement.longitude is not None:
+        return f"{evenement.latitude:f},{evenement.longitude:f}"
+    return evenement.lieu
+
+
+@register.simple_tag(takes_context=True)
+def lien_google_agenda(context, evenement):
+    from django.urls import reverse
+
+    from evenements.agenda import lien_google
+
+    if not getattr(evenement, "date_evenement", None):
+        return ""
+    url_fiche = reverse("evenements:detail", args=[evenement.pk])
+    requete = context.get("request")
+    if requete is not None:
+        url_fiche = requete.build_absolute_uri(url_fiche)
+    return lien_google(evenement, url_fiche)

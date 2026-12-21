@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Nouveau mot de passe — DocHub{% endblock %}
+{% block title %}Nouveau mot de passe — Insight Hub{% endblock %}
 {% block body %}
 <div class="auth">
   {% include "users/_auth_hero.html" %}
@@ -15,7 +15,6 @@
         {% include "partials/field.html" with field=form.new_password2 %}
         <button type="submit" class="btn block">Changer le mot de passe</button>
       </form>
-      {# Renvoyer un code : même adresse, sans la retaper #}
       <form method="post" action="{% url 'users:mot_de_passe_oublie' %}" class="auth-foot">
         {% csrf_token %}
         <input type="hidden" name="email" value="{{ email }}">

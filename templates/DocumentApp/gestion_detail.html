@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ document.titreDocument }} — DocHub{% endblock %}
+{% block title %}{{ document.titreDocument }} — Insight Hub{% endblock %}
 {% block nav_documents_admin %}active{% endblock %}
 
 {% block content %}
@@ -28,9 +28,9 @@
     </p>
 
     {% if document.fichier %}
-    <div style="margin-top:24px; padding:16px; background:#F8FAFC; border:1px solid var(--border); border-radius:10px; display:flex; align-items:center; justify-content:space-between;">
+    <div style="margin-top:24px; padding:16px; background:var(--papier); border:1px solid var(--ligne2); border-radius:10px; display:flex; align-items:center; justify-content:space-between;">
       <div style="display:flex; align-items:center; gap:12px;">
-        <span class="stat-icon" style="width:40px; height:40px; border-radius:8px; background:#EEF2FF; color:var(--indigo);">
+        <span class="stat-icon" style="width:40px; height:40px; border-radius:8px; background:var(--papier); border:1px solid var(--ligne2); color:var(--encre);">
           {% include "partials/icon.html" with name="file" %}
         </span>
         <div>

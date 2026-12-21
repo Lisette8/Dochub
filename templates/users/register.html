@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Créer un compte — DocHub{% endblock %}
+{% block title %}Créer un compte — Insight Hub{% endblock %}
 {% block body %}
 <div class="auth">
   {% include "users/_auth_hero.html" %}
@@ -7,7 +7,7 @@
     <form class="auth-form" method="post" novalidate>
       {% csrf_token %}
       <h2>Créer un compte</h2>
-      <p class="lead">Inscrivez-vous pour accéder à DocHub.</p>
+      <p class="lead">Inscrivez-vous pour accéder à Insight Hub.</p>
       {% if form.non_field_errors %}<div class="alert" role="alert">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>{% endif %}
       <div class="field-row">
         {% include "partials/field.html" with field=form.first_name %}

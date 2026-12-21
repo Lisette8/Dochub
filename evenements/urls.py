@@ -9,6 +9,7 @@ urlpatterns = [
     path("", views.liste, name="liste"),
     path("suggestions/", views.suggestions, name="suggestions"),
     path("<int:pk>/", views.detail, name="detail"),
+    path("<int:pk>/ics/", views.ics, name="ics"),
     path("<int:pk>/inscription/", views.inscription, name="inscription"),
     path("<int:pk>/desinscription/", views.desinscription, name="desinscription"),
     path("<int:pk>/confirmer-place/", views.confirmer_place, name="confirmer_place"),
@@ -27,6 +28,7 @@ urlpatterns = [
     # Administration (rôle Administrateur)
     path("gestion/", views.gestion, name="gestion"),
     path("gestion/creer/", views.creer, name="creer"),
+    path("gestion/visio/creer/", views.visio_creer, name="visio_creer"),
     path("gestion/<int:pk>/modifier/", views.modifier, name="modifier"),
     path("gestion/<int:pk>/supprimer/", views.supprimer, name="supprimer"),
     path("gestion/<int:pk>/publier/", views.publier, name="publier"),
@@ -37,6 +39,8 @@ urlpatterns = [
     path("gestion/<int:pk>/participants/", views.participants, name="participants"),
     path("gestion/<int:pk>/participants/export.<str:format>", views.export_participants,
          name="export_participants"),
+    path("gestion/<int:pk>/participants/imprimer/", views.imprimer_participants,
+         name="imprimer_participants"),
     path("gestion/participations/<int:pk>/presence/", views.presence, name="presence"),
     path("gestion/participations/<int:pk>/retirer/", views.retirer, name="retirer"),
 ]

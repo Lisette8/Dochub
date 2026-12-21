@@ -67,12 +67,13 @@ class EvenementAdmin(admin.ModelAdmin):
     # Formulaire de création / modification
     fieldsets = (
         ("Informations", {"fields": ("titre", "categorie", "categorie_autre", "description")}),
-        ("Date et lieu", {"fields": ("date_evenement", "date_fin", "mode", "lieu", "lien_visio",
+        ("Date et lieu", {"fields": ("date_evenement", "date_fin", "mode", "lieu", "plateforme_visio", "lien_visio",
                                      "planning_hybride")}),
         ("Inscriptions", {"fields": ("capacite",)}),
         ("Publication", {"fields": ("statut", "motif_annulation", "date_annulation")}),
-        ("Suivi", {"fields": ("cree_par", "created_at", "updated_at")}),
+        ("Suivi", {"fields": ("cree_par", "co_organisateurs", "created_at", "updated_at")}),
     )
+    filter_horizontal = ("co_organisateurs",)
     readonly_fields = ("cree_par", "created_at", "updated_at", "date_annulation")
 
     # Boutons "Enregistrer" et "Supprimer" aussi en haut du formulaire

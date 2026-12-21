@@ -1,12 +1,22 @@
-  <section class="auth-hero">
-    <div class="logo">{% include "partials/logo.html" %} DocHub</div>
+{% load static %}
+  <script>
+    (function () {
+      var racine = document.documentElement;
+      try {
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) { return; }
+        racine.classList.add("ih-anime");
+        var sens = window.sessionStorage.getItem("ih-auth-sens");
+        if (sens === "avant" || sens === "arriere") { racine.classList.add("ih-suite", "ih-sens-" + sens); }
+        window.sessionStorage.removeItem("ih-auth-sens");
+      } catch (e) {}
+    })();
+  </script>
+  <section class="auth-hero" data-connexion="{% url 'users:login' %}">
+    <div class="logo">{% include "partials/marque.html" %}</div>
+    <div class="auth-hero-oeil">{% include "partials/logo.html" %}</div>
     <div class="auth-hero-body">
-      <h1>Documents, actualités, événements et support, au même endroit.</h1>
-      <p>La plateforme centrale de votre organisation, avec un assistant IA qui répond à partir de vos propres documents.</p>
-    </div>
-    <div class="auth-features">
-      <div>{% include "partials/icon.html" with name="file" %} Base documentaire</div>
-      <div>{% include "partials/icon.html" with name="support" %} Support par tickets</div>
-      <div>{% include "partials/icon.html" with name="sparkle" %} Assistant IA</div>
+      <h1>Voir clair dans vos <em>archives</em>.</h1>
+      <p>Documents · Actualités · Événements · Support · Assistant IA</p>
     </div>
   </section>
+  <script src="{% static 'js/auth.js' %}?v=1" defer></script>

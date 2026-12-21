@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Importer un CV — Insight Hub{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profils.css' %}?v=3">{% endblock %}
+{% block nav_profil %}active{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Importer un <em>CV</em></h1>
+  </div>
+  <div class="head-actions">
+    <a class="btn secondary" href="{% url 'profils:fiche' %}">{% include "partials/icon.html" with name="arrow-left" %} Ma fiche</a>
+  </div>
+</div>
+
+<div class="pf-import-grille{% if not fiche.cv_fichier %} seul{% endif %}">
+  <form method="post" enctype="multipart/form-data" novalidate class="card pf-depot-carte" id="pf-import">
+    {% csrf_token %}
+    <label class="pf-depot{% if form.fichier.errors %} has-error{% endif %}" for="{{ form.fichier.id_for_label }}" data-depot>
+      <span class="pf-depot-icone">{% include "partials/icon.html" with name="file" %}</span>
+      <strong data-depot-nom>Déposer un CV ou cliquer pour choisir</strong>
+      <span class="pf-depot-formats">PDF · JPG · JPEG · PNG</span>
+      {{ form.fichier }}
+    </label>
+    {% if form.fichier.errors %}<div class="field-error">{{ form.fichier.errors.0 }}</div>{% endif %}
+    <div class="form-actions">
+      <button class="btn" type="submit" data-analyser>{% include "partials/icon.html" with name="sparkle" %} Analyser le CV</button>
+    </div>
+    <div class="pf-analyse" data-analyse hidden>
+      <span class="pf-analyse-barre"></span>
+      <span>Analyse du document…</span>
+    </div>
+  </form>
+
+  {% if fiche.cv_fichier %}
+  <section class="card pf-doc">
+    <h2>Document actuel</h2>
+    <div class="pf-doc-ligne">
+      <span class="pf-doc-icone">{% include "partials/icon.html" with name="file" %}</span>
+      <div>
+        <strong>{{ fiche.cv_nom_original }}</strong>
+        <div class="cell-hint">{{ fiche.cv_importe_le|date:"d/m/Y H:i" }} · {% if fiche.cv_methode == "OCR" %}OCR{% else %}PDF texte{% endif %}</div>
+      </div>
+    </div>
+    <a class="btn secondary sm" href="{% url 'profils:document' %}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="external-link" %} Ouvrir</a>
+  </section>
+  {% endif %}
+</div>
+<script src="{% static 'js/profils.js' %}?v=1" defer></script>
+{% endblock %}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Actualités — DocHub{% endblock %}
+{% block title %}Actualités — Insight Hub{% endblock %}
 {% block nav_actualites %}active{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'actualites/css/actualites.css' %}">
@@ -27,11 +27,11 @@
 </form>
 
 {% if actualites %}
-<div class="grid grid-2">
+<div class="grid actu-grille">
   {% for a in actualites %}
   <article class="card actu">
     <div class="actu-meta">
-      <span class="badge">{{ a.get_categorie_display }}</span>
+      <span class="badge actu-cat-{{ a.categorie|lower }}">{{ a.get_categorie_display }}</span>
       {% if a.epinglee %}<span class="badge ok">Épinglée</span>{% endif %}
     </div>
     <h2><a href="{% url 'actualites:detail' a.pk %}">{{ a.titre }}</a></h2>

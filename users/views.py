@@ -96,7 +96,7 @@ def register(request):
         user = form.save()
         login(request, user, backend="users.backends.StatutBackend")
         request.session.set_expiry(0)
-        messages.success(request, "Bienvenue sur DocHub, votre compte a été créé.")
+        messages.success(request, "Bienvenue sur Insight Hub, votre compte a été créé.")
         return redirect("users:dashboard")
     return render(request, "users/register.html", {"form": form})
 

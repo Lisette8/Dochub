@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Connexion — DocHub{% endblock %}
+{% block title %}Connexion — Insight Hub{% endblock %}
 {% block body %}
 <div class="auth">
   {% include "users/_auth_hero.html" %}
@@ -8,7 +8,7 @@
     <form class="auth-form" method="post" novalidate>
       {% csrf_token %}
       <h2>Connexion</h2>
-      <p class="lead">Connectez-vous avec votre compte DocHub.</p>
+      <p class="lead">Connectez-vous avec votre compte Insight Hub.</p>
       {% include "partials/messages.html" %}
 
       {% if form.non_field_errors %}

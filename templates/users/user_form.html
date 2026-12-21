@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if compte %}Modifier {{ compte.get_full_name }}{% else %}Ajouter un utilisateur{% endif %} — DocHub{% endblock %}
+{% block title %}{% if compte %}Modifier {{ compte.get_full_name }}{% else %}Ajouter un utilisateur{% endif %} — Insight Hub{% endblock %}
 {% block nav_users %}active{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -71,7 +71,7 @@
 
     <div class="card">
       <h2>Historique</h2>
-      <p class="sub">Dernières modifications (pages DocHub et admin Django)</p>
+      <p class="sub">Dernières modifications (pages Insight Hub et admin Django)</p>
       {% for h in historique %}
         <div class="log"><span>{{ h.get_change_message|default:h.get_action_flag_display }}<br><span class="cell-hint">par {{ h.user.get_full_name }}</span></span><span class="cell-hint nowrap">{{ h.action_time|date:"d/m · H:i" }}</span></div>
       {% empty %}<p class="cell-hint">Aucune modification enregistrée.</p>{% endfor %}
@@ -82,7 +82,6 @@
 
 {% if compte %}
 <script>
-  // Affiche la date de fin seulement pour « Suspendu », et le motif si le compte n'est pas « Ouvert ».
   (function () {
     var statut = document.getElementById("id_statut");
     var valeurs = document.getElementById("account-form").dataset;

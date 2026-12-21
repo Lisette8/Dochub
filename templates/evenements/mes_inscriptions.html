@@ -1,103 +1,163 @@
 {% extends "base.html" %}
 {% load evenements_extras %}
-{% block title %}Mes inscriptions — Événements — DocHub{% endblock %}
+{% block title %}Mes inscriptions — Événements — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_evenements %}active{% endblock %}
 
 {% block content %}
 <div class="ev-page">
-  <div class="page-head">
+  <header class="ev-ph">
     <div>
-      <h1>Mes inscriptions</h1>
+      <div class="ev-kick">Mon carnet d'événements</div>
+      <h1>Mes <em>inscriptions</em></h1>
     </div>
-    <a class="btn" href="{% url 'evenements:liste' %}">{% include "partials/icon.html" with name="calendar" %} Voir le calendrier</a>
-  </div>
-
-  {% include "evenements/_onglets.html" with onglet="inscriptions" %}
-
-  <div class="grid grid-4 ev-stats">
-    <div class="card stat ev-hover">
-      <div class="stat-top">À venir <span class="stat-icon">{% include "partials/icon.html" with name="check" %}</span></div>
-      <div class="stat-value">{{ nb_confirmees }}</div>
-      <div class="stat-hint">inscription{{ nb_confirmees|pluralize }} confirmée{{ nb_confirmees|pluralize }}</div>
+    <div class="ev-ph-actions">
+      <a class="ev-btn secondaire" href="{% url 'evenements:liste' %}?vue=liste&amp;periode=a_venir">{% include "partials/icon.html" with name="search" %} Trouver un événement</a>
     </div>
-    <div class="card stat ev-hover">
-      <div class="stat-top">Liste d'attente <span class="stat-icon">{% include "partials/icon.html" with name="clock" %}</span></div>
-      <div class="stat-value">{{ nb_attente }}</div>
-      <div class="stat-hint">en attente d'une place</div>
-    </div>
-    <div class="card stat ev-hover">
-      <div class="stat-top">Passés <span class="stat-icon">{% include "partials/icon.html" with name="calendar" %}</span></div>
-      <div class="stat-value">{{ passees|length }}</div>
-      <div class="stat-hint">{{ nb_presences }} présence{{ nb_presences|pluralize }} validée{{ nb_presences|pluralize }}</div>
-    </div>
-  </div>
+  </header>
 
-  <div class="ev-layout">
-    <section class="card ev-hover">
-      <h2>À venir</h2>
-      {% for p in a_venir %}
-        {% with evt=p.evenement %}
-          <article class="ev-row{% if evt.est_annule %} annule{% endif %}">
-            <div class="ev-date{% if evt.est_annule %} passe{% endif %}">
-              <span class="jour">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
-              <span class="mois">{{ evt.date_evenement|mois_court }}</span>
-            </div>
-            <div class="ev-row-body">
-              <div class="ev-row-title">
-                <a href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a>
-                <span class="badge ev-cat {{ evt|couleur }}">{{ evt.categorie_libelle }}</span>
-                {% if evt.est_annule %}<span class="badge annule">Annulé</span>{% endif %}
-              </div>
-              <div class="ev-meta">
-                <span>{% include "partials/icon.html" with name="calendar" %} {{ evt.date_evenement|date:"l j F Y"|default:"Date à définir" }}</span>
-                <span>{% include "partials/icon.html" with name="clock" %} {{ evt|horaire }}</span>
-                <span>{% include "partials/icon.html" with name="pin" %} {{ evt.lieu }}</span>
-              </div>
-              <p class="ev-help">Inscrit le {{ p.date_inscription|date:"d/m/Y à H:i" }}{% if evt.est_annule and evt.motif_annulation %} · Motif de l'annulation : {{ evt.motif_annulation }}{% endif %}</p>
-            </div>
-            <div class="ev-row-side">
-              {% include "evenements/_inscription.html" %}
-              <a class="btn secondary ev-btn-sm" href="{% url 'evenements:detail' evt.pk %}">Voir le détail</a>
-            </div>
-          </article>
-        {% endwith %}
-      {% empty %}
-        <p class="ev-empty">Aucune inscription à venir.</p>
-      {% endfor %}
-    </section>
+  <div class="ev-classeur">
+    {% include "evenements/_onglets.html" with onglet="inscriptions" %}
+    <div class="ev-feuille">
+      <div class="ev-grille large-droite">
+        <div class="ev-col">
+          <div class="ev-puces-onglets" role="tablist" aria-label="Mes inscriptions" data-ev-onglets hidden>
+            <button type="button" role="tab" id="tab-a-venir" aria-controls="panneau-a-venir" aria-selected="true">À venir <span class="ev-nb">{{ a_venir_actives|length }}</span></button>
+            <button type="button" role="tab" id="tab-passees" aria-controls="panneau-passees" aria-selected="false">Passées <span class="ev-nb">{{ passees_actives|length }}</span></button>
+            <button type="button" role="tab" id="tab-annulees" aria-controls="panneau-annulees" aria-selected="false">Annulées <span class="ev-nb">{{ annulees|length }}</span></button>
+          </div>
 
-    <aside class="card ev-side ev-hover">
-      <h2>Historique</h2>
-      <div class="ev-scroll">
-        {% for p in passees %}
-          {% with evt=p.evenement %}
-            <div class="ev-item">
-              <div class="ev-date passe">
-                <span class="jour">{{ evt.date_evenement|date:"j"|default:"–" }}</span>
-                <span class="mois">{{ evt.date_evenement|mois_court }}</span>
+          <section class="ev-panneau ev-inscr-liste" id="panneau-a-venir" role="tabpanel" aria-labelledby="tab-a-venir">
+            <h2 class="ev-panneau-titre">À venir ({{ a_venir_actives|length }})</h2>
+            {% for p in a_venir_actives %}
+              {% with evt=p.evenement %}
+                <article class="ev-inscr {{ evt|couleur }}">
+                  <a class="ev-inscr-visuel" href="{% url 'evenements:detail' evt.pk %}" tabindex="-1" aria-hidden="true">{% include "evenements/_couverture.html" with sans_cote=True glyphe=24 %}</a>
+                  <div class="ev-inscr-corps">
+                    <div class="ev-inscr-haut">
+                      <span class="ev-ticket-date">{{ evt.date_evenement|date_courte }} · {{ evt|horaire }}</span>
+                      {% if p.est_confirmee %}<span class="ev-tampon v">Inscrit·e</span>
+                      {% elif p.est_proposee %}<span class="ev-tampon b">Place proposée · <span data-echeance="{{ p.expiration_proposition|date:'c' }}" class="ev-compte-rebours">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></span>
+                      {% elif p.est_en_attente %}<span class="ev-tampon b">Liste d'attente · {{ p.position_attente|ordinal }} sur {{ p.total_attente }}</span>{% endif %}
+                    </div>
+                    <h3><a href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a></h3>
+                    <div class="ev-inscr-infos">
+                      <span class="ev-inscr-lieu">{% include "partials/icon.html" with name=evt.mode|icone_mode %} {% if evt.mode == "EN_LIGNE" %}En ligne{% else %}{{ evt.lieu|default:"Lieu à définir" }}{% endif %}</span>
+                      {% if p.est_confirmee %}
+                        <span class="ev-puce-rappel{% if p.rappel_j1_envoye %} envoye{% endif %}" title="Rappel J-1 · {{ evt|rappel_j1|date:'d/m H:i' }}">{% if p.rappel_j1_envoye %}{% include "partials/icon.html" with name="check" %}{% else %}{% include "partials/icon.html" with name="clock" %}{% endif %} Veille</span>
+                        <span class="ev-puce-rappel{% if p.rappel_h2_envoye %} envoye{% endif %}" title="Rappel H-2 · {{ evt|rappel_h2|date:'d/m H:i' }}">{% if p.rappel_h2_envoye %}{% include "partials/icon.html" with name="check" %}{% else %}{% include "partials/icon.html" with name="clock" %}{% endif %} 2 h avant</span>
+                      {% elif p.est_en_attente %}
+                        <span class="ev-kick">Inscrit·e le {{ p.date_inscription|date:"d/m/Y à H:i" }}</span>
+                      {% endif %}
+                    </div>
+                  </div>
+                  <div class="ev-inscr-actions">
+                    {% if p.est_confirmee %}{% include "evenements/_agenda.html" with compact=True %}{% endif %}
+                    {% include "evenements/_inscription.html" %}
+                  </div>
+                </article>
+              {% endwith %}
+            {% empty %}
+              <div class="ev-vide">
+                {% include "partials/icon.html" with name="ticket" %}
+                <p>Aucune inscription à venir.</p>
+                <a class="ev-btn secondaire petit" href="{% url 'evenements:liste' %}?vue=liste&amp;periode=a_venir">Explorer les événements</a>
               </div>
-              <div class="ev-item-body">
-                <a class="ev-item-title" href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a>
-                <div class="ev-meta"><span>{{ evt.date_evenement|date:"d/m/Y" }}</span></div>
-                <div class="ev-historique-badges">
-                  {% if evt.est_annule %}<span class="badge annule">Annulé</span>
-                  {% elif p.present %}<span class="badge inscrit">✓ Présent</span>
-                  {% else %}<span class="badge passe">Présence non pointée</span>{% endif %}
-                  {# EV-11 : avis donné ou à donner #}
-                  {% with mon_avis=p.avis_existant %}
-                    {% if mon_avis %}<a class="badge ev-note-badge" href="{% url 'evenements:detail' evt.pk %}#avis" title="Mon avis">★ {{ mon_avis.note }}/5</a>
-                    {% elif p.peut_donner_avis %}<a class="badge ev-avis-cta" href="{% url 'evenements:detail' evt.pk %}#avis">Donner mon avis</a>{% endif %}
-                  {% endwith %}
-                </div>
-              </div>
+            {% endfor %}
+          </section>
+
+          <section class="ev-panneau ev-inscr-liste" id="panneau-passees" role="tabpanel" aria-labelledby="tab-passees">
+            <h2 class="ev-panneau-titre">Passées ({{ passees_actives|length }})</h2>
+            {% for p in passees_actives %}
+              {% with evt=p.evenement %}
+                <article class="ev-inscr est-passe {{ evt|couleur }}">
+                  <a class="ev-inscr-visuel" href="{% url 'evenements:detail' evt.pk %}" tabindex="-1" aria-hidden="true">{% include "evenements/_couverture.html" with sans_cote=True glyphe=24 %}</a>
+                  <div class="ev-inscr-corps">
+                    <div class="ev-inscr-haut">
+                      <span class="ev-ticket-date">{{ evt.date_evenement|date_courte }} {{ evt.date_evenement|date:"Y" }} · {{ evt|horaire }}</span>
+                      {% if p.present %}<span class="ev-tampon v">Présent·e</span>{% else %}<span class="ev-tampon m">Non pointé</span>{% endif %}
+                    </div>
+                    <h3><a href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a></h3>
+                    <div class="ev-inscr-infos">
+                      <span class="ev-inscr-lieu">{% include "partials/icon.html" with name=evt.mode|icone_mode %} {% if evt.mode == "EN_LIGNE" %}En ligne{% else %}{{ evt.lieu|default:"Lieu à définir" }}{% endif %}</span>
+                    </div>
+                  </div>
+                  <div class="ev-inscr-actions">
+                    {% with mon_avis=p.avis_existant %}
+                      {% if mon_avis %}<a class="ev-pastille note" href="{% url 'evenements:detail' evt.pk %}#avis" title="Mon avis">★ {{ mon_avis.note }}/5</a>
+                      {% elif p.peut_donner_avis %}<a class="ev-btn petit" href="{% url 'evenements:detail' evt.pk %}#avis">{% include "partials/icon.html" with name="star" %} Donner mon avis</a>{% endif %}
+                    {% endwith %}
+                    <a class="ev-btn secondaire petit" href="{% url 'evenements:detail' evt.pk %}">Voir la fiche</a>
+                  </div>
+                </article>
+              {% endwith %}
+            {% empty %}
+              <div class="ev-vide">{% include "partials/icon.html" with name="calendar" %}<p>Aucun événement passé.</p></div>
+            {% endfor %}
+          </section>
+
+          <section class="ev-panneau ev-inscr-liste" id="panneau-annulees" role="tabpanel" aria-labelledby="tab-annulees">
+            <h2 class="ev-panneau-titre">Annulées ({{ annulees|length }})</h2>
+            {% for p in annulees %}
+              {% with evt=p.evenement %}
+                <article class="ev-inscr est-annule {{ evt|couleur }}">
+                  <a class="ev-inscr-visuel" href="{% url 'evenements:detail' evt.pk %}" tabindex="-1" aria-hidden="true">{% include "evenements/_couverture.html" with sans_cote=True glyphe=24 %}</a>
+                  <div class="ev-inscr-corps">
+                    <div class="ev-inscr-haut">
+                      <span class="ev-ticket-date">{{ evt.date_evenement|date_courte }} {{ evt.date_evenement|date:"Y" }}</span>
+                      <span class="ev-tampon r">Annulé</span>
+                    </div>
+                    <h3><a href="{% url 'evenements:detail' evt.pk %}">{{ evt.titre }}</a></h3>
+                    <div class="ev-inscr-infos">
+                      {% if evt.motif_annulation %}<span class="ev-inscr-lieu">Motif : {{ evt.motif_annulation }}</span>{% endif %}
+                    </div>
+                  </div>
+                  <div class="ev-inscr-actions">
+                    <a class="ev-btn secondaire petit" href="{% url 'evenements:detail' evt.pk %}">Voir la fiche</a>
+                  </div>
+                </article>
+              {% endwith %}
+            {% empty %}
+              <div class="ev-vide">{% include "partials/icon.html" with name="ban" %}<p>Aucun événement annulé.</p></div>
+            {% endfor %}
+          </section>
+        </div>
+
+        <aside class="ev-col" aria-label="Résumé et dernières notifications">
+          <section class="ev-carte ev-chiffres-duo">
+            <div><strong>{{ a_venir_actives|length }}</strong><span class="ev-kick">À venir</span></div>
+            <div><strong>{{ nb_presences }}</strong><span class="ev-kick">Participation{{ nb_presences|pluralize }}</span></div>
+          </section>
+
+          <section class="ev-carte ev-notifs">
+            <div class="ev-notifs-entete">
+              <h2 class="ev-kick">Dernières notifications{% if nb_notifications_non_lues %} <span class="ev-compte" aria-label="{{ nb_notifications_non_lues }} non lue{{ nb_notifications_non_lues|pluralize }}">{{ nb_notifications_non_lues }}</span>{% endif %}</h2>
+              <a class="ev-lien-mono" href="{% url 'evenements:notifications' %}">Tout voir</a>
             </div>
-          {% endwith %}
-        {% empty %}
-          <p class="ev-empty">Aucun événement passé.</p>
-        {% endfor %}
+            {% for n in dernieres_notifications %}
+              <form method="post" action="{% url 'evenements:notification_ouvrir' n.pk %}" class="ev-notif mini{% if n.lue %} lue{% else %} non-lue{% endif %}">
+                {% csrf_token %}
+                <button type="submit" class="ev-notif-btn">
+                  <span class="ev-notif-icone {{ n|ton_notification }}" aria-hidden="true">{% include "partials/icon.html" with name=n|icone_notification %}</span>
+                  <span class="ev-notif-corps">
+                    <span class="ev-notif-titre">{{ n.titre }}</span>
+                    <span class="ev-notif-message">{{ n.message|truncatechars:70 }}</span>
+                  </span>
+                </button>
+              </form>
+            {% empty %}
+              <p class="ev-vide">Aucune notification pour le moment.</p>
+            {% endfor %}
+            {% if nb_notifications_non_lues %}
+              <form method="post" action="{% url 'evenements:notifications_tout_lire' %}" class="ev-notifs-pied">
+                {% csrf_token %}
+                <button type="submit" class="ev-lien-mono">Tout marquer comme lu</button>
+              </form>
+            {% endif %}
+          </section>
+        </aside>
       </div>
-    </aside>
+    </div>
   </div>
 </div>
 {% endblock %}

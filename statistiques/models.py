@@ -118,7 +118,7 @@ class Rapport(models.Model):
 
         return (
             f"====================================================\n"
-            f"         RAPPORT STATISTIQUE D'ACTIVITÉ DOCHUB      \n"
+            f"         RAPPORT STATISTIQUE D'ACTIVITÉ INSIGHT HUB \n"
             f"====================================================\n"
             f"Titre du rapport   : {self.titre}\n"
             f"Synthèse du {d_deb} au {d_fin}\n"
@@ -132,7 +132,7 @@ class Rapport(models.Model):
             f"  • Événements enregistrés               : {total_evenements}\n"
             f"  • Tickets de support ouverts           : {tickets_ouverts}\n"
             f"----------------------------------------------------\n"
-            f"Génération automatique DocHub — Module Statistiques."
+            f"Génération automatique Insight Hub — Module Statistiques."
         )
 
 

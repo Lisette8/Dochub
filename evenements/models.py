@@ -9,6 +9,8 @@ from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Sub
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from . import visio
+
 
 def arrondir_note(valeur):
     """EV-11 : note moyenne arrondie à 1 décimale (4,333… -> 4,3 ; 4,25 -> 4,3), ou None."""
@@ -50,6 +52,12 @@ class Evenement(models.Model):
         SOCIAL = "SOCIAL", "Social / détente"
         AUTRE = "AUTRE", "Autre"
 
+    class PlateformeVisio(models.TextChoices):
+        GOOGLE_MEET = visio.GOOGLE_MEET, "Google Meet"
+        TEAMS = visio.TEAMS, "Microsoft Teams"
+        ZOOM = visio.ZOOM, "Zoom"
+        AUTRE = visio.AUTRE, "Autre lien"
+
     class Mode(models.TextChoices):
         PRESENTIEL = "PRESENTIEL", "Présentiel"
         EN_LIGNE = "EN_LIGNE", "En ligne"
@@ -85,17 +93,29 @@ class Evenement(models.Model):
         "mode", max_length=12, choices=Mode.choices, default=Mode.PRESENTIEL
     )
     lieu = models.CharField("lieu", max_length=255, blank=True)
+    latitude = models.DecimalField("latitude", max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField("longitude", max_digits=9, decimal_places=6, null=True, blank=True)
     lien_visio = models.URLField(
         "lien de visioconférence",
         max_length=500,
         blank=True,
         help_text="Obligatoire pour un événement en ligne ou hybride (Teams, Meet, Zoom…).",
     )
+    plateforme_visio = models.CharField(
+        "plateforme de visioconférence",
+        max_length=12,
+        choices=PlateformeVisio.choices,
+        blank=True,
+        default="",
+    )
     planning_hybride = models.JSONField(
         "programme hybride",
         default=dict,
         blank=True,
         help_text="Mode de chaque jour d'un événement hybride : PRESENTIEL ou EN_LIGNE.",
+    )
+    image_couverture = models.ImageField(
+        "image de couverture", upload_to="evenements/couvertures/%Y/%m/", blank=True,
     )
     capacite = models.PositiveIntegerField(
         "capacité",
@@ -118,6 +138,13 @@ class Evenement(models.Model):
         blank=True,
         related_name="evenements_crees",
         verbose_name="créé par",
+    )
+    co_organisateurs = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name="evenements_coorganises",
+        verbose_name="co-organisateurs",
+        limit_choices_to={"role": "ADMIN"},
     )
 
     created_at = models.DateTimeField("créé le", auto_now_add=True)
@@ -225,6 +252,13 @@ class Evenement(models.Model):
         """Note moyenne arrondie à 1 décimale (Decimal), ou None s'il n'y a aucun avis."""
         moyenne, nb = self._avis_agregats()
         return arrondir_note(moyenne) if nb else None
+
+    @property
+    def organisateurs(self):
+        equipe = [self.cree_par] if self.cree_par_id else []
+        if self.pk:
+            equipe += [u for u in self.co_organisateurs.all() if u.pk != self.cree_par_id]
+        return equipe
 
     @property
     def est_en_ligne(self):
@@ -428,6 +462,7 @@ class Evenement(models.Model):
         self.titre = (self.titre or "").strip()
         self.lieu = (self.lieu or "").strip()
         self.lien_visio = (self.lien_visio or "").strip()
+        self.plateforme_visio = (self.plateforme_visio or "").strip()
         self.categorie_autre = (self.categorie_autre or "").strip()
         if self.categorie != self.Categorie.AUTRE:
             self.categorie_autre = ""
@@ -436,7 +471,15 @@ class Evenement(models.Model):
             self.lieu = self.lieu or "En ligne"
         if self.mode == self.Mode.PRESENTIEL:
             self.lien_visio = ""
+            self.plateforme_visio = ""
+        if self.lien_visio and not self.plateforme_visio:
+            self.plateforme_visio = visio.detecter_plateforme(self.lien_visio)
         self._nettoyer_planning()
+
+        if self.lien_visio and not visio.lien_correspond(self.plateforme_visio, self.lien_visio):
+            erreurs["lien_visio"] = (
+                f"Ce lien n'est pas un lien {visio.nom_plateforme(self.plateforme_visio)}."
+            )
 
         # Toujours obligatoire, même pour un brouillon : le titre
         if not self.titre:
@@ -662,6 +705,7 @@ class Notification(models.Model):
         PLACE_PROPOSEE = "PLACE_PROPOSEE", "Place disponible"
         PLACE_EXPIREE = "PLACE_EXPIREE", "Proposition expirée"
         AVIS_DEMANDE = "AVIS_DEMANDE", "Donnez votre avis"
+        COLLABORATION = "COLLABORATION", "Co-organisation"
 
     destinataire = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -809,3 +853,20 @@ def avec_nb_inscrits(queryset):
         nb_proposees=compte(Participation.Statut.PROPOSEE),
         nb_attente=compte(Participation.Statut.LISTE_ATTENTE),
     )
+
+
+class EvenementEmbedding(models.Model):
+    evenement = models.OneToOneField(
+        Evenement, on_delete=models.CASCADE, related_name="embedding", verbose_name="événement"
+    )
+    vecteur = models.BinaryField("vecteur")
+    modele = models.CharField("modèle", max_length=200)
+    empreinte = models.CharField("empreinte", max_length=64)
+    maj_le = models.DateTimeField("mis à jour le", auto_now=True)
+
+    class Meta:
+        verbose_name = "embedding d'événement"
+        verbose_name_plural = "embeddings d'événements"
+
+    def __str__(self):
+        return f"{self.evenement_id} · {self.modele}"

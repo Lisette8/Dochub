@@ -1,24 +1,19 @@
-/* Tableau de bord Statistiques — Chart.js (CDN).
-   Toute la configuration graphique est centralisée dans THEME et dans les fonctions de base ci-dessous. */
+
 (function () {
   "use strict";
   if (typeof Chart === "undefined") { return; }
   var data = JSON.parse(document.getElementById("stats-data").textContent);
 
-  // ---------------------------------------------------------------- thème (charte officielle DocHub)
   var THEME = {
-    nuit: "#0B0B2E", indigo: "#4F46E5", lavande: "#818CF8", brume: "#C7D2FE",
-    texte: "#374151", muet: "#6B7280", grille: "#EEF0F6", axe: "#E5E7EB", tendance: "#94A3B8",
+    nuit: "#121735", indigo: "#2338A8", lavande: "#6F7FD8", brume: "#C4CBEE",
+    texte: "#3A342B", muet: "#6E6559", grille: "#ECE5D6", axe: "#DDD3C1", tendance: "#9A9081",
     series: {
-      // trois couleurs nettement distinctes : Indigo DocHub, ambre, sarcelle
-      "Connexions": "#4F46E5",              // Indigo : utilisateurs (carte Utilisateurs actifs, nouveaux comptes)
-      "Lectures d'actualités": "#D97706",   // ambre : actualités (mini-graphique, classement)
-      // une couleur par indicateur, identique dans les KPI, les graphiques et les légendes
-      "Téléchargements": "#0D9488",         // documents (carte KPI, mini-graphique, thématiques)
-      "Tickets créés": "#4F46E5",           // Indigo (carte Taux de traitement)
-      "Dont traités à ce jour": "#16A34A"   // carte Tickets traités et statut « Résolu »
+      "Connexions": "#2338A8",
+      "Lectures d'actualités": "#B9781A",
+      "Téléchargements": "#8A6A3B",
+      "Tickets créés": "#2338A8",
+      "Dont traités à ce jour": "#2F6B3A"
     },
-    // [singulier, pluriel] pour les infobulles : « 25 connexions »
     unites: {
       "Connexions": ["connexion", "connexions"],
       "Lectures d'actualités": ["lecture d'actualité", "lectures d'actualités"],
@@ -29,12 +24,13 @@
   };
 
   Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  Chart.defaults.borderColor = "#E5DED0";
   Chart.defaults.font.size = 12;
   Chart.defaults.color = THEME.muet;
   Chart.defaults.maintainAspectRatio = false;
-  Chart.defaults.plugins.legend.display = false; // légendes en HTML, avec les totaux
+  Chart.defaults.plugins.legend.display = false;
   Object.assign(Chart.defaults.plugins.tooltip, {
-    backgroundColor: "#FFFFFF", titleColor: THEME.nuit, bodyColor: THEME.texte, footerColor: THEME.muet,
+    backgroundColor: "#FBF8F1", titleColor: THEME.nuit, bodyColor: THEME.texte, footerColor: THEME.muet,
     borderColor: THEME.axe, borderWidth: 1, padding: 12, cornerRadius: 10, boxPadding: 5,
     usePointStyle: true, titleFont: { weight: "600" }, footerFont: { weight: "400", style: "italic" }
   });
@@ -46,17 +42,15 @@
   function somme(t) { return t.reduce(function (a, b) { return a + (b || 0); }, 0); }
   function nombre(n, unite) { return n + " " + (Math.abs(n) <= 1 ? unite[0] : unite[1]); }
 
-  // Message « aucune donnée » par-dessus un graphique vide (l'axe reste visible)
   function siVide(canvas, valeurs) {
     if (somme(valeurs) > 0) { return false; }
     canvas.parentNode.insertAdjacentHTML("beforeend", '<p class="stats-canvas-vide">Aucune donnée sur cette période</p>');
     return true;
   }
 
-  // Infobulles : titre complet (« Semaine du 23/11 au 29/11 »), valeur avec unité, note de période incomplète
   function infobulle(notes) {
     return {
-      filter: function (item) { return item.raw !== null; },  // pas de ligne pour un point non mesuré
+      filter: function (item) { return item.raw !== null; },
       callbacks: {
         title: function (items) { return items.length ? data.titres[items[0].dataIndex] : ""; },
         label: function (ctx) {
@@ -69,8 +63,6 @@
     };
   }
 
-  // Axe X : le premier et le dernier libellé (bornes de la plage choisie) sont toujours affichés,
-  // les autres sont espacés selon la largeur disponible.
   function etiquetteX(valeur, i) {
     var n = data.labels.length;
     var largeur = Math.max.apply(null, data.labels.map(function (l) { return l.length; })) * 7 + 30;
@@ -81,7 +73,6 @@
     return (i % pas === 0 && n - 1 - i >= pas) ? texte : "";
   }
 
-  // Périodes incomplètes : bande verticale légèrement colorée derrière le seau (plus de pointillés)
   var zonesPartielles = {
     id: "zonesPartielles",
     beforeDatasetsDraw: function (chart, args, opts) {
@@ -90,7 +81,7 @@
       var demi = n > 1 ? Math.abs(x.getPixelForValue(1) - x.getPixelForValue(0)) / 2 : zone.width / 2;
       var ctx = chart.ctx;
       ctx.save();
-      ctx.fillStyle = "rgba(129, 140, 248, 0.13)";  // Lavande légère
+      ctx.fillStyle = "rgba(129, 140, 248, 0.13)";
       opts.indices.forEach(function (i) {
         var cx = x.getPixelForValue(i);
         var g = Math.max(zone.left, cx - demi), d = Math.min(zone.right, cx + demi);
@@ -115,8 +106,6 @@
     };
   }
 
-
-  // ---------------------------------------------------------------- graphiques
   function activite() {
     var canvas = document.getElementById("chart-activite");
     if (!canvas) { return; }
@@ -125,7 +114,6 @@
     var partiels = data.partiels_activite;
     var notes = data.notes_activite;
 
-    // Vue mensuelle : peu de points, des barres groupées se lisent mieux qu'une courbe
     if (data.granularite === "mois") {
       new Chart(canvas, {
         type: "bar",
@@ -223,7 +211,6 @@
               footer: function (items) { return items.length ? (data.notes[items[0].dataIndex] || "") : ""; }
             }
           } },
-          // échelle propre à chaque mini-graphique (indiquée sous le titre avec la valeur maximale)
           scales: { x: { display: false }, y: { display: false, beginAtZero: true, suggestedMax: 1 } }
         }
       });
@@ -234,7 +221,6 @@
   tickets();
   publications();
 
-  // Impression / PDF : redimensionne les graphiques une fois la mise en page d'impression appliquée
   function redimensionner() { Object.values(Chart.instances).forEach(function (c) { c.resize(); }); }
   window.addEventListener("beforeprint", redimensionner);
   window.addEventListener("afterprint", redimensionner);

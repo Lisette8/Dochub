@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Statistiques — DocHub{% endblock %}
+{% block title %}Statistiques — Insight Hub{% endblock %}
 {% block nav_stats %}active{% endblock %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'statistiques/dashboard.css' %}?v=8">{% endblock %}
@@ -9,9 +9,8 @@
 {% include "statistiques/_styles.html" %}
 <div class="stats">
 
-{# ============ En-tête du rapport imprimé (X1) : invisible à l'écran ============ #}
 <header class="stats-rapport-entete print-only">
-  <div class="stats-rapport-logo">{% include "partials/logo.html" %}<span>DocHub</span></div>
+  <div class="stats-rapport-logo">{% include "partials/logo.html" %}<span>Insight Hub</span></div>
   <div>
     <h1>Rapport statistique</h1>
     <p>Période du {{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }} · comparée au {{ d.debut_precedent|date:"d/m/Y" }} – {{ d.fin_precedent|date:"d/m/Y" }} · regroupement par {{ granularite }}</p>
@@ -19,7 +18,6 @@
   </div>
 </header>
 
-{# ============ En-tête, filtres et exports (inchangés) ============ #}
 <div class="page-head no-print">
   <div>
     <h1>Statistiques</h1>
@@ -50,26 +48,25 @@
   </form>
 </div>
 
-{# ============ KPI analytiques : période sélectionnée (maquette p. 13) ============ #}
 <h2 class="stats-section">Sur la période <span>du {{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }} · comparée au {{ d.debut_precedent|date:"d/m/Y" }} – {{ d.fin_precedent|date:"d/m/Y" }}</span></h2>
 {% if d.comparable_le %}<p class="stats-avertissement">Le journal d'activité existe depuis le {{ d.debut_journal|date:"d/m/Y" }} : l'évolution des utilisateurs actifs et des téléchargements sera disponible pour cette durée à partir du {{ d.comparable_le|date:"d/m/Y" }}.</p>{% endif %}
 <div class="stats-kpis">
-  <article class="card stats-kpi" style="--c:#4F46E5; --c-soft:#EEF0FD">
+  <article class="card stats-kpi" style="--c:#2338A8; --c-soft:#E6E9F7">
     <header title="Comptes ayant au moins une connexion, une lecture d'actualité ou un téléchargement sur la période (administrateurs inclus).">Utilisateurs actifs <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="users" %}</span></header>
     <div class="stats-kpi-val">{{ k.actifs.valeur }} {% include "statistiques/_variation.html" with kpi=k.actifs %}</div>
     <p>{% if d.comptes.pct is not None %}{{ d.comptes.pct }} % des comptes · {% endif %}dont {{ d.comptes.admins }} admin{{ d.comptes.admins|pluralize }}</p>
   </article>
-  <article class="card stats-kpi" style="--c:#0D9488; --c-soft:#E6F6F4">
+  <article class="card stats-kpi" style="--c:#8A6A3B; --c-soft:#EFE8DA">
     <header title="Fichiers de documents envoyés avec succès ; chaque téléchargement est compté.">Téléchargements <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="download" %}</span></header>
     <div class="stats-kpi-val">{{ k.telechargements.valeur }} {% include "statistiques/_variation.html" with kpi=k.telechargements %}</div>
     <p>fichiers de documents</p>
   </article>
-  <article class="card stats-kpi" style="--c:#16A34A; --c-soft:#E8F7EE">
+  <article class="card stats-kpi" style="--c:#2F6B3A; --c-soft:#E4EEE4">
     <header title="Tickets créés sur la période dont le statut actuel est Résolu ou Fermé.">Tickets traités <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="support" %}</span></header>
     <div class="stats-kpi-val">{{ k.tickets_traites.valeur }}</div>
     <p>sur {{ k.tickets_crees.valeur }} créé{{ k.tickets_crees.valeur|pluralize }}</p>
   </article>
-  <article class="card stats-kpi" style="--c:#4F46E5; --c-soft:#EEF0FD">
+  <article class="card stats-kpi" style="--c:#2338A8; --c-soft:#E6E9F7">
     <header title="Tickets traités ÷ tickets créés sur la période. Non comparé à la période précédente : les tickets plus anciens ont eu plus de temps pour être traités.">Taux de traitement <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="support" %}</span></header>
     <div class="stats-kpi-val">{% if k.taux_traitement.valeur is not None %}{{ k.taux_traitement.valeur }} %{% else %}—{% endif %}</div>
     <div class="stats-jauge stats-kpi-jauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ k.taux_traitement.valeur|default:0 }}"><i style="width: {{ k.taux_traitement.valeur|default:0 }}%"></i></div>
@@ -77,7 +74,6 @@
   </article>
 </div>
 
-{# Compteurs globaux du Sprint 1 (US-15) : totaux actuels, indépendants de la période #}
 <div class="stats-totaux">
   <span class="stats-totaux-titre">Totaux à ce jour</span>
   <span><b>{{ stats.utilisateurs }}</b> comptes <small>dont {{ stats.admins }} admin{{ stats.admins|pluralize }}</small></span>
@@ -87,7 +83,6 @@
   <span title="Statut Ouvert, En cours ou En attente de l'utilisateur"><b>{{ stats.tickets_a_traiter }}</b> tickets à traiter</span>
 </div>
 
-{# ============ Engagement des utilisateurs ============ #}
 <h2 class="stats-section">Engagement des utilisateurs</h2>
 <section class="card stats-card stats-saut-apres">
   <div class="stats-card-head">
@@ -97,10 +92,10 @@
     </div>
     <div class="stats-head-droite">
       <ul class="stats-legend">
-        <li><i class="trait" style="--c:#4F46E5"></i>Connexions <b>{{ k.connexions.valeur }}</b></li>
-        <li><i class="trait" style="--c:#D97706"></i>Lectures d'actualités <b>{{ k.lectures.valeur }}</b></li>
-        <li><i class="trait" style="--c:#0D9488"></i>Téléchargements <b>{{ k.telechargements.valeur }}</b></li>
-        {% if d.moyenne_mobile %}<li><i class="trait fin" style="--c:#94A3B8"></i>Moyenne des connexions sur 7 jours</li>{% endif %}
+        <li><i class="trait" style="--c:#2338A8"></i>Connexions <b>{{ k.connexions.valeur }}</b></li>
+        <li><i class="trait" style="--c:#B9781A"></i>Lectures d'actualités <b>{{ k.lectures.valeur }}</b></li>
+        <li><i class="trait" style="--c:#8A6A3B"></i>Téléchargements <b>{{ k.telechargements.valeur }}</b></li>
+        {% if d.moyenne_mobile %}<li><i class="trait fin" style="--c:#9A9081"></i>Moyenne des connexions sur 7 jours</li>{% endif %}
       </ul>
       <nav class="stats-gran no-print" aria-label="Regrouper par">
         {% for cle, libelle, possible, raison in granularites %}
@@ -116,7 +111,6 @@
     {% if True in d.partiels_activite %}<span class="stats-partiel">* Période incomplète (zone colorée) : {% for note in d.notes_activite %}{% if note %}{% if not forloop.first %}{% endif %}<span class="stats-partiel-item">{{ d.labels|slice:forloop.counter|last }}{% if "en cours" in note %} (en cours){% endif %}</span>{% endif %}{% endfor %}.</span>{% endif %}</p>
 </section>
 
-{# ============ Performance du support (maquette p. 4 et 9) ============ #}
 <h2 class="stats-section">Performance du support</h2>
 <div class="stats-grid stats-grid-2-1">
   <section class="card stats-card">
@@ -126,8 +120,8 @@
         <p class="sub">Tickets classés par {{ granularite }} de création, avec leur statut actuel</p>
       </div>
       <dl class="stats-chiffres">
-        <div><dt><i style="--c:#4F46E5"></i>Créés</dt><dd>{{ k.tickets_crees.valeur }}</dd></div>
-        <div><dt><i style="--c:#16A34A"></i>Dont traités à ce jour</dt><dd>{{ k.tickets_traites.valeur }}</dd></div>
+        <div><dt><i style="--c:#2338A8"></i>Créés</dt><dd>{{ k.tickets_crees.valeur }}</dd></div>
+        <div><dt><i style="--c:#2F6B3A"></i>Dont traités à ce jour</dt><dd>{{ k.tickets_traites.valeur }}</dd></div>
         <div><dt>Taux de traitement</dt><dd>{% if k.taux_traitement.valeur is not None %}{{ k.taux_traitement.valeur }} %{% else %}—{% endif %}</dd></div>
       </dl>
     </div>
@@ -149,7 +143,6 @@
   </section>
 </div>
 
-{# ============ Publications et inscriptions ============ #}
 <h2 class="stats-section">Publications et nouveaux comptes</h2>
 <section class="card stats-card stats-saut-apres">
   <div class="stats-card-head"><div><h3>Nouveaux contenus et comptes</h3><p class="sub">Par {{ granularite }} de création · actualités et événements comptés s'ils sont publiés aujourd'hui · chaque mini-graphique a sa propre échelle (maximum indiqué)</p></div></div>
@@ -167,7 +160,6 @@
   <p class="stats-explication">{{ constats.publications }}{% if True in d.partiels %} <span class="stats-partiel">* Période incomplète (zone colorée) : {% for note in d.notes %}{% if note %}{% if not forloop.first %}{% endif %}<span class="stats-partiel-item">{{ d.labels|slice:forloop.counter|last }}{% if "en cours" in note %} (en cours){% endif %}</span>{% endif %}{% endfor %}.</span>{% endif %}</p>
 </section>
 
-{# ============ Répartition des contenus et événements ============ #}
 <h2 class="stats-section">Documents et événements</h2>
 <div class="stats-grid stats-grid-1-1">
   <section class="card stats-card">
@@ -185,7 +177,7 @@
     <div class="stats-card-head"><div><h3>Participation aux événements</h3><p class="sub">Événements publiés dont la date tombe dans la période · places confirmées / capacité, ou inscriptions si sans limite</p></div></div>
     {% if d.participations.nb %}
     <dl class="stats-chiffres stats-chiffres-forts">
-      <div><dt><i style="--c:#9333EA"></i>Taux de remplissage</dt><dd>{% if d.participations.taux is not None %}{{ d.participations.taux }} %{% else %}—{% endif %}</dd>
+      <div><dt><i style="--c:#5B3B8C"></i>Taux de remplissage</dt><dd>{% if d.participations.taux is not None %}{{ d.participations.taux }} %{% else %}—{% endif %}</dd>
         <small>{% if d.participations.capacite %}{{ d.participations.confirmees_limites }} / {{ d.participations.capacite }} places{% else %}aucun événement à places limitées{% endif %}</small></div>
       <div><dt>Inscriptions confirmées</dt><dd>{{ d.participations.confirmees }}</dd>
         <small>sur {{ d.participations.nb }} événement{{ d.participations.nb|pluralize }}{% if d.participations.nb_illimites %}, dont {{ d.participations.confirmees_illimites }} sans limite{% endif %}</small></div>
@@ -208,7 +200,6 @@
   </section>
 </div>
 
-{# ============ Contenus populaires (US-53, maquette p. 13) ============ #}
 <h2 class="stats-section">Contenus populaires</h2>
 <div class="stats-grid stats-grid-1-1">
   {% for bloc in tops %}
@@ -232,7 +223,6 @@
   {% endfor %}
 </div>
 
-{# ============ Définitions (rapport imprimé / PDF uniquement) ============ #}
 <section class="stats-definitions print-only">
   <h2 class="stats-section">Définitions</h2>
   <dl>
@@ -249,7 +239,6 @@
   {% if d.debut_journal %}<p class="stats-explication">Journal d'activité tenu depuis le {{ d.debut_journal|date:"d/m/Y" }}.</p>{% endif %}
 </section>
 
-{# ============ Historique des rapports (maquette p. 13) ============ #}
 <div class="stats-rapports-head no-print">
   <div>
     <h3>Rapports</h3>

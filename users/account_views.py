@@ -18,6 +18,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
+from profils.models import ETATS_FICHE, etat_fiche
+
 from .account_actions import ACTION_LABELS, available_actions, exclude_self, run_account_action
 from .account_forms import AccountCreateForm, AccountPasswordForm, AccountUpdateForm
 from .models import User
@@ -55,11 +57,13 @@ def _selected_users(request):
 def _list_params(request):
     """Paramètres de l'URL ; toute valeur inconnue est ignorée."""
     role, statut = request.GET.get("role", ""), request.GET.get("statut", "")
+    fiche = request.GET.get("fiche", "")
     tri = request.GET.get("tri", TRI_DEFAUT)
     return {
         "q": request.GET.get("q", "").replace("\x00", "").strip()[:Q_MAX],
         "role": role if role in User.Role.values else "",
         "statut": statut if statut in User.Statut.values else "",
+        "fiche": fiche if fiche in dict(ETATS_FICHE) else "",
         "tri": tri if tri.removeprefix("-") in TRIS else TRI_DEFAUT,
     }
 
@@ -72,6 +76,8 @@ def _filtered_users(params):
         users = users.filter(role=params["role"])
     if params["statut"]:
         users = users.filter(statut=params["statut"])
+    if params["fiche"]:
+        users = users.filter(role=User.Role.UTILISATEUR)
     prefix = "-" if params["tri"].startswith("-") else ""
     return users.order_by(*[prefix + f for f in TRIS[params["tri"].removeprefix("-")]], "pk")
 
@@ -81,7 +87,13 @@ def user_list(request):
     if request.method == "POST":
         return _bulk_action(request)
     params = _list_params(request)
-    page = Paginator(_filtered_users(params), settings.COMPTES_PAR_PAGE).get_page(request.GET.get("page"))
+    comptes = _filtered_users(params).select_related("fiche_profil")
+    if params["fiche"]:
+        comptes = [c for c in comptes if etat_fiche(getattr(c, "fiche_profil", None)) == params["fiche"]]
+    page = Paginator(comptes, settings.COMPTES_PAR_PAGE).get_page(request.GET.get("page"))
+    for compte in page:
+        compte.fiche = getattr(compte, "fiche_profil", None)
+        compte.etat_fiche = etat_fiche(compte.fiche)
     current, desc = params["tri"].removeprefix("-"), params["tri"].startswith("-")
     columns = [{
         "label": label,
@@ -91,8 +103,9 @@ def user_list(request):
     } for key, label in COLONNES]
     return render(request, "users/user_list.html", {
         "page": page, "params": params, "columns": columns, "total": User.objects.count(),
-        "q_max": Q_MAX, "filtered": bool(params["q"] or params["role"] or params["statut"]),
+        "q_max": Q_MAX, "filtered": bool(params["q"] or params["role"] or params["statut"] or params["fiche"]),
         "roles": User.Role.choices, "statuts": User.Statut.choices, "actions": ACTION_LABELS.items(),
+        "etats_fiche": ETATS_FICHE,
     })
 
 

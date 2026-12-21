@@ -10,8 +10,9 @@
   flex: 0 0 auto;
   width: 1.5rem;
   height: 1.5rem;
-  border: .2rem solid currentColor;
-  border-right-color: transparent;
+  border: .2rem solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  border-right-color: var(--cachet, #A3302A);
   border-radius: 50%;
   animation: dochub-spinner-rotate .8s linear infinite;
 }

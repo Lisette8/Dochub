@@ -149,7 +149,7 @@ def export_csv(request):
     response.write("\ufeff")  # BOM : accents corrects dans Excel
     w = csv.writer(response, delimiter=";")
 
-    w.writerow(["Statistiques DocHub", f"du {debut:%d/%m/%Y} au {fin:%d/%m/%Y}"])
+    w.writerow(["Statistiques Insight Hub", f"du {debut:%d/%m/%Y} au {fin:%d/%m/%Y}"])
     w.writerow([])
     w.writerow(["Comparée à", f"du {d['debut_precedent']:%d/%m/%Y} au {d['fin_precedent']:%d/%m/%Y}"])
     w.writerow([])

@@ -33,10 +33,10 @@ def send_activation_email(request, user):
     """Envoie à l'utilisateur le lien (à usage unique) pour choisir son mot de passe.
     Renvoie False si l'e-mail n'a pas pu partir."""
     return envoyer_email(
-        "Activez votre compte DocHub",
+        "Activez votre compte Insight Hub",
         (
             f"Bonjour {user.first_name},\n\n"
-            "Un administrateur vous a créé un compte DocHub "
+            "Un administrateur vous a créé un compte Insight Hub "
             f"(rôle : {user.get_role_display()}).\n"
             "Pour choisir votre mot de passe et activer votre compte, ouvrez ce lien :\n\n"
             f"{activation_link(request, user)}\n\n"

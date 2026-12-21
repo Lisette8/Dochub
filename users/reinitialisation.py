@@ -51,7 +51,7 @@ def envoyer_code(email):
         expire_le=timezone.now() + timedelta(minutes=settings.CODE_REINIT_MINUTES),
     )
     envoyer_email(
-        "Votre code DocHub pour changer de mot de passe",
+        "Votre code Insight Hub pour changer de mot de passe",
         (
             f"Bonjour {user.first_name},\n\n"
             "Vous avez demandé à réinitialiser le mot de passe de votre compte DocHub.\n\n"
@@ -87,10 +87,10 @@ def verifier_code(email, code):
 def prevenir_changement(user, quoi, adresse=None):
     """E-mail de sécurité après un changement sensible (mot de passe, adresse e-mail)."""
     envoyer_email(
-        f"Votre {quoi} DocHub a été modifié",
+        f"Votre {quoi} Insight Hub a été modifié",
         (
             f"Bonjour {user.first_name},\n\n"
-            f"Le {quoi} de votre compte DocHub vient d'être modifié.\n"
+            f"Le {quoi} de votre compte Insight Hub vient d'être modifié.\n"
             "Si ce n'est pas vous, contactez immédiatement un administrateur.\n"
         ),
         adresse or user.email,

@@ -461,6 +461,18 @@ class ParticipantsExportTests(BaseEvenementTest):
         self.assertEqual(rep["Content-Type"], "application/pdf")
         self.assertTrue(rep.content.startswith(b"%PDF"))
 
+    def test_impression_participants(self):
+        url = reverse("evenements:imprimer_participants", args=[self.evt.pk])
+        self.connecter(self.alice)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.connecter(self.admin)
+        rep = self.client.get(url)
+        self.assertEqual(rep.status_code, 200)
+        self.assertContains(rep, "alice@dochub.test")
+        self.assertContains(rep, "Atelier Scrum")
+        rep = self.client.get(url + "?presence=presents")
+        self.assertNotContains(rep, "bob@dochub.test")
+
     def test_format_inconnu(self):
         self.connecter(self.admin)
         rep = self.client.get(reverse("evenements:export_participants", args=[self.evt.pk, "xls"]))
@@ -925,7 +937,12 @@ class ListeAttenteTests(BaseEvenementTest):
         self.client.force_login(b)
         rep = self.client.get(reverse("evenements:detail", args=[evt.pk]))
         self.assertContains(rep, "Rejoindre la liste d")
-        self.client.post(reverse("evenements:inscription", args=[evt.pk]))
+        toast = self.client.post(reverse("evenements:inscription", args=[evt.pk]), follow=True)
+        self.assertContains(toast, 'class="ih-toast info notif"')
+        self.assertContains(toast, "1re sur la liste d&#x27;attente")
+        self.assertContains(toast, f'href="{reverse("evenements:notifications")}">Mes notifications</a>')
+        self.assertContains(toast, "js/toasts.js")
+        self.assertContains(self.client.get(reverse("evenements:notifications")), "Liste d")
         rep = self.client.get(reverse("evenements:detail", args=[evt.pk]))
         self.assertContains(rep, "Liste d'attente · 1re")
         svc.desinscrire(evt.pk, a)

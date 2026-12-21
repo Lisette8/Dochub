@@ -28,8 +28,8 @@ from .services import send_activation_email
 # DocHub gère les droits par rôle (Utilisateur / Administrateur), pas par groupes.
 admin.site.unregister(Group)
 
-admin.site.site_header = "DocHub — Administration"
-admin.site.site_title = "DocHub"
+admin.site.site_header = "Insight Hub — Administration"
+admin.site.site_title = "Insight Hub"
 admin.site.index_title = "Gestion de la plateforme"
 
 

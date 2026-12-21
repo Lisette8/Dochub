@@ -1,45 +1,84 @@
-
 {% extends "base.html" %}
 {% load evenements_extras %}
-{% block title %}Notifications — Événements — DocHub{% endblock %}
+{% block title %}Notifications — Événements — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_evenements %}active{% endblock %}
 
 {% block content %}
 <div class="ev-page">
-  <div class="page-head">
+  <header class="ev-ph">
     <div>
-      <h1>Notifications</h1>
+      <div class="ev-kick">Mon carnet d'événements</div>
+      <h1>Les <em>notifications</em></h1>
     </div>
-    {% if nb_non_lues %}
-      <form method="post" action="{% url 'evenements:notifications_tout_lire' %}">
-        {% csrf_token %}
-        <button type="submit" class="btn secondary">{% include "partials/icon.html" with name="check" %} Tout marquer comme lu</button>
-      </form>
-    {% endif %}
+  </header>
+
+  <div class="ev-classeur">
+    {% include "evenements/_onglets.html" with onglet="notifications" %}
+    <div class="ev-feuille">
+      <div class="ev-grille large-droite">
+        <div class="ev-col">
+          <div class="ev-notifs-barre">
+            <div class="ev-puces-onglets" role="tablist" aria-label="Filtrer les notifications" data-ev-onglets hidden>
+              <button type="button" role="tab" id="tab-toutes" aria-controls="panneau-toutes" aria-selected="true">Toutes <span class="ev-nb">{{ notifications|length }}</span></button>
+              <button type="button" role="tab" id="tab-non-lues" aria-controls="panneau-non-lues" aria-selected="false">Non lues <span class="ev-nb">{{ nb_non_lues }}</span></button>
+            </div>
+            {% if nb_non_lues %}
+              <form method="post" action="{% url 'evenements:notifications_tout_lire' %}">
+                {% csrf_token %}
+                <button type="submit" class="ev-btn secondaire petit">{% include "partials/icon.html" with name="check" %} Tout marquer comme lu</button>
+              </form>
+            {% endif %}
+          </div>
+
+          {% for panneau in "toutes non-lues"|split_mots %}
+            <section class="ev-panneau ev-notifs-registre" id="panneau-{{ panneau }}" role="tabpanel" aria-labelledby="tab-{{ panneau }}"{% if panneau == "non-lues" %} hidden{% endif %}>
+              <h2 class="ev-panneau-titre">{% if panneau == "toutes" %}Toutes les notifications{% else %}Non lues{% endif %}</h2>
+              {% for n in notifications %}
+                {% if panneau == "toutes" or not n.lue %}
+                  {% ifchanged %}<div class="ev-notifs-jour">{{ n.created_at|jour_relatif }}</div>{% endifchanged %}
+                  <form method="post" action="{% url 'evenements:notification_ouvrir' n.pk %}" class="ev-notif{% if n.lue %} lue{% else %} non-lue{% endif %} t-{{ n.type|lower }}">
+                    {% csrf_token %}
+                    <button type="submit" class="ev-notif-btn">
+                      <span class="ev-notif-icone {{ n|ton_notification }}" aria-hidden="true">{% include "partials/icon.html" with name=n|icone_notification %}</span>
+                      <span class="ev-notif-corps">
+                        <span class="ev-notif-titre">{{ n.titre }}</span>
+                        <span class="ev-notif-message">{{ n.message|linebreaksbr }}</span>
+                      </span>
+                      <span class="ev-notif-heure">{{ n.created_at|heure_ou_jour }}</span>
+                      {% if not n.lue %}<span class="ev-notif-point" aria-label="Non lue"></span>{% endif %}
+                    </button>
+                  </form>
+                {% endif %}
+              {% empty %}
+                <div class="ev-vide">{% include "partials/icon.html" with name="bell" %}<p>Aucune notification.</p></div>
+              {% endfor %}
+              {% if panneau == "non-lues" and not nb_non_lues and notifications %}<div class="ev-vide">{% include "partials/icon.html" with name="check" %}<p>Tout est lu.</p></div>{% endif %}
+            </section>
+          {% endfor %}
+        </div>
+
+        <aside class="ev-col" aria-label="Prochains rappels">
+          <section class="ev-carte ev-carte-mini">
+            <h2 class="ev-kick">Prochains rappels</h2>
+            {% for p in prochains_rappels %}
+              <a class="ev-ligne-date" href="{% url 'evenements:detail' p.evenement.pk %}">
+                {% include "evenements/_ephemeride.html" with date=p.evenement.date_evenement petit=True %}
+                <span><strong>{{ p.evenement.titre }}</strong><small>{% if not p.rappel_j1_envoye %}Rappel la veille · {{ p.evenement|rappel_j1|date:"D j · H:i" }}{% elif not p.rappel_h2_envoye %}Rappel 2 h avant · {{ p.evenement|rappel_h2|date:"D j · H:i" }}{% else %}Rappels envoyés{% endif %}</small></span>
+              </a>
+            {% empty %}
+              <p class="ev-muted">Aucun rappel programmé.</p>
+            {% endfor %}
+          </section>
+          {% if user.email %}
+            <section class="ev-carte ev-carte-mini ev-copie-mail">
+              <span class="ev-tuile-ic">{% include "partials/icon.html" with name="send" %}</span>
+              <div><strong>Copie par e-mail</strong><small>{{ user.email }}</small></div>
+            </section>
+          {% endif %}
+        </aside>
+      </div>
+    </div>
   </div>
-
-  {% include "evenements/_onglets.html" with onglet="notifications" %}
-
-  <section class="card ev-hover ev-notifs">
-    <h2>{% if nb_non_lues %}{{ nb_non_lues }} non lue{{ nb_non_lues|pluralize }}{% else %}Tout est lu{% endif %}</h2>
-
-    {% for n in notifications %}
-      <form method="post" action="{% url 'evenements:notification_ouvrir' n.pk %}" class="ev-notif{% if not n.lue %} non-lue{% endif %} t-{{ n.type|lower }}">
-        {% csrf_token %}
-        <button type="submit" class="ev-notif-btn">
-          <span class="ev-notif-icone">{% include "partials/icon.html" with name=n|icone_notification %}</span>
-          <span class="ev-notif-corps">
-            <span class="ev-notif-titre">{{ n.titre }}</span>
-            <span class="ev-notif-message">{{ n.message|linebreaksbr }}</span>
-            <span class="ev-notif-date">{{ n.get_type_display }} · {{ n.created_at|timesince }}</span>
-          </span>
-          {% if not n.lue %}<span class="ev-notif-point" aria-label="Non lue"></span>{% endif %}
-        </button>
-      </form>
-    {% empty %}
-      <p class="ev-empty">Aucune notification.</p>
-    {% endfor %}
-  </section>
 </div>
 {% endblock %}

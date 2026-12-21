@@ -1,0 +1,9 @@
+<div class="pf-formset" data-formset="{{ formset.prefix }}">
+  {{ formset.management_form }}
+  {% for e in formset.non_form_errors %}<div class="alert" role="alert">{{ e }}</div>{% endfor %}
+  <div class="pf-lignes" data-lignes>
+    {% for f in formset %}{% include gabarit with f=f %}{% endfor %}
+  </div>
+  <template data-modele>{% include gabarit with f=formset.empty_form %}</template>
+  <button type="button" class="btn secondary sm pf-ajouter" data-ajouter>{% include "partials/icon.html" with name="plus" %} {{ ajouter }}</button>
+</div>

@@ -27,3 +27,5 @@ db.sqlite3-journal
 # Médias et fichiers statiques Django
 media/
 staticfiles/
+
+.modeles_ia/

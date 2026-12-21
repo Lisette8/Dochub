@@ -1,3 +1,17 @@
-{% if messages %}
-  {% for m in messages %}<div class="alert {{ m.tags }}" role="status">{{ m }}</div>{% endfor %}
+{% load static %}{% if messages %}
+<div class="ih-toasts" id="ih-toasts">
+  {% for m in messages %}
+  <div class="ih-toast {{ m.level_tag|default:'info' }}{% if 'notif' in m.extra_tags %} notif{% endif %}" role="{% if m.level_tag == 'error' %}alert{% else %}status{% endif %}">
+    <span class="ih-toast-icone">{% if 'notif' in m.extra_tags %}{% include "partials/icon.html" with name="bell" %}{% elif m.level_tag == "success" %}{% include "partials/icon.html" with name="check" %}{% elif m.level_tag == "error" or m.level_tag == "warning" %}{% include "partials/icon.html" with name="alert" %}{% else %}{% include "partials/icon.html" with name="info" %}{% endif %}</span>
+    <div class="ih-toast-corps">
+      <strong>{% if 'notif' in m.extra_tags %}Notification{% elif m.level_tag == "success" %}C'est fait{% elif m.level_tag == "error" %}Action impossible{% elif m.level_tag == "warning" %}Attention{% else %}Information{% endif %}</strong>
+      <p>{{ m }}</p>
+      {% if 'notif' in m.extra_tags and user.is_authenticated %}<a href="{% url 'evenements:notifications' %}">Mes notifications</a>{% endif %}
+    </div>
+    <button type="button" class="ih-toast-fermer" aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</button>
+    <span class="ih-toast-temps" aria-hidden="true"><i></i></span>
+  </div>
+  {% endfor %}
+</div>
+<script src="{% static 'js/toasts.js' %}?v=1"></script>
 {% endif %}

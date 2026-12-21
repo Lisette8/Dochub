@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Gestion des actualités — DocHub{% endblock %}
+{% block title %}Gestion des actualités — Insight Hub{% endblock %}
 {% block nav_actualites_admin %}active{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -60,7 +60,7 @@
             <a href="{% url 'actualites:gestion_modifier' a.pk %}"><strong>{{ a.titre }}</strong></a>
             {% if a.epinglee %}<span class="badge ok" style="margin-left:6px;">Épinglée</span>{% endif %}
           </td>
-          <td><span class="badge">{{ a.get_categorie_display }}</span></td>
+          <td><span class="badge actu-cat-{{ a.categorie|lower }}">{{ a.get_categorie_display }}</span></td>
           <td><span class="badge {% if a.statut == 'PUBLIE' %}ok{% endif %}">{{ a.get_statut_display }}</span></td>
           <td class="nowrap">{{ a.created_at|date:"d/m/Y" }}</td>
           <td class="nowrap">

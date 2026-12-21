@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Paramètres du compte — DocHub{% endblock %}
+{% block title %}Paramètres du compte — Insight Hub{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -9,7 +9,6 @@
 </div>
 
 <div class="settings-grid">
-  {# ---------------- Profil : photo + nom ---------------- #}
   <section class="card" id="profil">
     <h2>Profil</h2>
     <p class="sub">Votre nom et votre photo sont visibles en haut à droite et dans le menu.</p>
@@ -40,7 +39,6 @@
   </section>
 
   <div class="stack">
-    {# ---------------- Adresse e-mail ---------------- #}
     <section class="card" id="email">
       <h2>Adresse e-mail</h2>
       <p class="sub">Adresse actuelle : <strong>{{ user.email }}</strong>. C'est elle qui sert à vous connecter.</p>
@@ -53,7 +51,6 @@
       </form>
     </section>
 
-    {# ---------------- Mot de passe ---------------- #}
     <section class="card" id="mot-de-passe">
       <h2>Mot de passe</h2>
       <p class="sub">Vous restez connecté après le changement. Un e-mail de confirmation vous est envoyé.</p>
@@ -68,7 +65,6 @@
       </form>
     </section>
 
-    {# ---------------- Double authentification ---------------- #}
     <section class="card" id="double-auth">
       <h2>Double authentification
         {% if user.totp_actif %}<span class="badge ok">Activée</span>{% else %}<span class="badge">Désactivée</span>{% endif %}
@@ -129,7 +125,6 @@
 {% if section %}
 <span id="section-envoyee" data-section="{{ section }}" hidden></span>
 <script>
-  // Après un formulaire refusé, on fait défiler jusqu'à la carte concernée.
   (function () {
     var cartes = { profil: "profil", email: "email", mot_de_passe: "mot-de-passe",
                    double_auth_activer: "double-auth", double_auth_desactiver: "double-auth" };

@@ -20,10 +20,10 @@ from users.models import User
 
 CLOS = [Ticket.Statut.RESOLU, Ticket.Statut.FERME]
 CARTES = {  # statut: (libellé, icône, fond, texte, explication)
-    "OUVERT": ("Ouverts", "support", "#FEE2E2", "#E11D48", "À traiter"),
-    "EN_COURS": ("En cours", "clock", "#FEF3C7", "#D97706", "Pris en charge"),
-    "EN_ATTENTE": ("En attente", "users", "#E0F2FE", "#0284C7", "Réponse du client attendue"),
-    "RESOLU": ("Résolus", "check", "#DCFCE7", "#16A34A", "Problème traité"),
+    "OUVERT": ("Ouverts", "support", "#F5E3DF", "#A3302A", "À traiter"),
+    "EN_COURS": ("En cours", "clock", "#F6EBD3", "#B9781A", "Pris en charge"),
+    "EN_ATTENTE": ("En attente", "users", "#E6E9F7", "#2338A8", "Réponse du client attendue"),
+    "RESOLU": ("Résolus", "check", "#E4EEE4", "#2F6B3A", "Problème traité"),
 }
 # Aucune réponse publique d'un autre que l'auteur du ticket
 SANS_REPONSE = ~Exists(

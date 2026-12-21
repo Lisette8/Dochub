@@ -1,11 +1,18 @@
+from decimal import Decimal
+
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
+
+from users.models import User
 
 from .models import AvisEvenement, Evenement
 
 # Format des champs <input type="datetime-local"> du navigateur
 FORMAT_DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
 PREFIXE_JOUR = "jour_"   # champs radio du programme hybride : jour_2026-12-05 = EN_LIGNE
+FORMATS_COUVERTURE = {"JPEG", "PNG", "WEBP"}
+TAILLE_MAX_COUVERTURE = 5 * 1024 * 1024
 
 
 class EvenementForm(forms.ModelForm):
@@ -28,12 +35,15 @@ class EvenementForm(forms.ModelForm):
     )
     # Champ caché : sert uniquement à afficher les erreurs du programme hybride
     planning_hybride = forms.CharField(required=False, widget=forms.HiddenInput)
+    latitude = forms.FloatField(required=False, min_value=-90, max_value=90, widget=forms.HiddenInput)
+    longitude = forms.FloatField(required=False, min_value=-180, max_value=180, widget=forms.HiddenInput)
 
     class Meta:
         model = Evenement
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
-            "mode", "lieu", "lien_visio", "capacite",
+            "mode", "lieu", "latitude", "longitude", "plateforme_visio", "lien_visio", "capacite", "image_couverture",
+            "co_organisateurs",
         ]
         labels = {
             "titre": "Titre",
@@ -44,8 +54,11 @@ class EvenementForm(forms.ModelForm):
             "date_fin": "Date et heure de fin",
             "mode": "Mode",
             "lieu": "Lieu",
+            "plateforme_visio": "Plateforme",
             "lien_visio": "Lien de visioconférence",
             "capacite": "Capacité (places)",
+            "image_couverture": "Image de couverture",
+            "co_organisateurs": "Co-organisateurs",
         }
         widgets = {
             "titre": forms.TextInput(attrs={
@@ -69,14 +82,23 @@ class EvenementForm(forms.ModelForm):
                 "placeholder": "Ex. : Salle B12, Amphi A…",
                 "maxlength": 255, "autocomplete": "off",
             }),
+            "plateforme_visio": forms.Select(attrs={"class": "ev-visio-plateforme", "aria-label": "Plateforme"}),
             "lien_visio": forms.URLInput(attrs={
-                "placeholder": "https://teams.microsoft.com/…", "autocomplete": "off",
+                "placeholder": "https://…", "autocomplete": "off",
             }),
-            "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Nombre de places"}),
+            "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
+            "co_organisateurs": forms.CheckboxSelectMultiple,
+            "image_couverture": forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, utilisateur=None, **kwargs):
         super().__init__(*args, **kwargs)
+        createur = self.instance.cree_par if self.instance.pk else utilisateur
+        admins = User.objects.filter(role=User.Role.ADMIN, is_active=True)
+        if createur is not None:
+            admins = admins.exclude(pk=createur.pk)
+        self.fields["co_organisateurs"].queryset = admins.order_by("first_name", "last_name", "email")
+        self.fields["co_organisateurs"].required = False
         # Statut au moment de l'ouverture du formulaire (avant que la vue ne le change)
         self.statut_initial = self.instance.statut if self.instance.pk else None
 
@@ -87,8 +109,9 @@ class EvenementForm(forms.ModelForm):
         # Rien n'est obligatoire au niveau du formulaire, sauf le titre et les choix :
         # les champs obligatoires pour PUBLIER sont vérifiés par le modèle.
         for nom in ("categorie_autre", "description", "date_evenement", "date_fin",
-                    "lieu", "lien_visio", "capacite"):
+                    "lieu", "plateforme_visio", "lien_visio", "capacite"):
             self.fields[nom].required = False
+        self.fields["plateforme_visio"].choices = [("", "Plateforme")] + list(Evenement.PlateformeVisio.choices)
 
         # Événement existant publié / annulé sans capacité = capacité illimitée
         if (self.instance.pk and self.instance.capacite is None
@@ -142,11 +165,28 @@ class EvenementForm(forms.ModelForm):
             raise forms.ValidationError("La date de fin ne peut pas être dans le passé.")
         return date_fin
 
+    def clean_image_couverture(self):
+        image = self.cleaned_data.get("image_couverture")
+        if not isinstance(image, UploadedFile):
+            return image
+        if image.size > TAILLE_MAX_COUVERTURE:
+            raise forms.ValidationError("L'image ne doit pas dépasser 5 Mo.")
+        format_image = getattr(getattr(image, "image", None), "format", None)
+        if format_image not in FORMATS_COUVERTURE:
+            raise forms.ValidationError("Formats acceptés : JPG, PNG ou WebP.")
+        return image
+
     def clean_capacite(self):
         capacite = self.cleaned_data.get("capacite")
         if capacite is not None and capacite < 1:
             raise forms.ValidationError("La capacité doit être d'au moins 1 place.")
         return capacite
+
+    @staticmethod
+    def _position_modifiee(ancienne, nouvelle):
+        if ancienne is None or nouvelle is None:
+            return (ancienne is None) != (nouvelle is None)
+        return abs(float(ancienne) - nouvelle) > 1e-6
 
     def clean(self):
         cleaned = super().clean()
@@ -170,6 +210,20 @@ class EvenementForm(forms.ModelForm):
 
         # Programme hybride : contrôlé et nettoyé ensuite par Evenement.clean()
         self.instance.planning_hybride = self._planning_soumis()
+
+        latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
+        sans_lieu = not cleaned.get("lieu") or cleaned.get("mode") == Evenement.Mode.EN_LIGNE
+        ancien = self.instance if self.instance.pk else None
+        position_perimee = (
+            ancien is not None and cleaned.get("lieu") != ancien.lieu
+            and not self._position_modifiee(ancien.latitude, latitude)
+            and not self._position_modifiee(ancien.longitude, longitude)
+        )
+        if sans_lieu or position_perimee or latitude is None or longitude is None:
+            cleaned["latitude"] = cleaned["longitude"] = None
+        else:
+            cleaned["latitude"] = Decimal(str(round(latitude, 6)))
+            cleaned["longitude"] = Decimal(str(round(longitude, 6)))
         return cleaned
 
 
