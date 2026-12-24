@@ -43,7 +43,8 @@ class EvenementForm(forms.ModelForm):
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
             "mode", "lieu", "latitude", "longitude", "plateforme_visio", "lien_visio", "capacite", "image_couverture",
-            "co_organisateurs",
+            "co_organisateurs", "domaine", "competences_visees", "niveau_requis", "public_cible",
+            "objectifs", "prerequis",
         ]
         labels = {
             "titre": "Titre",
@@ -59,6 +60,12 @@ class EvenementForm(forms.ModelForm):
             "capacite": "Capacité (places)",
             "image_couverture": "Image de couverture",
             "co_organisateurs": "Co-organisateurs",
+            "domaine": "Domaine",
+            "competences_visees": "Compétences recherchées",
+            "niveau_requis": "Niveau requis",
+            "public_cible": "Public cible",
+            "objectifs": "Objectifs",
+            "prerequis": "Prérequis",
         }
         widgets = {
             "titre": forms.TextInput(attrs={
@@ -89,6 +96,14 @@ class EvenementForm(forms.ModelForm):
             "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
             "co_organisateurs": forms.CheckboxSelectMultiple,
             "image_couverture": forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+            "domaine": forms.TextInput(attrs={"placeholder": "Ex. : Cybersécurité", "maxlength": 120, "autocomplete": "off"}),
+            "competences_visees": forms.TextInput(attrs={
+                "placeholder": "Ex. : réseaux, Linux, analyse de vulnérabilités", "maxlength": 500, "autocomplete": "off",
+            }),
+            "niveau_requis": forms.Select,
+            "public_cible": forms.TextInput(attrs={"placeholder": "Ex. : étudiants, développeurs, curieux", "maxlength": 255}),
+            "objectifs": forms.Textarea(attrs={"rows": 3, "placeholder": "Ex. : sécuriser une application web en équipe"}),
+            "prerequis": forms.Textarea(attrs={"rows": 2, "placeholder": "Ex. : un ordinateur portable"}),
         }
 
     def __init__(self, *args, utilisateur=None, **kwargs):
@@ -109,8 +124,10 @@ class EvenementForm(forms.ModelForm):
         # Rien n'est obligatoire au niveau du formulaire, sauf le titre et les choix :
         # les champs obligatoires pour PUBLIER sont vérifiés par le modèle.
         for nom in ("categorie_autre", "description", "date_evenement", "date_fin",
-                    "lieu", "plateforme_visio", "lien_visio", "capacite"):
+                    "lieu", "plateforme_visio", "lien_visio", "capacite", "domaine", "competences_visees",
+                    "niveau_requis", "public_cible", "objectifs", "prerequis"):
             self.fields[nom].required = False
+        self.fields["niveau_requis"].choices = [("", "Non précisé")] + list(Evenement.Niveau.choices)
         self.fields["plateforme_visio"].choices = [("", "Plateforme")] + list(Evenement.PlateformeVisio.choices)
 
         # Événement existant publié / annulé sans capacité = capacité illimitée

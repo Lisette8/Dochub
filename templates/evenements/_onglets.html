@@ -11,5 +11,6 @@
   <a href="{% url 'evenements:notifications' %}"{% if onglet == 'notifications' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="bell" %}Notifications{% if nb_non_lues %}<span class="ev-compte" aria-label="{{ nb_non_lues }} non lue{{ nb_non_lues|pluralize }}">{{ nb_non_lues }}</span>{% endif %}</a>
   {% if user.is_admin %}
     <a href="{% url 'evenements:gestion' %}"{% if onglet == 'gestion' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="edit" %}Gestion</a>
+    <a href="{% url 'detecteur:revue' %}"{% if onglet == 'revue' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="shield" %}Inscriptions</a>
   {% endif %}
 </nav>

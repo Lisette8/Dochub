@@ -63,6 +63,12 @@ class Evenement(models.Model):
         EN_LIGNE = "EN_LIGNE", "En ligne"
         HYBRIDE = "HYBRIDE", "Hybride"
 
+    class Niveau(models.TextChoices):
+        TOUS = "TOUS", "Tous niveaux"
+        DEBUTANT = "DEBUTANT", "Débutant"
+        INTERMEDIAIRE = "INTERMEDIAIRE", "Intermédiaire"
+        AVANCE = "AVANCE", "Avancé"
+
     # Mode d'une journée d'un événement hybride : présentiel OU en ligne
     MODES_JOUR = {
         "PRESENTIEL": "Présentiel",
@@ -72,6 +78,12 @@ class Evenement(models.Model):
 
     titre = models.CharField("titre", max_length=200)
     description = models.TextField("description", blank=True)
+    domaine = models.CharField("domaine", max_length=120, blank=True)
+    objectifs = models.TextField("objectifs", blank=True)
+    competences_visees = models.CharField("compétences recherchées", max_length=500, blank=True)
+    niveau_requis = models.CharField("niveau requis", max_length=15, choices=Niveau.choices, blank=True)
+    public_cible = models.CharField("public cible", max_length=255, blank=True)
+    prerequis = models.TextField("prérequis", blank=True)
     categorie = models.CharField(
         "catégorie", max_length=20, choices=Categorie.choices, default=Categorie.AUTRE
     )
@@ -706,6 +718,7 @@ class Notification(models.Model):
         PLACE_EXPIREE = "PLACE_EXPIREE", "Proposition expirée"
         AVIS_DEMANDE = "AVIS_DEMANDE", "Donnez votre avis"
         COLLABORATION = "COLLABORATION", "Co-organisation"
+        PRECISIONS = "PRECISIONS", "Précisions demandées"
 
     destinataire = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -8,6 +8,8 @@ from django.urls import reverse
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
+from notifications.service import noter
+
 from . import double_auth
 from .compte_forms import (
     CODE_LONGUEUR, ActivationDoubleAuthForm, DemandeCodeForm, DesactivationDoubleAuthForm, EmailForm, MotDePasseForm,
@@ -172,6 +174,7 @@ def code_reinitialisation(request):
             user.save()
             del request.session[SESSION_EMAIL]
             prevenir_changement(user, "mot de passe")
+            noter(user, "Votre mot de passe a été réinitialisé avec le code reçu par e-mail.", reverse("users:parametres"))
             messages.success(request, "Mot de passe modifié. Vous pouvez maintenant vous connecter.")
             return redirect("users:login")
     return render(request, "users/code_reinitialisation.html", {

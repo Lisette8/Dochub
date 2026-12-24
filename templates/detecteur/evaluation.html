@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% load evenements_extras %}
+{% block title %}Évaluation — {{ candidat.get_full_name|default:candidat.email }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'evenements:gestion' %}">Gestion</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'evenements:participants' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
+    <span aria-current="page">Évaluation</span>
+  </nav>
+
+  <header class="ev-ph dt-entete">
+    <div class="dt-entete-gauche">
+      <span class="ev-avatar grand" aria-hidden="true">{{ candidat|initiales }}</span>
+      <div>
+        <div class="ev-kick">{{ evenement.titre }} · {{ evenement.date_evenement|date_courte }}</div>
+        <h1>{% if existante %}Rectifier l'<em>évaluation</em>{% else %}Évaluer la <em>participation</em>{% endif %}</h1>
+        <p class="ev-ph-sous">{{ candidat.get_full_name|default:candidat.email }} <span class="dt-etat ok">Présence confirmée</span></p>
+      </div>
+    </div>
+  </header>
+
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="ev-grille large-droite">
+      <div class="ev-col">
+        <section class="ev-carte" aria-labelledby="criteres-titre">
+          <h2 id="criteres-titre">Critères factuels</h2>
+          {% for champ in form %}
+            {% if champ.name == "respect_reglement" or champ.name == "respect_consignes" or champ.name == "participation_activites" or champ.name == "contribution_collective" %}
+              <fieldset class="dt-critere-ligne{% if champ.errors %} has-error{% endif %}">
+                <legend>{{ champ.label|capfirst }}</legend>
+                <div class="dt-segments">
+                  {% for choix in champ %}<label class="dt-segment {{ choix.data.value|lower }}">{{ choix.tag }}<span>{{ choix.choice_label }}</span></label>{% endfor %}
+                </div>
+                {% for e in champ.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+              </fieldset>
+            {% endif %}
+          {% endfor %}
+        </section>
+
+        <section class="ev-carte" aria-labelledby="incident-titre">
+          <h2 id="incident-titre">Incident et contexte</h2>
+          <label class="ev-interrupteur" for="{{ form.incident_documente.id_for_label }}">{{ form.incident_documente }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> Incident documenté</label>
+          <div class="ev-champ{% if form.incident_description.errors %} has-error{% endif %}" id="dt-incident-bloc">
+            <label for="{{ form.incident_description.id_for_label }}">Description des faits</label>
+            {{ form.incident_description }}
+            {% for e in form.incident_description.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="ev-champ">
+            <label for="{{ form.commentaire.id_for_label }}">Commentaire</label>
+            {{ form.commentaire }}
+          </div>
+          {% if existante %}
+            <div class="ev-champ{% if form.motif_rectification.errors %} has-error{% endif %}">
+              <label for="{{ form.motif_rectification.id_for_label }}">Motif de la rectification<span class="ev-requis" aria-hidden="true">*</span></label>
+              {{ form.motif_rectification }}
+              {% for e in form.motif_rectification.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+            </div>
+          {% endif %}
+        </section>
+
+        <div class="ev-form-actions">
+          <a class="ev-btn secondaire" href="{% url 'evenements:participants' evenement.pk %}">Fermer</a>
+          <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} {% if existante %}Enregistrer la rectification{% else %}Enregistrer l'évaluation{% endif %}</button>
+        </div>
+      </div>
+
+      <div class="ev-col">
+        {% if existante %}
+          <section class="ev-carte ev-carte-mini" aria-labelledby="histo-titre">
+            <h2 class="ev-kick" id="histo-titre">Historique · version {{ existante.version }}</h2>
+            <div class="dt-journal">
+              <span class="ev-cellule-mono">{{ existante.cree_le|date:"d/m/Y H:i" }}</span>
+              <span><b>Création</b>{% if existante.auteur %} · {{ existante.auteur.get_full_name|default:existante.auteur.email }}{% endif %}</span>
+            </div>
+            {% for r in rectifications %}
+              <div class="dt-journal">
+                <span class="ev-cellule-mono">{{ r.cree_le|date:"d/m/Y H:i" }}</span>
+                <span><b>Rectification</b>{% if r.auteur %} · {{ r.auteur.get_full_name|default:r.auteur.email }}{% endif %}<small>{{ r.champs_modifies|join:", "|default:"Aucun champ modifié" }} — {{ r.motif }}</small></span>
+              </div>
+            {% endfor %}
+          </section>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+  (function () {
+    var caseIncident = document.getElementById("{{ form.incident_documente.id_for_label }}");
+    var bloc = document.getElementById("dt-incident-bloc");
+    if (!caseIncident || !bloc) return;
+    function maj() { bloc.hidden = !caseIncident.checked; }
+    caseIncident.addEventListener("change", maj);
+    maj();
+  })();
+</script>
+{% endblock %}

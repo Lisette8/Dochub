@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load evenements_extras %}
 {% block title %}{{ evenement.titre }} — Événements — Insight Hub{% endblock %}
-{% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% endblock %}
 {% block nav_evenements %}active{% endblock %}
 
 {% block content %}
@@ -224,7 +224,12 @@
         {% else %}
           {% include "evenements/_inscription.html" with disposition="colonne" %}
         {% endif %}
+        {% if not user.is_admin and evenement.est_publie and evenement.est_a_venir %}
+          <p class="dt-mention-fiche">{% include "partials/icon.html" with name="shield" %}<span>Votre fiche profil sert à préparer votre inscription et reste réservée aux organisateurs.{% if fiche_profil_vide %} <a href="{% url 'profils:fiche' %}">Compléter ma fiche</a>{% endif %}</span></p>
+        {% endif %}
       </section>
+
+      {% include "detecteur/_question.html" %}
 
       {% if evenement.date_evenement and evenement.est_publie and not evenement.est_termine %}
         <section class="ev-carte ev-carte-mini" aria-labelledby="agenda-titre">

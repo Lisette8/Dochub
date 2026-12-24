@@ -1,0 +1,32 @@
+{% load static %}
+<details class="notif-menu" id="notif-menu" data-lues-url="{% url 'notifications:marquer_lues' %}">
+  <summary class="icon-btn bell" aria-label="Notifications{% if notifications_non_lues %} ({{ notifications_non_lues }} non lues){% endif %}" title="Notifications">
+    {% include "partials/icon.html" with name="bell" %}
+    {% if notifications_non_lues %}<span class="notif-badge">{% if notifications_non_lues > 9 %}9+{% else %}{{ notifications_non_lues }}{% endif %}</span>{% endif %}
+  </summary>
+  <div class="notif-panel" role="region" aria-label="Notifications">
+    <div class="notif-head">
+      <strong>Notifications</strong>
+      <span class="notif-compte" data-notif-compte>{{ notifications_total }}</span>
+    </div>
+    <ul class="notif-liste" data-notif-liste>
+      {% for n in notifications_recentes %}
+        <li class="notif-item {{ n.niveau|lower }}{% if not n.lue %} nouvelle{% endif %}">
+          <span class="notif-puce" aria-hidden="true">{% if n.niveau == "EVENEMENT" %}{% include "partials/icon.html" with name="calendar" %}{% elif n.niveau == "INFO" %}{% include "partials/icon.html" with name="info" %}{% else %}{% include "partials/icon.html" with name="check" %}{% endif %}</span>
+          <div class="notif-corps">
+            {% if n.lien %}<a href="{{ n.lien }}">{{ n.titre }}</a>{% else %}<span>{{ n.titre }}</span>{% endif %}
+            <time datetime="{{ n.cree_le|date:'c' }}">{{ n.cree_le|date:"d/m/Y · H:i" }}</time>
+          </div>
+          <form method="post" action="{% url 'notifications:supprimer' n.pk %}" class="notif-supprimer" data-notif-supprimer>
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" aria-label="Supprimer la notification « {{ n.titre }} »" title="Supprimer">{% include "partials/icon.html" with name="x" %}</button>
+          </form>
+        </li>
+      {% empty %}
+        <li class="notif-vide">Aucune notification.</li>
+      {% endfor %}
+    </ul>
+  </div>
+</details>
+<script src="{% static 'js/notifications.js' %}?v=1" defer></script>

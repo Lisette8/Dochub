@@ -62,6 +62,8 @@ INSTALLED_APPS = [
     # Modules DocHub
     'users',
     'profils',
+    'detecteur',
+    'notifications',
 ]
 
 MIDDLEWARE = [
@@ -73,6 +75,7 @@ MIDDLEWARE = [
     'statistiques.middleware.ActiviteMiddleware',
     'users.middleware.NoCacheForAuthenticatedMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'notifications.middleware.NotificationsMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -90,6 +93,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'notifications.context_processors.notifications',
             ],
         },
     },
@@ -237,6 +241,14 @@ EVENEMENTS_IA_MODELE = env(
 )
 EVENEMENTS_IA_CACHE = env("EVENEMENTS_IA_CACHE", default=str(BASE_DIR / ".modeles_ia"))
 EVENEMENTS_IA_SEUIL = env.float("EVENEMENTS_IA_SEUIL", default=0.35)
+DETECTEUR_ASYNCHRONE = env.bool("DETECTEUR_ASYNCHRONE", default=True) and sys.argv[1:2] != ["test"]
+DETECTEUR_PROXY_DE_CONFIANCE = env.bool("DETECTEUR_PROXY_DE_CONFIANCE", default=False)
+DETECTEUR_REGLES = {
+    "rafale": {"fenetre": env.int("DETECTEUR_RAFALE_FENETRE", default=60), "seuil": env.int("DETECTEUR_RAFALE_SEUIL", default=5)},
+    "volume": {"fenetre": env.int("DETECTEUR_VOLUME_FENETRE", default=600), "seuil": env.int("DETECTEUR_VOLUME_SEUIL", default=20)},
+    "echecs": {"fenetre": env.int("DETECTEUR_ECHECS_FENETRE", default=300), "seuil": env.int("DETECTEUR_ECHECS_SEUIL", default=5)},
+    "evenement": {"fenetre": env.int("DETECTEUR_AFFLUX_FENETRE", default=60), "seuil": env.int("DETECTEUR_AFFLUX_SEUIL", default=30)},
+}
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY", default="")
 GOOGLE_MAPS_MAP_ID = env("GOOGLE_MAPS_MAP_ID", default="DEMO_MAP_ID")
 

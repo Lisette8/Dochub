@@ -1,0 +1,17 @@
+{% if analyse_ia %}
+  <section class="ev-carte dt-question" aria-labelledby="dt-question-titre">
+    <span class="ev-kick" id="dt-question-titre">{% if analyse_ia.clarification == "DEMANDEE" %}Question de l'organisateur{% else %}Question facultative{% endif %}</span>
+    <p class="dt-question-texte">{{ analyse_ia.question }}</p>
+    <form method="post" action="{% url 'detecteur:repondre' evenement.pk %}" class="dt-question-form">
+      {% csrf_token %}
+      <textarea name="reponse" rows="3" maxlength="2000" required aria-label="Votre réponse" placeholder="Votre objectif en quelques mots"></textarea>
+      <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="send" %} Envoyer</button>
+    </form>
+    {% if analyse_ia.clarification == "PROPOSEE" %}
+      <form method="post" action="{% url 'detecteur:ignorer' evenement.pk %}" class="dt-question-ignorer">
+        {% csrf_token %}
+        <button type="submit" class="ev-lien-btn">Ne pas répondre</button>
+      </form>
+    {% endif %}
+  </section>
+{% endif %}

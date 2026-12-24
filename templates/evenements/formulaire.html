@@ -221,6 +221,26 @@
           </div>
         </section>
 
+        <section class="ev-carte ev-section" aria-labelledby="section-4">
+          <h2 class="ev-section-titre" id="section-4"><span class="ev-section-num" aria-hidden="true">IV.</span> Profil recherché</h2>
+          <div class="ev-champs-2">
+            {% for champ in form %}{% if champ.name == "domaine" or champ.name == "niveau_requis" %}
+              <div class="ev-champ{% if champ.errors %} has-error{% endif %}">
+                <label for="{{ champ.id_for_label }}">{{ champ.label }}</label>
+                {{ champ }}
+                {% for e in champ.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+              </div>
+            {% endif %}{% endfor %}
+          </div>
+          {% for champ in form %}{% if champ.name == "competences_visees" or champ.name == "public_cible" or champ.name == "objectifs" or champ.name == "prerequis" %}
+            <div class="ev-champ{% if champ.errors %} has-error{% endif %}">
+              <label for="{{ champ.id_for_label }}">{{ champ.label }}</label>
+              {{ champ }}
+              {% for e in champ.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+            </div>
+          {% endif %}{% endfor %}
+        </section>
+
         <div class="ev-form-actions">
           <a class="ev-btn secondaire" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Fermer</a>
           {% if not evenement %}

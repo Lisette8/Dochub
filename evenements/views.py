@@ -42,6 +42,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
+from detecteur import service as detecteur
+from detecteur.models import AnalyseInscription, EvaluationParticipant, TentativeInscription
 from users.permissions import admin_required
 
 from . import avis as avis_service
@@ -431,6 +433,9 @@ def detail(request, pk):
     est_admin = request.user.is_admin
     inscrits = set() if est_admin else _ids_inscrits(request.user)
     mes_participations = _mes_participations(request.user)
+    ma_participation = mes_participations.get(evenement.pk)
+    analyse_ia = (AnalyseInscription.objects.filter(participation=ma_participation).first()
+                  if ma_participation is not None else None)
     avis = avis_service.contexte_fiche(evenement, request.user)
     if avis.get("peut_noter"):
         mon_avis = avis["mon_avis"]
@@ -443,7 +448,9 @@ def detail(request, pk):
         "autres_a_venir": autres_a_venir,
         "inscrits": inscrits,
         "mes_participations": mes_participations,
-        "ma_participation": mes_participations.get(evenement.pk),
+        "ma_participation": ma_participation,
+        "analyse_ia": analyse_ia if analyse_ia and analyse_ia.question_visible else None,
+        "fiche_profil_vide": not est_admin and getattr(detecteur.fiche_de(request.user), "est_vide", True),
         "est_inscrit": evenement.pk in inscrits,
         "participants": _participants(evenement) if est_admin else None,
         "mois_param": (timezone.localtime(evenement.date_evenement).strftime("%Y-%m")
@@ -568,8 +575,11 @@ def inscription(request, pk):
     except Evenement.DoesNotExist:
         raise Http404("Événement introuvable.")
     except inscriptions.InscriptionImpossible as erreur:
+        detecteur.enregistrer_tentative(request, pk, TentativeInscription.Action.INSCRIPTION, False, str(erreur))
         messages.error(request, str(erreur))
         return redirect(retour)
+    detecteur.enregistrer_tentative(request, pk, TentativeInscription.Action.INSCRIPTION)
+    detecteur.apres_inscription(participation)
 
     titre = participation.evenement.titre
     if participation.est_confirmee:
@@ -594,8 +604,11 @@ def desinscription(request, pk):
     try:
         ancien = inscriptions.desinscrire(evenement.pk, request.user)
     except inscriptions.InscriptionImpossible as erreur:
+        detecteur.enregistrer_tentative(request, evenement.pk, TentativeInscription.Action.DESINSCRIPTION, False, str(erreur))
         messages.error(request, str(erreur))
         return redirect(retour)
+    detecteur.enregistrer_tentative(request, evenement.pk, TentativeInscription.Action.DESINSCRIPTION, ancien is not None,
+                                    "" if ancien is not None else "Aucune inscription à annuler")
 
     if ancien is None:
         messages.error(request, "Vous n'étiez pas inscrit à cet événement.")
@@ -620,8 +633,10 @@ def confirmer_place(request, pk):
     except Evenement.DoesNotExist:
         raise Http404("Événement introuvable.")
     except inscriptions.InscriptionImpossible as erreur:
+        detecteur.enregistrer_tentative(request, pk, TentativeInscription.Action.CONFIRMATION, False, str(erreur))
         messages.error(request, str(erreur))
         return redirect(retour)
+    detecteur.enregistrer_tentative(request, pk, TentativeInscription.Action.CONFIRMATION)
     messages.success(request, f"Place confirmée : vous êtes inscrit à « {participation.evenement.titre} ».",
                      extra_tags="notif")
     return redirect(retour)
@@ -1005,7 +1020,15 @@ def participants(request, pk):
     attente = list(_liste_attente(evenement))
     for rang, p in enumerate(attente, start=1):
         p.rang = rang
+    organisateur = request.user.pk in {u.pk for u in evenement.organisateurs}
+    evaluable = evenement.cree_par_id == request.user.pk and evenement.est_termine
+    evaluees = set(
+        EvaluationParticipant.objects.filter(participation__evenement=evenement).values_list("participation_id", flat=True)
+    ) if evaluable else set()
     return render(request, "evenements/participants.html", {
+        "organisateur": organisateur,
+        "evaluable": evaluable,
+        "evaluees": evaluees,
         "evenement": evenement,
         "evt": evenement,
         "participants": qs,

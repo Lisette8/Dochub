@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% load evenements_extras detecteur_extras %}
+{% block title %}Analyse de l'inscription — {{ candidat.get_full_name|default:candidat.email }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'detecteur:revue' %}">Inscriptions</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'detecteur:revue' %}?evenement={{ evenement.pk }}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
+    <span aria-current="page">{{ candidat.get_full_name|default:candidat.email }}</span>
+  </nav>
+
+  <header class="ev-ph dt-entete">
+    <div class="dt-entete-gauche">
+      <span class="ev-avatar grand" aria-hidden="true">{{ candidat|initiales }}</span>
+      <div>
+        <div class="ev-kick">{{ evenement.titre }} · {{ evenement.date_evenement|date_courte }}</div>
+        <h1>{{ candidat.get_full_name|default:candidat.email }}</h1>
+        <p class="ev-ph-sous">
+          <span class="dt-etat {{ participation.statut|ton }}">{{ participation.get_statut_display }}</span>
+          Inscrit·e le {{ participation.date_inscription|date:"d/m/Y à H:i" }}
+          {% if analyse.analyse_le %}· Analyse du {{ analyse.analyse_le|date:"d/m/Y à H:i" }}{% endif %}
+        </p>
+      </div>
+    </div>
+    <div class="ev-ph-actions">
+      <a class="ev-btn secondaire" href="{% url 'profils:admin_fiche' candidat.pk %}">{% include "partials/icon.html" with name="id-card" %} Fiche profil</a>
+      <a class="ev-btn secondaire" href="?recalculer=1">{% include "partials/icon.html" with name="rotate" %} Relancer l'analyse</a>
+    </div>
+  </header>
+
+  <section class="dt-indicateurs" aria-label="Indicateurs de l'analyse">
+    <article class="dt-indicateur {{ analyse.coherence|ton }}">
+      <span class="ev-kick">Adéquation profil / événement</span>
+      <span class="dt-etat {{ analyse.coherence|ton }}">{{ analyse.get_coherence_display|default:"Analyse en attente" }}</span>
+      {% if analyse.coherence == "ELEVEE" or analyse.coherence == "PERTINENTE" %}
+        <strong class="dt-valeur">{{ analyse.coherence_pct }}&nbsp;%</strong>
+        <small class="dt-legende">estimation de correspondance · confiance {{ analyse.confiance_libelle|lower }}</small>
+        <span class="dt-jauge" aria-hidden="true"><span style="width: {{ analyse.coherence_pct }}%"></span></span>
+      {% else %}
+        <strong class="dt-valeur">—</strong>
+        <small class="dt-legende">confiance {{ analyse.confiance_libelle|lower }}</small>
+      {% endif %}
+      <p class="dt-explication">{{ coherence.explication }}</p>
+      <span class="dt-methode">{% if analyse.mode == "semantique" %}Analyse sémantique{% else %}Analyse par mots-clés{% endif %} · fiche complète à {{ coherence.completude|default:0 }} %</span>
+    </article>
+
+    <article class="dt-indicateur {{ analyse.historique|ton }}">
+      <span class="ev-kick">Historique de participation</span>
+      <span class="dt-etat {{ analyse.historique|ton }}">{{ analyse.get_historique_display|default:"Analyse en attente" }}</span>
+      {% if historique.taux_presence is not None %}
+        <strong class="dt-valeur">{{ historique.taux_presence|pct }}&nbsp;%</strong>
+        <small class="dt-legende">présence sur {{ historique.nb_pointees }} événement{{ historique.nb_pointees|pluralize }} pointé{{ historique.nb_pointees|pluralize }}</small>
+      {% else %}
+        <strong class="dt-valeur">{{ historique.nb_participations|default:0 }}</strong>
+        <small class="dt-legende">participation{{ historique.nb_participations|pluralize }} passée{{ historique.nb_participations|pluralize }}</small>
+      {% endif %}
+      <p class="dt-explication">{{ historique.explication }}</p>
+      <span class="dt-methode">{{ historique.nb_evaluations|default:0 }} évaluation{{ historique.nb_evaluations|pluralize }} · {{ historique.incidents|default:0 }} incident{{ historique.incidents|pluralize }} documenté{{ historique.incidents|pluralize }}</span>
+    </article>
+
+    <article class="dt-indicateur {{ analyse.risque|ton }}">
+      <span class="ev-kick">Risque technique</span>
+      <span class="dt-etat {{ analyse.risque|ton }}">{{ analyse.get_risque_display|default:"Analyse en attente" }}</span>
+      <strong class="dt-valeur">{{ analyse.risque_pct|default:0 }}&nbsp;%</strong>
+      <small class="dt-legende">niveau de risque technique estimé · confiance {{ risque.confiance|pct }} %</small>
+      <span class="dt-jauge risque" aria-hidden="true"><span style="width: {{ analyse.risque_pct|default:0 }}%"></span></span>
+      <p class="dt-explication">{{ risque.explication }}</p>
+      <span class="dt-methode">{{ risque.tentatives_30_jours|default:0 }} action{{ risque.tentatives_30_jours|pluralize }} d'inscription sur 30 jours</span>
+    </article>
+  </section>
+
+  <div class="ev-grille large-droite">
+    <div class="ev-col">
+      <section class="ev-carte" aria-labelledby="facteurs-titre">
+        <h2 id="facteurs-titre">Facteurs de l'adéquation</h2>
+        {% if coherence.segments %}
+          <ul class="dt-facteurs">
+            {% for f in coherence.segments %}
+              <li>
+                <div class="dt-facteur-haut">
+                  <strong>{{ f.libelle }}</strong>
+                  <span class="ev-cellule-mono">{{ f.score|pct }} %</span>
+                </div>
+                <span class="dt-mini-jauge{% if f.groupe == 'aspiration' %} aspiration{% endif %}" aria-hidden="true"><span style="width: {{ f.score|pct }}%"></span></span>
+                <small>{% if f.groupe == "aspiration" %}Objectif ou intérêt déclaré{% else %}Acquis{% endif %}{% if f.detail %} · {{ f.detail }}{% endif %}</small>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="ev-muted">Aucune donnée de profil exploitable.</p>
+        {% endif %}
+        {% if coherence.manquants or coherence.points %}
+          <div class="dt-colonnes">
+            {% if coherence.manquants %}
+              <div>
+                <h3 class="ev-kick">Informations manquantes</h3>
+                <ul class="dt-puces">{% for m in coherence.manquants %}<li>{{ m }}</li>{% endfor %}</ul>
+              </div>
+            {% endif %}
+            {% if coherence.points %}
+              <div>
+                <h3 class="ev-kick">Points à vérifier</h3>
+                <ul class="dt-puces">{% for m in coherence.points %}<li>{{ m }}</li>{% endfor %}</ul>
+              </div>
+            {% endif %}
+          </div>
+        {% endif %}
+      </section>
+
+      <section class="ev-carte" aria-labelledby="clarif-titre">
+        <h2 id="clarif-titre">Clarification</h2>
+        {% if analyse.question %}
+          <div class="dt-echange">
+            <span class="ev-kick">{% if analyse.clarification == "DEMANDEE" or analyse.traitement == "PRECISIONS" %}Question de l'organisateur{% else %}Question proposée au participant{% endif %}</span>
+            <p>{{ analyse.question }}</p>
+          </div>
+        {% endif %}
+        {% if analyse.reponse %}
+          <div class="dt-echange reponse">
+            <span class="ev-kick">Réponse · {{ analyse.reponse_le|date:"d/m/Y H:i" }}</span>
+            <p>{{ analyse.reponse }}</p>
+            {% if coherence.reponse %}
+              <small>{% if coherence.reponse.pertinente %}Objectif pertinent{% else %}Objectif non relié à l'événement{% endif %}{% if coherence.reponse.intentions %} · {{ coherence.reponse.intentions|join:", " }}{% endif %}</small>
+            {% endif %}
+          </div>
+        {% elif analyse.clarification == "IGNOREE" %}
+          <p class="ev-muted">Le participant n'a pas souhaité répondre.</p>
+        {% elif analyse.question %}
+          <p class="ev-muted">En attente de réponse.</p>
+        {% else %}
+          <p class="ev-muted">Aucune question nécessaire.</p>
+        {% endif %}
+      </section>
+
+      <section class="ev-carte" aria-labelledby="profil-titre">
+        <h2 id="profil-titre">Profil pertinent</h2>
+        {% if fiche and not fiche.est_vide %}
+          <dl class="dt-profil">
+            {% if fiche.titre %}<div><dt>Titre</dt><dd>{{ fiche.titre }}</dd></div>{% endif %}
+            {% if fiche.domaine_principal %}<div><dt>Domaine principal</dt><dd>{{ fiche.domaine_principal }}</dd></div>{% endif %}
+            {% if fiche.domaines_secondaires %}<div><dt>Domaines secondaires</dt><dd>{% for d in fiche.domaines_secondaires %}<span class="dt-chip">{{ d }}</span>{% endfor %}</dd></div>{% endif %}
+            {% if fiche.competences_techniques %}<div><dt>Compétences</dt><dd>{% for c in fiche.competences_techniques %}<span class="dt-chip">{{ c }}</span>{% endfor %}</dd></div>{% endif %}
+            {% if fiche.apprentissages %}<div><dt>Souhaite apprendre</dt><dd>{% for c in fiche.apprentissages %}<span class="dt-chip aspiration">{{ c }}</span>{% endfor %}</dd></div>{% endif %}
+            {% if fiche.objectifs %}<div><dt>Objectifs</dt><dd>{{ fiche.objectifs|linebreaksbr }}</dd></div>{% endif %}
+            {% if fiche.projets %}<div><dt>Projets</dt><dd>{% for p in fiche.projets %}<span class="dt-ligne">{{ p.titre }}{% if p.technologies %} · {{ p.technologies|join:", " }}{% endif %}</span>{% endfor %}</dd></div>{% endif %}
+            {% if fiche.formations %}<div><dt>Parcours</dt><dd>{% for f in fiche.formations %}<span class="dt-ligne">{{ f.diplome }}{% if f.domaine %} · {{ f.domaine }}{% endif %}</span>{% endfor %}</dd></div>{% endif %}
+          </dl>
+        {% else %}
+          <p class="dt-vide-inline">{% include "partials/icon.html" with name="info" %} Informations insuffisantes : fiche profil non remplie.</p>
+        {% endif %}
+      </section>
+
+      <section class="ev-carte" aria-labelledby="eval-titre">
+        <h2 id="eval-titre">Évaluations de vos événements</h2>
+        {% for e in evaluations %}
+          <article class="dt-evaluation">
+            <div class="dt-evaluation-haut">
+              <strong>{{ e.participation.evenement.titre }}</strong>
+              <span class="ev-cellule-mono">{{ e.participation.evenement.date_evenement|date:"d/m/Y" }}{% if e.version > 1 %} · version {{ e.version }}{% endif %}</span>
+            </div>
+            <div class="dt-criteres">
+              {% for libelle, code, affiche in e.criteres_affiches %}<span class="dt-critere {{ code|lower }}">{{ libelle }} : <b>{{ affiche }}</b></span>{% endfor %}
+            </div>
+            {% if e.incident_documente %}<p class="dt-incident">{% include "partials/icon.html" with name="alert" %} {{ e.incident_description }}</p>{% endif %}
+            {% if e.commentaire %}<p class="dt-commentaire">{{ e.commentaire }}</p>{% endif %}
+          </article>
+        {% empty %}
+          <p class="ev-muted">Aucune évaluation sur vos événements.</p>
+        {% endfor %}
+        {% if historique.facteurs %}
+          <h3 class="ev-kick dt-sous-titre">Synthèse de l'historique</h3>
+          <ul class="dt-puces">{% for f in historique.facteurs %}<li>{{ f }}</li>{% endfor %}</ul>
+        {% endif %}
+      </section>
+
+      <section class="ev-carte" aria-labelledby="alertes-titre">
+        <h2 id="alertes-titre">Comportement technique</h2>
+        {% for a in alertes %}
+          <article class="dt-alerte {{ a.gravite|ton_gravite }}">
+            <div class="dt-alerte-corps">
+              <strong>{{ a.libelle }}</strong>
+              <span class="dt-alerte-meta">{{ a.evenement.titre|truncatechars:40 }} · {{ a.nb_tentatives }} tentatives · {{ a.periode_debut|date:"d/m H:i:s" }} → {{ a.periode_fin|date:"H:i:s" }}{% if a.details.intervalle_moyen_secondes %} · intervalle moyen {{ a.details.intervalle_moyen_secondes }} s{% endif %}{% if a.details.fenetre_secondes %} · fenêtre {{ a.details.fenetre_secondes }} s{% endif %}</span>
+            </div>
+            <span class="dt-etat {{ a.gravite|ton_gravite }}">{{ a.get_gravite_display }} · confiance {{ a.confiance_pct }} % · {{ a.get_statut_display|lower }}</span>
+            {% if a.statut == "OUVERTE" %}
+              <form method="post" action="{% url 'detecteur:examiner_alerte' a.pk %}" class="dt-alerte-actions">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button type="submit" name="statut" value="EXAMINEE" class="ev-btn secondaire petit">{% include "partials/icon.html" with name="check" %} Examinée</button>
+                <button type="submit" name="statut" value="CLASSEE" class="ev-btn fantome petit">Classer</button>
+              </form>
+            {% endif %}
+          </article>
+        {% empty %}
+          <p class="ev-muted">Aucune répétition anormale ni rythme automatisé.</p>
+        {% endfor %}
+        {% if risque.contexte %}<ul class="dt-puces dt-contexte">{% for c in risque.contexte %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+      </section>
+    </div>
+
+    <div class="ev-col">
+      <section class="ev-carte dt-decision" aria-labelledby="decision-titre">
+        <h2 id="decision-titre">Décision</h2>
+        <div class="dt-decision-etat">
+          <span class="ev-tampon {{ analyse.traitement|tampon }}">{{ analyse.get_traitement_display }}</span>
+          {% if analyse.decide_par %}<small>{{ analyse.decide_par.get_full_name|default:analyse.decide_par.email }} · {{ analyse.decide_le|date:"d/m/Y H:i" }}</small>{% endif %}
+        </div>
+        {% if analyse.motif_decision %}<p class="dt-motif">{{ analyse.motif_decision }}</p>{% endif %}
+        {% if active %}
+          <form method="post" action="{% url 'detecteur:decision' participation.pk %}" class="dt-form-decision">
+            {% csrf_token %}
+            <div class="dt-choix" role="radiogroup" aria-label="Décision">
+              {% for choix in form_decision.decision %}
+                <label class="dt-choix-item {% cycle 'ok' 'attention' 'alerte' %}">{{ choix.tag }}<span>{{ choix.choice_label }}</span></label>
+              {% endfor %}
+            </div>
+            <label for="{{ form_decision.motif.id_for_label }}" class="ev-sr">Motif</label>
+            {{ form_decision.motif }}
+            <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer la décision</button>
+          </form>
+        {% endif %}
+      </section>
+
+      {% if active %}
+        <section class="ev-carte" aria-labelledby="precisions-titre">
+          <h2 id="precisions-titre">Demander des précisions</h2>
+          <form method="post" action="{% url 'detecteur:precisions' participation.pk %}" class="dt-form-precisions">
+            {% csrf_token %}
+            <label for="{{ form_precisions.question.id_for_label }}" class="ev-sr">Question</label>
+            {{ form_precisions.question }}
+            <button type="submit" class="ev-btn secondaire">{% include "partials/icon.html" with name="send" %} Envoyer au participant</button>
+          </form>
+        </section>
+      {% endif %}
+
+      <section class="ev-carte ev-carte-mini" aria-labelledby="evt-titre">
+        <h2 class="ev-kick" id="evt-titre">Profil recherché</h2>
+        <dl class="dt-profil compact">
+          <div><dt>Catégorie</dt><dd>{{ evenement.categorie_libelle }}</dd></div>
+          {% if evenement.domaine %}<div><dt>Domaine</dt><dd>{{ evenement.domaine }}</dd></div>{% endif %}
+          {% if evenement.competences_visees %}<div><dt>Compétences</dt><dd>{{ evenement.competences_visees }}</dd></div>{% endif %}
+          {% if evenement.niveau_requis %}<div><dt>Niveau</dt><dd>{{ evenement.get_niveau_requis_display }}</dd></div>{% endif %}
+          {% if evenement.public_cible %}<div><dt>Public</dt><dd>{{ evenement.public_cible }}</dd></div>{% endif %}
+          {% if evenement.objectifs %}<div><dt>Objectifs</dt><dd>{{ evenement.objectifs|linebreaksbr }}</dd></div>{% endif %}
+          {% if evenement.prerequis %}<div><dt>Prérequis</dt><dd>{{ evenement.prerequis|linebreaksbr }}</dd></div>{% endif %}
+        </dl>
+        <a class="ev-lien" href="{% url 'evenements:modifier' evenement.pk %}">Modifier l'événement</a>
+      </section>
+
+      <section class="ev-carte ev-carte-mini" aria-labelledby="journal-titre">
+        <h2 class="ev-kick" id="journal-titre">Journal d'audit</h2>
+        {% for j in journal %}
+          <div class="dt-journal">
+            <span class="ev-cellule-mono">{{ j.cree_le|date:"d/m H:i" }}</span>
+            <span><b>{{ j.get_action_display }}</b> · {{ j.resume }}{% if j.acteur %} · {{ j.acteur.get_full_name|default:j.acteur.email }}{% endif %}{% if j.motif %}<small>{{ j.motif }}</small>{% endif %}</span>
+          </div>
+        {% empty %}
+          <p class="ev-muted">Aucune action enregistrée.</p>
+        {% endfor %}
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}
