@@ -1,6 +1,8 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django import forms
+from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 
@@ -242,6 +244,62 @@ class EvenementForm(forms.ModelForm):
             cleaned["latitude"] = Decimal(str(round(latitude, 6)))
             cleaned["longitude"] = Decimal(str(round(longitude, 6)))
         return cleaned
+
+
+DUREES_CRENEAU = [
+    (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h"), (240, "4 h"), (480, "8 h"),
+    (1920, "2 jours"), (3360, "3 jours"),
+]
+PERIODE_MAX_CRENEAU = 90
+
+
+class CreneauForm(forms.ModelForm):
+    duree = forms.TypedChoiceField(label="Durée", choices=DUREES_CRENEAU, coerce=int)
+    du = forms.DateField(label="À partir du", input_formats=["%Y-%m-%d"])
+    au = forms.DateField(label="Jusqu'au", input_formats=["%Y-%m-%d"])
+
+    class Meta:
+        model = Evenement
+        fields = [
+            "titre", "description", "categorie", "categorie_autre", "mode", "lieu",
+            "domaine", "competences_visees", "objectifs", "public_cible",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["description"].required = True
+        for champ in self.fields.values():
+            champ.error_messages["required"] = "À compléter."
+
+    @staticmethod
+    def periode_initiale():
+        debut = timezone.localdate() + timedelta(days=settings.EVENEMENTS_CRENEAUX["delai_jours"])
+        return debut, debut + timedelta(days=settings.EVENEMENTS_CRENEAUX["periode_jours"])
+
+    def clean_du(self):
+        return max(self.cleaned_data["du"], timezone.localdate())
+
+    def clean(self):
+        donnees = super().clean()
+        mode = donnees.get("mode")
+        if donnees.get("categorie") == Evenement.Categorie.AUTRE and not donnees.get("categorie_autre"):
+            self.add_error("categorie_autre", "À compléter.")
+        if mode and mode != Evenement.Mode.EN_LIGNE and not donnees.get("lieu"):
+            self.add_error("lieu", "À compléter.")
+        if mode == Evenement.Mode.HYBRIDE and donnees.get("duree") and donnees["duree"] < 1440:
+            self.add_error("duree", "Un événement hybride dure au moins 2 jours.")
+        du, au = donnees.get("du"), donnees.get("au")
+        if du and au:
+            if au < du:
+                self.add_error("au", "La fin de la période doit suivre le début.")
+            elif (au - du).days > PERIODE_MAX_CRENEAU:
+                self.add_error("au", f"La période ne peut pas dépasser {PERIODE_MAX_CRENEAU} jours.")
+        return donnees
+
+    def _post_clean(self):
+        for champ in self.Meta.fields:
+            if champ in self.cleaned_data:
+                setattr(self.instance, champ, self.cleaned_data[champ])
 
 
 class AnnulationForm(forms.Form):

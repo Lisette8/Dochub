@@ -120,6 +120,21 @@
         <section class="ev-carte ev-section" aria-labelledby="section-2">
           <h2 class="ev-section-titre" id="section-2"><span class="ev-section-num" aria-hidden="true">II.</span> Date, lieu et mode</h2>
 
+          {% if not evenement or evenement.est_brouillon %}
+          <div class="ev-creneaux" id="ev-creneaux" data-url="{% url 'evenements:suggerer_creneaux' %}" data-evenement="{{ evenement.pk|default:'' }}" hidden>
+            <div class="ev-creneaux-reglages">
+              <label for="ev-creneau-duree">Durée estimée
+                <select id="ev-creneau-duree">{% for minutes, libelle in creneau_durees %}<option value="{{ minutes }}"{% if minutes == 120 %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</select>
+              </label>
+              <label for="ev-creneau-du">À partir du<input type="date" id="ev-creneau-du" value="{{ creneau_du|date:'Y-m-d' }}" min="{{ maintenant|date:'Y-m-d' }}"></label>
+              <label for="ev-creneau-au">Jusqu'au<input type="date" id="ev-creneau-au" value="{{ creneau_au|date:'Y-m-d' }}" min="{{ maintenant|date:'Y-m-d' }}"></label>
+            </div>
+            <button type="button" class="ev-btn ev-creneaux-lancer" id="ev-creneaux-lancer">{% include "partials/icon.html" with name="sparkle" %} Suggérer les meilleurs créneaux avec l'IA</button>
+            <div class="ev-creneaux-message" id="ev-creneaux-message" role="status" aria-live="polite" hidden></div>
+            <ol class="ev-creneaux-liste" id="ev-creneaux-liste" hidden></ol>
+          </div>
+          {% endif %}
+
           <div class="ev-champs-2">
             <div class="ev-champ{% if form.date_evenement.errors %} has-error{% endif %}">
               <label for="{{ form.date_evenement.id_for_label }}">Début<span class="ev-requis" aria-hidden="true">*</span></label>
@@ -730,6 +745,126 @@
     categorieChange(false); modeChange(); compteurs(); apercu(); bornesDates(); controlerDates();
   })();
 </script>
+{% if not evenement or evenement.est_brouillon %}
+<script>
+  (function () {
+    var form = document.getElementById("ev-form"), bloc = document.getElementById("ev-creneaux");
+    if (!form || !bloc || !window.fetch) { return; }
+    var $ = function (id) { return document.getElementById(id); };
+    var champ = function (nom) { return form.querySelector('[name="' + nom + '"]'); };
+    var bouton = $("ev-creneaux-lancer"), liste = $("ev-creneaux-liste"), message = $("ev-creneaux-message");
+    var debut = champ("date_evenement"), fin = champ("date_fin");
+    var TEXTES = ["titre", "description", "categorie_autre", "lieu", "domaine", "competences_visees", "objectifs", "public_cible"];
+    bloc.hidden = false;
+
+    function element(balise, classe, texte) {
+      var el = document.createElement(balise);
+      if (classe) { el.className = classe; }
+      if (texte) { el.textContent = texte; }
+      return el;
+    }
+    function dire(texte) {
+      message.textContent = texte || "";
+      message.hidden = !texte;
+    }
+    function coche(nom) {
+      var c = form.querySelector('[name="' + nom + '"]:checked');
+      return c ? c.value : "";
+    }
+    function cible(nom) {
+      if (nom === "duree" || nom === "du" || nom === "au") { return $("ev-creneau-" + nom); }
+      return nom === "categorie" || nom === "mode" ? form.querySelector('[name="' + nom + '"]') : champ(nom);
+    }
+    function direManques(champs) {
+      dire("À vérifier : ");
+      champs.forEach(function (c, i) {
+        if (i) { message.appendChild(document.createTextNode(" · ")); }
+        var b = element("button", "", c.libelle + (c.message === "À compléter." ? "" : " (" + c.message + ")"));
+        b.type = "button";
+        b.addEventListener("click", function () { var el = cible(c.champ); if (el) { el.focus(); } });
+        message.appendChild(b);
+      });
+    }
+    function choisir(creneau) {
+      debut.value = creneau.debut;
+      fin.min = creneau.debut;
+      fin.value = creneau.fin;
+      [debut, fin].forEach(function (el) {
+        el.dispatchEvent(new Event("input", {bubbles: true}));
+        el.dispatchEvent(new Event("change", {bubbles: true}));
+      });
+      marquer();
+      debut.focus();
+    }
+    function marquer() {
+      liste.querySelectorAll(".ev-creneau").forEach(function (carte) {
+        var actif = carte.dataset.debut === debut.value && carte.dataset.fin === fin.value;
+        carte.classList.toggle("choisi", actif);
+        var b = carte.querySelector("button");
+        b.setAttribute("aria-pressed", actif ? "true" : "false");
+        b.textContent = actif ? "Créneau choisi" : "Choisir ce créneau";
+      });
+    }
+    function afficher(creneaux) {
+      liste.innerHTML = "";
+      creneaux.forEach(function (c, i) {
+        var carte = element("li", "ev-creneau");
+        carte.dataset.debut = c.debut;
+        carte.dataset.fin = c.fin;
+        carte.appendChild(element("span", "ev-creneau-rang", "Choix " + (i + 1) + (c.score === null ? "" : " · Score " + c.score + " / 100")));
+        carte.appendChild(element("h3", "", c.jour + " " + c.date));
+        carte.appendChild(element("span", "ev-creneau-heure", c.horaire + " · " + c.duree));
+        var presence = element("div", "ev-creneau-presence");
+        presence.appendChild(element("span", "", c.presence === null ? "Présence non estimable" : "Présence estimée ≈ " + c.presence + " %"));
+        if (c.presence !== null) {
+          var jauge = element("div", "ev-jauge bleu"), niveau = element("span");
+          niveau.style.width = c.presence + "%";
+          jauge.appendChild(niveau);
+          jauge.setAttribute("aria-hidden", "true");
+          if (c.limite) { presence.appendChild(element("span", "ev-muted", "Historique limité")); }
+          carte.appendChild(presence);
+          carte.appendChild(jauge);
+        } else {
+          carte.appendChild(presence);
+        }
+        var raisons = element("ul");
+        c.raisons.forEach(function (r) { raisons.appendChild(element("li", "", r)); });
+        carte.appendChild(raisons);
+        var b = element("button", "ev-btn petit", "Choisir ce créneau");
+        b.type = "button";
+        b.addEventListener("click", function () { choisir(c); });
+        carte.appendChild(b);
+        liste.appendChild(carte);
+      });
+      liste.hidden = !creneaux.length;
+      marquer();
+    }
+
+    bouton.addEventListener("click", function () {
+      var donnees = new FormData();
+      donnees.append("csrfmiddlewaretoken", champ("csrfmiddlewaretoken").value);
+      donnees.append("evenement", bloc.dataset.evenement);
+      donnees.append("categorie", coche("categorie"));
+      donnees.append("mode", coche("mode"));
+      TEXTES.forEach(function (nom) { var c = champ(nom); donnees.append(nom, c ? c.value : ""); });
+      ["duree", "du", "au"].forEach(function (nom) { donnees.append(nom, $("ev-creneau-" + nom).value); });
+      bouton.disabled = true;
+      liste.hidden = true;
+      dire("Analyse en cours…");
+      fetch(bloc.dataset.url, {method: "POST", body: donnees, credentials: "same-origin"})
+        .then(function (rep) { return rep.json(); })
+        .then(function (rep) {
+          if (rep.ok) { dire(rep.message); afficher(rep.creneaux); }
+          else if (rep.champs) { direManques(rep.champs); }
+          else { dire(rep.erreur); }
+        })
+        .catch(function () { dire("Suggestions indisponibles pour le moment."); })
+        .then(function () { bouton.disabled = false; });
+    });
+    [debut, fin].forEach(function (el) { el.addEventListener("change", marquer); });
+  })();
+</script>
+{% endif %}
 {% if not google_maps_cle %}{% include "evenements/_leaflet.html" %}{% endif %}
 <script>
   (function () {

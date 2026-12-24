@@ -1,4 +1,5 @@
-from datetime import date, timedelta
+import re
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -17,6 +18,12 @@ def arrondir_note(valeur):
     if valeur is None:
         return None
     return Decimal(str(valeur)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def cle_lieu(lieu):
+    from .recherche import sans_accents
+
+    return " ".join(re.findall(r"\w+", sans_accents(lieu)))
 
 
 class Evenement(models.Model):
@@ -75,6 +82,7 @@ class Evenement(models.Model):
         "EN_LIGNE": "En ligne",
     }
     MAX_JOURS_HYBRIDE = 31
+    DUREE_PAR_DEFAUT = timedelta(hours=2)
 
     titre = models.CharField("titre", max_length=200)
     description = models.TextField("description", blank=True)
@@ -320,6 +328,61 @@ class Evenement(models.Model):
             programme.append({"date": jour, "mode": mode, "libelle": self.MODES_JOUR[mode]})
         return programme
 
+    def occupations(self):
+        if not self.date_evenement or not self.a_du_presentiel or not cle_lieu(self.lieu):
+            return []
+        debut = self.date_evenement
+        fin = self.date_fin or debut + self.DUREE_PAR_DEFAUT
+        presentiels = {j["date"] for j in self.programme_hybride if j["mode"] == "PRESENTIEL"}
+        if self.mode != self.Mode.HYBRIDE or not presentiels:
+            return [(debut, fin)]
+        periodes = []
+        for jour in sorted(presentiels):
+            minuit = timezone.make_aware(datetime.combine(jour, time.min))
+            lendemain = timezone.make_aware(datetime.combine(jour + timedelta(days=1), time.min))
+            if max(debut, minuit) < min(fin, lendemain):
+                periodes.append((max(debut, minuit), min(fin, lendemain)))
+        return periodes
+
+    def conflit_de_lieu(self):
+        miennes = self.occupations()
+        if not miennes:
+            return None
+        debut, fin = miennes[0][0], miennes[-1][1]
+        lieu = cle_lieu(self.lieu)
+        voisins = (
+            Evenement.objects.filter(statut=self.Statut.PUBLIE, date_evenement__lt=fin)
+            .exclude(mode=self.Mode.EN_LIGNE).exclude(pk=self.pk)
+            .filter(models.Q(date_fin__gt=debut)
+                    | models.Q(date_fin__isnull=True, date_evenement__gt=debut - self.DUREE_PAR_DEFAUT))
+            .order_by("date_evenement", "pk")
+        )
+        for voisin in voisins:
+            if cle_lieu(voisin.lieu) == lieu and any(
+                d1 < f2 and d2 < f1 for d1, f1 in miennes for d2, f2 in voisin.occupations()
+            ):
+                return voisin
+        return None
+
+    def erreur_conflit_de_lieu(self):
+        voisin = self.conflit_de_lieu()
+        if voisin is None:
+            return ""
+        debut = timezone.localtime(voisin.date_evenement)
+        fin = timezone.localtime(voisin.date_fin or voisin.date_evenement + self.DUREE_PAR_DEFAUT)
+        if fin.date() == debut.date():
+            horaire = f"le {debut:%d/%m/%Y} de {debut:%H:%M} à {fin:%H:%M}"
+        else:
+            horaire = f"du {debut:%d/%m/%Y %H:%M} au {fin:%d/%m/%Y %H:%M}"
+        return f"« {self.lieu} » est déjà occupé par « {voisin.titre} » {horaire}."
+
+    def _reservation_modifiee(self):
+        if self._state.adding:
+            return True
+        champs = ("statut", "mode", "lieu", "date_evenement", "date_fin", "planning_hybride")
+        ancien = Evenement.objects.filter(pk=self.pk).only(*champs).first()
+        return ancien is None or any(getattr(ancien, c) != getattr(self, c) for c in champs)
+
     def _nettoyer_planning(self):
         """Garde seulement les jours de l'événement et des valeurs connues."""
         if self.mode != self.Mode.HYBRIDE:
@@ -547,6 +610,10 @@ class Evenement(models.Model):
         if self.statut == self.Statut.PUBLIE:
             for champ, message in self.erreurs_publication().items():
                 erreurs.setdefault(champ, message)
+            if not {"lieu", "date_evenement", "date_fin", "mode"} & erreurs.keys() and self._reservation_modifiee():
+                conflit = self.erreur_conflit_de_lieu()
+                if conflit:
+                    erreurs["lieu"] = conflit
 
         if erreurs:
             raise ValidationError(erreurs)
@@ -883,3 +950,46 @@ class EvenementEmbedding(models.Model):
 
     def __str__(self):
         return f"{self.evenement_id} · {self.modele}"
+
+
+class Favori(models.Model):
+    evenement = models.ForeignKey(
+        Evenement, on_delete=models.CASCADE, related_name="favoris", verbose_name="événement"
+    )
+    utilisateur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="evenements_favoris",
+        verbose_name="utilisateur",
+    )
+    created_at = models.DateTimeField("ajouté le", default=timezone.now)
+
+    class Meta:
+        verbose_name = "favori"
+        verbose_name_plural = "favoris"
+        ordering = ["-created_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["utilisateur", "evenement"], name="unique_favori_evenement")]
+
+    def __str__(self):
+        return f"{self.utilisateur_id} · {self.evenement_id}"
+
+
+class Consultation(models.Model):
+    evenement = models.ForeignKey(
+        Evenement, on_delete=models.CASCADE, related_name="consultations", verbose_name="événement"
+    )
+    utilisateur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="evenements_consultes",
+        verbose_name="utilisateur",
+    )
+    nombre = models.PositiveIntegerField("nombre de consultations", default=1)
+    derniere_le = models.DateTimeField("dernière consultation", default=timezone.now)
+
+    class Meta:
+        verbose_name = "consultation"
+        verbose_name_plural = "consultations"
+        ordering = ["-derniere_le", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["utilisateur", "evenement"], name="unique_consultation_evt")
+        ]
+
+    def __str__(self):
+        return f"{self.utilisateur_id} · {self.evenement_id}"

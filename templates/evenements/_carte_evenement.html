@@ -19,11 +19,15 @@
     <h3><a href="{% url 'evenements:detail' evt.pk %}" data-surligner>{{ evt.titre }}</a></h3>
     <div class="ev-ticket-lieu">{% include "partials/icon.html" with name=evt.mode|icone_mode %}<span data-surligner>{% if evt.mode == "EN_LIGNE" %}En ligne{% else %}{{ evt.lieu|default:"Lieu à définir" }}{% endif %}</span></div>
     {% include "evenements/_places.html" with compact=True %}
+    {% if raison %}<p class="ev-raison">{% include "partials/icon.html" with name=icone %}<span>{{ raison }}</span></p>{% endif %}
   </div>
   <div class="ev-perfo" aria-hidden="true"></div>
   <div class="ev-ticket-pied">
     <span class="ev-rel">{{ evt.date_evenement|date_relative|default:"Date à définir" }}</span>
-    {% include "evenements/_inscription.html" %}
+    <div class="ev-ticket-fin">
+      {% if favoris is not None and not evt.est_brouillon %}{% include "evenements/_favori.html" %}{% endif %}
+      {% include "evenements/_inscription.html" %}
+    </div>
   </div>
 </article>
 {% endwith %}

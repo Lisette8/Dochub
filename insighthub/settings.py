@@ -241,6 +241,32 @@ EVENEMENTS_IA_MODELE = env(
 )
 EVENEMENTS_IA_CACHE = env("EVENEMENTS_IA_CACHE", default=str(BASE_DIR / ".modeles_ia"))
 EVENEMENTS_IA_SEUIL = env.float("EVENEMENTS_IA_SEUIL", default=0.35)
+EVENEMENTS_RECOMMANDATION = {
+    "poids_participation": env.float("RECO_POIDS_PARTICIPATION", default=1.0),
+    "poids_favori": env.float("RECO_POIDS_FAVORI", default=0.6),
+    "poids_consultation": env.float("RECO_POIDS_CONSULTATION", default=0.3),
+    "demi_vie_jours": env.float("RECO_DEMI_VIE_JOURS", default=90),
+    "contenu": env.float("RECO_CONTENU", default=0.6),
+    "collaboratif": env.float("RECO_COLLABORATIF", default=0.3),
+    "popularite": env.float("RECO_POPULARITE", default=0.1),
+    "mmr_lambda": env.float("RECO_MMR_LAMBDA", default=0.7),
+    "seuil_semantique": env.float("RECO_SEUIL_SEMANTIQUE", default=0.3),
+    "seuil_lexical": env.float("RECO_SEUIL_LEXICAL", default=0.08),
+    "support_min": env.int("RECO_SUPPORT_MIN", default=2),
+    "nombre": env.int("RECO_NOMBRE", default=6),
+    "cache_secondes": env.int("RECO_CACHE_SECONDES", default=600),
+}
+EVENEMENTS_CRENEAUX = {
+    "poids_presence": env.float("CRENEAUX_POIDS_PRESENCE", default=0.7),
+    "poids_conflit": env.float("CRENEAUX_POIDS_CONFLIT", default=0.3),
+    "lissage": env.float("CRENEAUX_LISSAGE", default=10),
+    "evenements_min": env.int("CRENEAUX_EVENEMENTS_MIN", default=2),
+    "jours": env.list("CRENEAUX_JOURS", cast=int, default=[0, 1, 2, 3, 4, 5]),
+    "heure_ouverture": env.int("CRENEAUX_HEURE_OUVERTURE", default=8),
+    "heure_fermeture": env.int("CRENEAUX_HEURE_FERMETURE", default=22),
+    "delai_jours": env.int("CRENEAUX_DELAI_JOURS", default=7),
+    "periode_jours": env.int("CRENEAUX_PERIODE_JOURS", default=30),
+}
 DETECTEUR_ASYNCHRONE = env.bool("DETECTEUR_ASYNCHRONE", default=True) and sys.argv[1:2] != ["test"]
 DETECTEUR_PROXY_DE_CONFIANCE = env.bool("DETECTEUR_PROXY_DE_CONFIANCE", default=False)
 DETECTEUR_REGLES = {

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load actualites_tags %}
 {% block title %}Tableau de bord — Insight Hub{% endblock %}
+{% block extra_css %}{% if not user.is_admin %}{% include "evenements/_styles.html" %}{% endif %}{% endblock %}
 {% block nav_dashboard %}active{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -22,6 +23,13 @@
     <div class="cell-hint">{{ a.created_at|date:"d/m/Y" }}</div>
   </div>
   {% endfor %}
+</div>
+{% endif %}
+
+{% if not user.is_admin %}
+<div class="ev-page ev-accueil">
+  {% url 'evenements:pour_vous' as url_pour_vous %}
+  {% include "evenements/_chargement.html" with titre="Pour vous" ancre="pour-vous" url=url_pour_vous %}
 </div>
 {% endif %}
 

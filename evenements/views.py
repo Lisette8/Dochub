@@ -26,12 +26,14 @@ mais il voit le nombre et le détail des participants de chaque événement.
 """
 
 import calendar
-from datetime import datetime
+import logging
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
@@ -47,10 +49,12 @@ from detecteur.models import AnalyseInscription, EvaluationParticipant, Tentativ
 from users.permissions import admin_required
 
 from . import avis as avis_service
-from . import agenda, geocodage, inscriptions, recherche, semantique, services, visio
-from .forms import AnnulationForm, AvisForm, EvenementForm
+from . import agenda, creneaux, geocodage, inscriptions, recherche, recommandation, semantique, services, visio
+from .forms import DUREES_CRENEAU, AnnulationForm, AvisForm, CreneauForm, EvenementForm
 from .models import Evenement, Notification, Participation, avec_nb_inscrits, avec_notes
 from .templatetags.evenements_extras import couleur
+
+logger = logging.getLogger(__name__)
 
 NB_PAR_JOUR = 2          # étiquettes affichées par case du calendrier
 NB_AUTRES = 3            # "Autres événements à venir" sur la page détail
@@ -285,6 +289,8 @@ def liste(request):
         "tris": recherche.TRIS if r.q else recherche.TRIS[1:],
         "filtres_actifs": recherche.filtres_actifs(r, params),
         "url_mes": recherche.query(params, mes=None if r.mes else "1"),
+        "favoris": set() if user.is_admin else recommandation.ids_favoris(user),
+        "url_favoris": recherche.query(params, favoris=None if r.favoris else "1"),
         "url_dispo": recherche.query(params, places=None if r.places == "dispo" else "dispo"),
         "filtres_avances": r.places in ("presque", "complet") or bool(r.statut),
         "url_effacer": recherche.query(params, retirer=recherche.PARAMETRES),
@@ -425,6 +431,7 @@ def detail(request, pk):
     evenement = get_object_or_404(
         _evenements_visibles(request.user).select_related("cree_par"), pk=pk
     )
+    recommandation.enregistrer_consultation(request.user, evenement)
     autres_a_venir = (
         _evenements_visibles(request.user)
         .filter(date_evenement__gte=timezone.now(), statut=Evenement.Statut.PUBLIE)
@@ -452,6 +459,7 @@ def detail(request, pk):
         "analyse_ia": analyse_ia if analyse_ia and analyse_ia.question_visible else None,
         "fiche_profil_vide": not est_admin and getattr(detecteur.fiche_de(request.user), "est_vide", True),
         "est_inscrit": evenement.pk in inscrits,
+        "favoris": set() if est_admin else recommandation.ids_favoris(request.user),
         "participants": _participants(evenement) if est_admin else None,
         "mois_param": (timezone.localtime(evenement.date_evenement).strftime("%Y-%m")
                        if evenement.date_evenement else timezone.localdate().strftime("%Y-%m")),
@@ -460,6 +468,65 @@ def detail(request, pk):
         "avis": avis,
         "google_maps_cle": settings.GOOGLE_MAPS_API_KEY,
     })
+
+
+def _rendre_recommandations(request, lignes, retour, vide, activite=False):
+    sources = {l["source"] for l in lignes} if activite else set()
+    if "activite" in sources:
+        origine = "D'après votre activité"
+    elif "fiche" in sources:
+        origine = "D'après votre fiche profil"
+    else:
+        origine = "Sélection générale" if activite and lignes else ""
+    est_admin = request.user.is_admin
+    return render(request, "evenements/_recommandations.html", {
+        "lignes": lignes,
+        "origine": origine,
+        "vide": vide,
+        "page_courante": retour,
+        "inscrits": set(),
+        "mes_participations": {},
+        "favoris": set() if est_admin else recommandation.ids_favoris(request.user),
+    })
+
+
+@login_required
+def pour_vous(request):
+    if request.user.is_admin:
+        raise PermissionDenied("Les recommandations sont réservées aux utilisateurs.")
+    try:
+        lignes = recommandation.pour_vous(request.user)
+    except Exception:
+        logger.exception("Recommandations indisponibles.")
+        return HttpResponse(status=503)
+    return _rendre_recommandations(
+        request, lignes, reverse("users:dashboard"), "Aucun événement à recommander pour le moment.", activite=True,
+    )
+
+
+@login_required
+def similaires(request, pk):
+    evenement = get_object_or_404(_evenements_visibles(request.user), pk=pk)
+    try:
+        lignes = recommandation.similaires(evenement, request.user)
+    except Exception:
+        logger.exception("Événements similaires indisponibles.")
+        return HttpResponse(status=503)
+    return _rendre_recommandations(
+        request, lignes, reverse("evenements:detail", args=[pk]), "Aucun événement similaire à venir.",
+    )
+
+
+@login_required
+@require_POST
+def favori(request, pk):
+    if request.user.is_admin:
+        raise PermissionDenied("Les favoris sont réservés aux utilisateurs.")
+    evenement = get_object_or_404(_evenements_visibles(request.user), pk=pk)
+    actif = recommandation.basculer_favori(request.user, evenement)
+    if request.headers.get("X-Requested-With") == "fetch":
+        return JsonResponse({"favori": actif})
+    return redirect(_url_retour(request, reverse("evenements:detail", args=[pk])))
 
 
 @login_required
@@ -831,6 +898,7 @@ def creer(request):
         "google_maps_map_id": settings.GOOGLE_MAPS_MAP_ID,
         "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
         "visio_api": visio.plateformes_configurees(),
+        **_contexte_creneaux(),
     })
 
 
@@ -872,6 +940,7 @@ def modifier(request, pk):
         "google_maps_map_id": settings.GOOGLE_MAPS_MAP_ID,
         "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
         "visio_api": visio.plateformes_configurees(),
+        **_contexte_creneaux(),
     })
 
 
@@ -881,6 +950,61 @@ def _date_locale(valeur):
     except ValueError:
         return None
     return timezone.make_aware(date)
+
+
+def _contexte_creneaux():
+    du, au = CreneauForm.periode_initiale()
+    return {"creneau_durees": DUREES_CRENEAU, "creneau_du": du, "creneau_au": au}
+
+
+@admin_required
+@require_POST
+def suggerer_creneaux(request):
+    evenement = None
+    if request.POST.get("evenement"):
+        try:
+            evenement = Evenement.objects.filter(pk=int(request.POST["evenement"])).first()
+        except ValueError:
+            evenement = None
+    projet = Evenement(pk=evenement.pk if evenement else None)
+    form = CreneauForm(request.POST, instance=projet)
+    if not form.is_valid():
+        champs = [
+            {"champ": nom, "libelle": form.fields[nom].label, "message": erreurs[0]}
+            for nom, erreurs in form.errors.items()
+        ]
+        return JsonResponse({"ok": False, "champs": champs}, status=400)
+    donnees = form.cleaned_data
+    duree = timedelta(minutes=donnees["duree"])
+    try:
+        resultat = creneaux.suggerer(projet, duree, donnees["du"], donnees["au"])
+    except Exception:
+        logger.exception("Suggestion de créneaux indisponible.")
+        return JsonResponse({"ok": False, "erreur": "Suggestions indisponibles pour le moment."}, status=503)
+    lignes = []
+    for c in resultat["creneaux"]:
+        debut, fin = c["debut"], c["fin"]
+        lignes.append({
+            "debut": debut.strftime("%Y-%m-%dT%H:%M"),
+            "fin": fin.strftime("%Y-%m-%dT%H:%M"),
+            "jour": creneaux.JOURS[c["jour"]].capitalize(),
+            "date": f"{debut.day} {NOMS_MOIS[debut.month - 1].lower()} {debut.year}",
+            "horaire": (f"{debut:%H:%M} – {fin:%H:%M}" if fin.date() == debut.date()
+                        else f"{debut:%H:%M} – {fin:%d/%m %H:%M}"),
+            "duree": creneaux.libelle_duree(duree),
+            "presence": None if c["presence"] is None else round(c["presence"] * 100),
+            "score": None if c["presence"] is None else round(c["score"] * 100),
+            "limite": c["base"] != "categorie",
+            "raisons": c["raisons"],
+        })
+    if not lignes:
+        message = (f"Aucun créneau libre sur cette période pour « {projet.lieu} »." if resultat["occupes"]
+                   else "Aucun créneau possible sur cette période.")
+    elif len(lignes) < creneaux.NB_CRENEAUX:
+        message = f"Seulement {len(lignes)} créneau{'x' if len(lignes) > 1 else ''} possible{'s' if len(lignes) > 1 else ''} sur cette période."
+    else:
+        message = ""
+    return JsonResponse({"ok": True, "creneaux": lignes, "message": message})
 
 
 @admin_required
@@ -922,6 +1046,10 @@ def publier(request, pk):
             + ", puis cliquez sur « Enregistrer et publier ».",
         )
         return redirect("evenements:modifier", pk=pk)
+    conflit = evenement.erreur_conflit_de_lieu()
+    if conflit:
+        messages.error(request, f"Impossible de publier : {conflit}")
+        return redirect("evenements:modifier", pk=pk)
 
     services.publier(evenement)
     messages.success(request, f"« {evenement.titre} » est publié : les utilisateurs peuvent s'inscrire.")
@@ -958,6 +1086,8 @@ def retablir(request, pk):
     elif manquants:
         messages.error(request, "Impossible de rétablir : complétez d'abord " + ", ".join(manquants) + ".")
         return redirect("evenements:modifier", pk=pk)
+    elif conflit := evenement.erreur_conflit_de_lieu():
+        messages.error(request, f"Impossible de rétablir : {conflit}")
     else:
         services.publier(evenement)
         inscriptions.remplir_places(evenement.pk)

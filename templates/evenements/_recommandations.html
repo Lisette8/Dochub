@@ -1,0 +1,9 @@
+<div class="ev-reco-resultat" data-origine="{{ origine }}">
+  {% if lignes %}
+    <div class="ev-grille-cartes">
+      {% for ligne in lignes %}{% include "evenements/_carte_evenement.html" with evt=ligne.evenement raison=ligne.raison icone=ligne.icone %}{% endfor %}
+    </div>
+  {% else %}
+    <div class="ev-vide">{% include "partials/icon.html" with name="calendar" %}<p>{{ vide }}</p></div>
+  {% endif %}
+</div>

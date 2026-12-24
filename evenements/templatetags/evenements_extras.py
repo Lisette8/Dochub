@@ -174,6 +174,11 @@ def cle(dictionnaire, valeur):
 
 
 @register.filter
+def est_dans(ensemble, valeur):
+    return bool(ensemble) and valeur in ensemble
+
+
+@register.filter
 def ordinal(n):
     """1 -> 1re, 2 -> 2e (position dans la liste d'attente)."""
     if not n:

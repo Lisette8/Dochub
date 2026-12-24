@@ -1902,6 +1902,46 @@ body.ev-modal-ouvert { overflow: hidden; }
 .ev-collab-qui strong { font-size: .86rem; line-height: 1.25; }
 .ev-collab-qui small { font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-collab-vide { margin: 0; font-size: .82rem; color: var(--muted); }
+
+.ev-accueil { margin-bottom: 20px; }
+.ev-reco { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ev-reco-tete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ev-page .ev-reco-tete h2 { margin: 0; font: 600 1.45rem/1.2 var(--serif); color: var(--encre); }
+.ev-reco-tete .ev-lien-mono { margin-left: auto; }
+.ev-vide[data-reco-erreur] .ev-btn svg { width: 14px; height: 14px; margin: 0; color: inherit; }
+.ev-reco-attente { height: 340px; border-radius: 12px; border: 1px solid var(--ligne2); background: linear-gradient(100deg, #F1EADC 30%, var(--velin) 50%, #F1EADC 70%); background-size: 200% 100%; animation: ev-reco-attente 1.4s linear infinite; }
+@keyframes ev-reco-attente { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .ev-reco-attente { animation: none; } }
+.ev-raison { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 9px 11px; border-radius: 8px; background: #E6E9F7; color: #1A2A85; font-size: .78rem; line-height: 1.4; }
+.ev-raison .icon { width: 15px; height: 15px; margin-top: 1px; }
+.ev-raison span { min-width: 0; overflow-wrap: anywhere; }
+.ev-ticket-fin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ev-favori { margin: 0; }
+.ev-favori.bloc { margin-top: 10px; }
+.ev-favori [aria-pressed="true"] { color: var(--cachet) !important; }
+.ev-favori [aria-pressed="true"] .icon { fill: currentColor; }
+
+.ev-creneaux { background: var(--nuit); color: #E8EAF7; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; container-type: inline-size; }
+.ev-creneaux-reglages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ev-creneaux-reglages label { display: flex; flex-direction: column; gap: 6px; font-size: .78rem; font-weight: 600; color: #C9CEEA; min-width: 0; }
+.ev-form .ev-creneaux-reglages select, .ev-form .ev-creneaux-reglages input { width: 100%; min-height: 40px; border-radius: 7px; border: 1px solid #3B4588; background-color: #FBF8F1; color: var(--encre); padding: 0 10px; font: inherit; font-size: .84rem; }
+.ev-page .ev-btn.ev-creneaux-lancer { background: #B9C3FF; border-color: #B9C3FF; color: var(--nuit); white-space: normal; min-height: 42px; }
+.ev-page .ev-btn.ev-creneaux-lancer:hover { background: #fff; border-color: #fff; color: var(--nuit); }
+.ev-creneaux-lancer[disabled] { opacity: .6; cursor: progress; }
+.ev-creneaux-message { font-size: .84rem; color: #F3E3B5; }
+.ev-creneaux-message button { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.ev-creneaux-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ev-creneau { background: var(--velin); color: var(--encre); border: 2px solid transparent; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ev-creneau.choisi { border-color: #6F7FD8; }
+.ev-creneau-rang { font: 600 .62rem var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--cachet); }
+.ev-creneau h3 { margin: 0; font: 600 1.12rem/1.2 var(--serif); }
+.ev-creneau-heure { font: 500 .8rem var(--mono); }
+.ev-creneau-presence { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: .78rem; font-weight: 600; }
+.ev-creneau ul { margin: 0; padding-left: 16px; font-size: .78rem; line-height: 1.45; color: #4A4339; }
+.ev-creneau li + li { margin-top: 4px; }
+.ev-creneau .ev-btn { margin-top: auto; }
+@container (min-width: 640px) { .ev-creneaux-liste { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .ev-creneaux-reglages { grid-template-columns: 1fr; } }
 </style>
 
 <script>
@@ -2123,7 +2163,55 @@ body.ev-modal-ouvert { overflow: hidden; }
       });
     }
 
+    function chargerRecommandations(section) {
+      var contenu = section.querySelector("[data-reco-contenu]"), erreur = section.querySelector("[data-reco-erreur]");
+      section.setAttribute("aria-busy", "true");
+      contenu.hidden = false;
+      erreur.hidden = true;
+      fetch(section.dataset.reco, {credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
+        .then(function (rep) {
+          if (!rep.ok || rep.redirected) { throw new Error("indisponible"); }
+          return rep.text();
+        })
+        .then(function (html) {
+          contenu.innerHTML = html;
+          var resultat = contenu.querySelector("[data-origine]"), origine = section.querySelector("[data-reco-origine]");
+          origine.textContent = resultat ? resultat.dataset.origine : "";
+          origine.hidden = !origine.textContent;
+        })
+        .catch(function () { contenu.hidden = true; erreur.hidden = false; })
+        .then(function () { section.setAttribute("aria-busy", "false"); });
+    }
+
+    function brancherRecommandations() {
+      document.querySelectorAll("[data-reco]").forEach(function (section) {
+        section.querySelector("[data-reco-relancer]").addEventListener("click", function () { chargerRecommandations(section); });
+        chargerRecommandations(section);
+      });
+    }
+
+    document.addEventListener("submit", function (e) {
+      var form = e.target;
+      if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-favori")) { return; }
+      e.preventDefault();
+      var bouton = form.querySelector("button");
+      bouton.disabled = true;
+      fetch(form.action, {method: "POST", body: new FormData(form), credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
+        .then(function (rep) { if (!rep.ok) { throw new Error("refus"); } return rep.json(); })
+        .then(function (donnees) {
+          document.querySelectorAll("form[data-favori]").forEach(function (f) {
+            if (f.action !== form.action) { return; }
+            var b = f.querySelector("button"), texte = b.querySelector("[data-oui]");
+            b.setAttribute("aria-pressed", donnees.favori ? "true" : "false");
+            if (texte) { texte.textContent = donnees.favori ? texte.dataset.oui : texte.dataset.non; }
+          });
+          bouton.disabled = false;
+        })
+        .catch(function () { HTMLFormElement.prototype.submit.call(form); });
+    });
+
     document.addEventListener("DOMContentLoaded", function () {
+      brancherRecommandations();
       brancherDialogues();
       brancherPlaques();
       brancherMotNote();

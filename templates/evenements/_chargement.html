@@ -1,0 +1,18 @@
+<section class="ev-reco" id="{{ ancre }}" aria-labelledby="{{ ancre }}-titre" data-reco="{{ url }}" aria-busy="true">
+  <div class="ev-reco-tete">
+    <h2 id="{{ ancre }}-titre">{{ titre }}</h2>
+    <span class="ev-badge-ia" data-reco-origine hidden></span>
+    <a class="ev-lien-mono" href="{% url 'evenements:liste' %}">Tous les événements</a>
+  </div>
+  <div data-reco-contenu>
+    <div class="ev-grille-cartes" aria-hidden="true">
+      <div class="ev-reco-attente"></div><div class="ev-reco-attente"></div><div class="ev-reco-attente"></div>
+    </div>
+    <span class="ev-sr" role="status">Chargement</span>
+  </div>
+  <div class="ev-vide" data-reco-erreur role="alert" hidden>
+    {% include "partials/icon.html" with name="alert" %}
+    <p>Recommandations indisponibles pour le moment.</p>
+    <button type="button" class="ev-btn secondaire petit" data-reco-relancer>{% include "partials/icon.html" with name="rotate" %} Réessayer</button>
+  </div>
+</section>

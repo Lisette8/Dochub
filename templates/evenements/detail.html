@@ -224,6 +224,7 @@
         {% else %}
           {% include "evenements/_inscription.html" with disposition="colonne" %}
         {% endif %}
+        {% if not user.is_admin %}{% include "evenements/_favori.html" with bloc=True %}{% endif %}
         {% if not user.is_admin and evenement.est_publie and evenement.est_a_venir %}
           <p class="dt-mention-fiche">{% include "partials/icon.html" with name="shield" %}<span>Votre fiche profil sert à préparer votre inscription et reste réservée aux organisateurs.{% if fiche_profil_vide %} <a href="{% url 'profils:fiche' %}">Compléter ma fiche</a>{% endif %}</span></p>
         {% endif %}
@@ -273,6 +274,9 @@
       {% endif %}
     </div>
   </div>
+
+  {% url 'evenements:similaires' evenement.pk as url_similaires %}
+  {% include "evenements/_chargement.html" with titre="Événements similaires" ancre="similaires" url=url_similaires %}
 </div>
 {% endwith %}
 {% endblock %}
