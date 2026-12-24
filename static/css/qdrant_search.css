@@ -118,8 +118,9 @@
 
 .qdrant-result__text mark,
 .rag-excerpt mark {
-  color: #111827;
-  background: #FEF08A;
+  color: var(--encre);
+  background: rgba(35, 56, 168, .14);
+  box-shadow: inset 0 -2px 0 var(--bleu);
   font-weight: 700;
 }
 

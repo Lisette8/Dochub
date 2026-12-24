@@ -1334,10 +1334,9 @@ class QdrantAdminViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "texte: 384")
-        self.assertEqual(
-            response.content.decode().count('name="csrfmiddlewaretoken"'),
-            2,
-        )
+        page = response.content.decode()
+        search_form = page.split(f'action="{self.detail_url}"', 1)[1].split("</form>", 1)[0]
+        self.assertIn('name="csrfmiddlewaretoken"', search_form)
 
     def test_qdrant_unavailable_shows_message_instead_of_server_error(self):
         self.client.force_login(self.admin)

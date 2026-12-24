@@ -1,0 +1,1 @@
+<span class="ev-etoiles" aria-hidden="true">{% for n in "12345" %}<span class="{% if n|add:0 <= note|add:0 %}plein{% else %}vide{% endif %}">{% include "partials/icon.html" with name="star" %}</span>{% endfor %}</span>

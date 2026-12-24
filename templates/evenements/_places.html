@@ -1,10 +1,13 @@
-{# Jauge des participants d'un événement. Variable attendue : evt #}
-<div class="ev-places">
-  <div class="ev-places-top">
-    <span>{{ evt.nombre_participants }}{% if evt.capacite is not None %} / {{ evt.capacite }}{% endif %} participant{{ evt.nombre_participants|pluralize }}{% if evt.capacite is None %} · places illimitées{% endif %}</span>
-    {% if evt.capacite is not None %}<span class="pct">{{ evt.taux_remplissage }}%</span>{% endif %}
-  </div>
-  {% if evt.capacite is not None %}
-    <div class="ev-bar{% if evt.est_complet %} plein{% endif %}" role="progressbar" aria-valuenow="{{ evt.taux_remplissage }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ evt.taux_remplissage }}%"></span></div>
+{% load evenements_extras %}
+<div class="ev-places{% if compact %} compact{% endif %}">
+  {% if evt.capacite is None %}
+    <div class="ev-jauge" aria-hidden="true"><span style="width: 35%"></span></div>
+    <div class="ev-jauge-legende"><span>{{ evt.nombre_participants }} inscrit{{ evt.nombre_participants|pluralize }}</span><span class="ev-places-illimitees">Places illimitées</span></div>
+  {% else %}
+    <div class="ev-jauge {{ evt|remplissage }}" role="progressbar" aria-valuenow="{{ evt.taux_remplissage }}" aria-valuemin="0" aria-valuemax="100" aria-label="Remplissage : {{ evt.taux_remplissage }} %"><span style="width: {{ evt.taux_remplissage }}%"></span></div>
+    <div class="ev-jauge-legende">
+      <span>{{ evt.nombre_participants }} / {{ evt.capacite }}{% if evt.nombre_en_attente %} <span class="ev-places-attente">+{{ evt.nombre_en_attente }} en attente</span>{% endif %}</span>
+      <span>{% if evt.est_complet %}Complet{% else %}{{ evt.places_restantes }} place{{ evt.places_restantes|pluralize }}{% endif %}</span>
+    </div>
   {% endif %}
 </div>

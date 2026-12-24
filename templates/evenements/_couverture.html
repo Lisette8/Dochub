@@ -1,0 +1,5 @@
+{% load evenements_extras %}<span class="ev-couverture {{ evt|couleur }}{% if classe %} {{ classe }}{% endif %}{% if evt.image_couverture %} avec-image{% endif %}">
+  {% if evt.image_couverture %}<img src="{{ evt.image_couverture.url }}" alt="" loading="lazy" decoding="async">{% else %}<svg class="ev-couverture-motif" viewBox="0 0 230 230" fill="none" stroke="#FBF8F1" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="115" cy="115" r="30"/><circle cx="115" cy="115" r="52"/><circle cx="115" cy="115" r="74"/><circle cx="115" cy="115" r="96"/><circle cx="115" cy="115" r="112"/></svg>
+  <span class="ev-couverture-glyphe">{% include "evenements/_glyphe.html" with name=evt.categorie|lower taille=glyphe|default:36 trait="1.4" %}</span>{% endif %}
+  {% if not sans_cote %}<span class="ev-couverture-cote">EVT-{{ evt.created_at|date:"Y"|default:"0000" }}-{{ evt.pk|stringformat:"03d" }}</span>{% endif %}
+</span>

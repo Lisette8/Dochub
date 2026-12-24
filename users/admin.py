@@ -6,7 +6,7 @@
 - Modifier : identité, rôle (promouvoir / rétrograder), statut, suspension, motif.
 - Supprimer : avec la page de confirmation de Django.
 - Actions groupées : promouvoir, rétrograder, suspendre, bloquer, fermer,
-  rouvrir, renvoyer l'e-mail d'activation.
+  rouvrir, renvoyer l'e-mail d'activation, réinitialiser la double authentification.
 
 Accès : les comptes de rôle Administrateur (pas seulement les superutilisateurs).
 Garde-fou : un admin ne peut pas se supprimer, se rétrograder, ni suspendre /
@@ -22,13 +22,14 @@ from .account_actions import ACTION_LABELS, run_account_action
 from .admin_forms import UserAdminChangeForm, UserAdminCreationForm
 from .models import User
 from .permissions import user_is_admin
+from .emails import ECHEC_ENVOI
 from .services import send_activation_email
 
 # DocHub gère les droits par rôle (Utilisateur / Administrateur), pas par groupes.
 admin.site.unregister(Group)
 
-admin.site.site_header = "DocHub — Administration"
-admin.site.site_title = "DocHub"
+admin.site.site_header = "Insight Hub — Administration"
+admin.site.site_title = "Insight Hub"
 admin.site.index_title = "Gestion de la plateforme"
 
 
@@ -44,16 +45,19 @@ class UserAdmin(BaseUserAdmin):
     search_fields = ["email", "first_name", "last_name"]
     ordering = ["-date_joined"]
     list_per_page = settings.COMPTES_PAR_PAGE
-    readonly_fields = ["last_login", "date_joined"]
+    readonly_fields = ["last_login", "date_joined", "totp_actif"]
 
     fieldsets = [
         (None, {"fields": ["email", "password"]}),
-        ("Informations personnelles", {"fields": ["first_name", "last_name"]}),
+        ("Informations personnelles", {"fields": ["first_name", "last_name", "photo"]}),
         ("Rôle", {"fields": ["role"],
                   "description": "Utilisateur = compte normal. Administrateur = gère la plateforme et l'admin Django."}),
         ("Statut du compte", {"fields": ["statut", "suspendu_jusqua", "motif_statut"],
                               "description": "Seul un compte « Ouvert » peut se connecter. "
                                              "« Suspendu » demande une date de fin."}),
+        ("Double authentification", {"fields": ["totp_actif"],
+                                     "description": "Téléphone perdu : action « Réinitialiser la double "
+                                                    "authentification » dans la liste des comptes."}),
         ("Dates", {"fields": ["last_login", "date_joined"]}),
     ]
     add_fieldsets = [
@@ -62,7 +66,7 @@ class UserAdmin(BaseUserAdmin):
         ("Mot de passe (facultatif)", {"classes": ["wide"], "fields": ["password1", "password2"]}),
     ]
     actions = ["promouvoir_admin", "retrograder_utilisateur", "suspendre", "bloquer", "fermer",
-               "rouvrir", "renvoyer_activation"]
+               "rouvrir", "renvoyer_activation", "reinitialiser_2fa"]
 
     # ---------- Colonnes ----------
 
@@ -109,8 +113,10 @@ class UserAdmin(BaseUserAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if not change and getattr(form, "sends_activation_email", False):
-            send_activation_email(request, obj)
-            self.message_user(request, f"Un e-mail d'activation a été envoyé à {obj.email}.", messages.INFO)
+            if send_activation_email(request, obj):
+                self.message_user(request, f"Un e-mail d'activation a été envoyé à {obj.email}.", messages.INFO)
+            else:
+                self.message_user(request, ECHEC_ENVOI, messages.WARNING)
 
     # ---------- Actions groupées (règles communes avec les pages DocHub : account_actions.py) ----------
 
@@ -141,3 +147,7 @@ class UserAdmin(BaseUserAdmin):
     @admin.action(description=ACTION_LABELS["renvoyer_activation"])
     def renvoyer_activation(self, request, queryset):
         run_account_action(request, "renvoyer_activation", queryset)
+
+    @admin.action(description=ACTION_LABELS["reinitialiser_2fa"])
+    def reinitialiser_2fa(self, request, queryset):
+        run_account_action(request, "reinitialiser_2fa", queryset)

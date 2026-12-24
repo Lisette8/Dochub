@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ rapport.titre }} — DocHub{% endblock %}
+{% block title %}{{ rapport.titre }} — Insight Hub{% endblock %}
 {% block nav_stats %}active{% endblock %}
 
 {% block content %}
@@ -9,15 +9,15 @@
     <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px; flex-wrap:wrap;">
       <h1>{{ rapport.titre }}</h1>
       {% if rapport.statut == 'TRAITE' %}
-        <span class="badge" style="background:#DCFCE7; color:#166534; font-weight:600;">Traité</span>
+        <span class="badge" style="background:#E4EEE4; color:#24532D; font-weight:600;">Traité</span>
       {% elif rapport.statut == 'EN_COURS' %}
-        <span class="badge" style="background:#FEF3C7; color:#92400E; font-weight:600;">En cours</span>
+        <span class="badge" style="background:#F6EBD3; color:#8A5A12; font-weight:600;">En cours</span>
       {% else %}
-        <span class="badge" style="background:#EEF2FF; color:#4338CA; font-weight:600;">Nouveau</span>
+        <span class="badge" style="background:#E6E9F7; color:#1A2A85; font-weight:600;">Nouveau</span>
       {% endif %}
-      <span class="badge" style="background:#F1F5F9; color:#475569; font-weight:600;">{{ rapport.format }}</span>
+      <span class="badge" style="background:#EFE8DA; color:#3E4A51; font-weight:600;">{{ rapport.format }}</span>
       {% if rapport.archive %}
-        <span class="badge" style="background:#E2E8F0; color:#475569;">Archivé</span>
+        <span class="badge" style="background:#E5DED0; color:#3E4A51;">Archivé</span>
       {% endif %}
     </div>
     <p>Généré le {{ rapport.created_at|date:"d/m/Y à H:i" }}</p>
@@ -33,7 +33,6 @@
 </div>
 
 <div class="grid grid-2">
-  {# Colonne gauche : Contenu et données du rapport #}
   <div>
     <div class="card" style="margin-bottom:20px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; flex-wrap:wrap; gap:8px;">
@@ -50,21 +49,19 @@
       </div>
       {% endif %}
 
-      <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; overflow:hidden;">
-        <div style="background:#F1F5F9; padding:8px 16px; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">
+      <div style="background:#F6F1E6; border:1px solid #E5DED0; border-radius:12px; overflow:hidden;">
+        <div style="background:#EFE8DA; padding:8px 16px; border-bottom:1px solid #E5DED0; display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">
           <span>Aperçu du contenu du rapport</span>
           <span>{{ rapport.format }}</span>
         </div>
         <div style="padding:18px 20px;">
-          <pre style="margin:0; font-family:'Courier New', Courier, monospace, sans-serif; white-space:pre-wrap; color:#1E293B; font-size:0.92rem; line-height:1.7;">{{ rapport.contenu }}</pre>
+          <pre style="margin:0; font-family:'Courier New', Courier, monospace, sans-serif; white-space:pre-wrap; color:#1E1B16; font-size:0.92rem; line-height:1.7;">{{ rapport.contenu }}</pre>
         </div>
       </div>
     </div>
   </div>
 
-  {# Colonne droite : Suivi en lecture seule & Actions administratives #}
   <div>
-    {# Bloc Suivi & Note (lecture seule, modification centralisée sur la page Modifier) #}
     <div class="card" style="margin-bottom:20px;">
       <h2>Suivi & Statut</h2>
       <p class="sub">État de traitement et note interne associée</p>
@@ -75,11 +72,11 @@
         </label>
         <div>
           {% if rapport.statut == 'TRAITE' %}
-            <span class="badge" style="background:#DCFCE7; color:#166534; font-weight:600; font-size:0.9rem; padding:4px 14px;">Traité</span>
+            <span class="badge" style="background:#E4EEE4; color:#24532D; font-weight:600; font-size:0.9rem; padding:4px 14px;">Traité</span>
           {% elif rapport.statut == 'EN_COURS' %}
-            <span class="badge" style="background:#FEF3C7; color:#92400E; font-weight:600; font-size:0.9rem; padding:4px 14px;">En cours de traitement</span>
+            <span class="badge" style="background:#F6EBD3; color:#8A5A12; font-weight:600; font-size:0.9rem; padding:4px 14px;">En cours de traitement</span>
           {% else %}
-            <span class="badge" style="background:#EEF2FF; color:#4338CA; font-weight:600; font-size:0.9rem; padding:4px 14px;">Nouveau</span>
+            <span class="badge" style="background:#E6E9F7; color:#1A2A85; font-weight:600; font-size:0.9rem; padding:4px 14px;">Nouveau</span>
           {% endif %}
         </div>
       </div>
@@ -89,14 +86,13 @@
           Note interne
         </label>
         {% if rapport.note %}
-          <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px 14px; font-size:0.92rem; color:var(--text-2); line-height:1.6; white-space:pre-wrap;">{{ rapport.note }}</div>
+          <div style="background:#F6F1E6; border:1px solid var(--border); border-radius:10px; padding:12px 14px; font-size:0.92rem; color:var(--text-2); line-height:1.6; white-space:pre-wrap;">{{ rapport.note }}</div>
         {% else %}
           <div style="color:var(--muted); font-size:0.88rem; font-style:italic;">Aucune note interne pour le moment.</div>
         {% endif %}
       </div>
     </div>
 
-    {# Actions d'administration & Archivage (US-52) #}
     <div class="card">
       <h2>Gestion du rapport</h2>
       <p class="sub">Actions secondaires d'administration</p>

@@ -1,55 +1,49 @@
 {% extends "base.html" %}
 {% load evenements_extras %}
-{% block title %}Supprimer l'événement — DocHub{% endblock %}
+{% block title %}Supprimer l'événement — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
 
 {% block content %}
 <div class="ev-page">
-  <div class="ev-crumb">
-    <a href="{% url 'evenements:gestion' %}">Événements</a> /
-    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:40 }}</a> / Supprimer
-  </div>
-  <div class="page-head">
-    <div>
-      <div class="ev-title-row">
-        <h1>Supprimer l'événement</h1>
-        <span class="badge vue-admin">{% include "partials/icon.html" with name="shield" %} Vue administrateur</span>
-      </div>
-      <p>Cette action est définitive.</p>
-    </div>
-  </div>
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'evenements:gestion' %}">Gestion</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
+    <span aria-current="page">Supprimer</span>
+  </nav>
 
-  <section class="card ev-danger-zone" style="max-width:640px">
-    <div class="ev-item" style="border:0; margin:0; padding:0">
-      <div class="ev-date{% if not evenement.est_a_venir %} passe{% endif %}">
-        <span class="jour">{{ evenement.date_evenement|date:"j" }}</span>
-        <span class="mois">{{ evenement.date_evenement|mois_court }}</span>
-      </div>
-      <div class="ev-item-body">
-        <span class="ev-item-title">{{ evenement.titre }}</span>
-        <div class="ev-meta">
-          <span>{% include "partials/icon.html" with name="calendar" %} {{ evenement.date_evenement|date:"l j F Y" }}</span>
-          <span>{% include "partials/icon.html" with name="clock" %} {{ evenement|horaire }}</span>
-          <span>{% include "partials/icon.html" with name="pin" %} {{ evenement.lieu }}</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="ev-warning">
-      {% include "partials/icon.html" with name="trash" %}
+  <section class="ev-acte" aria-labelledby="acte-titre">
+    <div class="ev-acte-tete">
+      <span class="ev-acte-ic" aria-hidden="true">{% include "partials/icon.html" with name="trash" %}</span>
       <div>
-        Voulez-vous vraiment supprimer cet événement ?
+        <h1 id="acte-titre">Supprimer l'événement</h1>
+        <p>{{ evenement.titre }} · {{ evenement.date_evenement|date_courte|lower }}{% if evenement.date_evenement %} · {{ evenement.date_evenement|time:"H:i" }}{% endif %}</p>
+      </div>
+      <span class="ev-tampon n droit">Définitif</span>
+    </div>
+
+    <div class="ev-acte-chiffres">
+      <div><strong>{{ evenement.nombre_participants }}</strong><span class="ev-kick">Inscrit{{ evenement.nombre_participants|pluralize }}</span></div>
+      <div><strong>{{ evenement.nombre_en_attente }}</strong><span class="ev-kick">En attente</span></div>
+      <div><strong>{% if evenement.est_a_venir and not evenement.est_annule %}{{ evenement.nombre_participants|add:evenement.nombre_en_attente }}{% else %}0{% endif %}</strong><span class="ev-kick">Prévenus</span></div>
+    </div>
+
+    <div class="ev-alerte annule" role="alert">
+      {% include "partials/icon.html" with name="alert" %}
+      <div>
+        Voulez-vous vraiment supprimer cet événement ? Cette action est définitive.
         {% if evenement.nombre_participants %}
           <strong>{{ evenement.nombre_participants }} inscription{{ evenement.nombre_participants|pluralize }}</strong> {{ evenement.nombre_participants|pluralize:"sera,seront" }} également supprimée{{ evenement.nombre_participants|pluralize }}.
+          {% if evenement.est_a_venir and not evenement.est_annule %}Les inscrits seront prévenus par notification et par e-mail.{% endif %}
         {% endif %}
+        {% if not evenement.est_annule and evenement.est_a_venir %}<br>Pour garder une trace, vous pouvez plutôt <a href="{% url 'evenements:detail' evenement.pk %}">l'annuler avec un motif</a>.{% endif %}
       </div>
     </div>
 
     <form method="post" class="ev-form-actions">
       {% csrf_token %}
-      <a class="btn secondary" href="{% url 'evenements:detail' evenement.pk %}">Annuler</a>
-      <button type="submit" class="btn" style="background:var(--danger)">{% include "partials/icon.html" with name="trash" %} Oui, supprimer</button>
+      <a class="ev-btn secondaire" href="{% url 'evenements:detail' evenement.pk %}">Retour</a>
+      <button type="submit" class="ev-btn rouge">{% include "partials/icon.html" with name="trash" %} Supprimer définitivement</button>
     </form>
   </section>
 </div>

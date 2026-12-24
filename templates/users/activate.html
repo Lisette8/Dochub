@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Activer mon compte — DocHub{% endblock %}
+{% block title %}Activer mon compte — Insight Hub{% endblock %}
 {% block body %}
 <div class="auth">
   {% include "users/_auth_hero.html" %}
@@ -8,7 +8,7 @@
       <form class="auth-form" method="post" novalidate>
         {% csrf_token %}
         <h2>Activer mon compte</h2>
-        <p class="lead">Choisissez le mot de passe de votre compte DocHub.</p>
+        <p class="lead">Choisissez le mot de passe de votre compte Insight Hub.</p>
         {% if form.non_field_errors %}<div class="alert" role="alert">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>{% endif %}
         {% include "partials/field.html" with field=form.new_password1 %}
         {% include "partials/field.html" with field=form.new_password2 %}

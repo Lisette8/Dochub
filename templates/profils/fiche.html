@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if vue_admin %}Fiche de {{ personne.get_full_name }}{% else %}Ma fiche profil{% endif %} — Insight Hub{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profils.css' %}?v=3">{% endblock %}
+{% block nav_profil %}{% if not vue_admin %}active{% endif %}{% endblock %}
+{% block nav_users %}{% if vue_admin %}active{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    {% if vue_admin %}<h1>Fiche de <em>{{ personne.get_full_name }}</em></h1><p>{{ personne.email }}{% if fiche.modifie_le %} · {{ fiche.modifie_le|date:"d/m/Y H:i" }}{% endif %}</p>{% else %}<h1>Ma fiche <em>profil</em></h1>{% endif %}
+  </div>
+  {% if vue_admin %}
+  <div class="head-actions">
+    <a class="btn secondary" href="{% url 'users:user_list' %}">{% include "partials/icon.html" with name="arrow-left" %} Utilisateurs</a>
+    {% if not fiche.est_vide %}
+    <a class="btn secondary" href="{% url 'profils:admin_pdf' personne.pk %}">{% include "partials/icon.html" with name="download" %} PDF</a>
+    <a class="btn secondary" href="{% url 'profils:admin_image' personne.pk %}">{% include "partials/icon.html" with name="image" %} Image</a>
+    {% endif %}
+  </div>
+  {% elif not fiche.est_vide %}
+  <div class="head-actions">
+    <a class="btn" href="{% url 'profils:modifier' %}">{% include "partials/icon.html" with name="edit" %} Modifier</a>
+    <a class="btn secondary" href="{% url 'profils:importer' %}">{% include "partials/icon.html" with name="file" %} Importer un CV</a>
+    <a class="btn secondary" href="{% url 'profils:pdf' %}">{% include "partials/icon.html" with name="download" %} PDF</a>
+    <a class="btn secondary" href="{% url 'profils:image' %}">{% include "partials/icon.html" with name="image" %} Image</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if fiche.est_vide and vue_admin %}
+<div class="card empty">Cet utilisateur n'a pas encore rempli sa fiche profil.</div>
+{% elif fiche.est_vide %}
+<div class="pf-depart">
+  <a class="card pf-choix" href="{% url 'profils:modifier' %}">
+    <span class="pf-choix-num">I</span>
+    <span class="pf-choix-icone">{% include "partials/icon.html" with name="edit" %}</span>
+    <strong>Remplir le formulaire</strong>
+    <span class="pf-choix-detail">Identité · Domaines · Parcours · Expériences · Projets · Compétences · Objectifs</span>
+  </a>
+  <a class="card pf-choix pf-choix-nuit" href="{% url 'profils:importer' %}">
+    <span class="pf-choix-num">II</span>
+    <span class="pf-choix-icone">{% include "partials/icon.html" with name="sparkle" %}</span>
+    <strong>Importer mon CV</strong>
+    <span class="pf-choix-detail">PDF · JPG · JPEG · PNG</span>
+  </a>
+</div>
+{% else %}
+
+<div class="pf-etat card{% if fiche.est_complet %} complet{% endif %}">
+  <div class="pf-jauge" style="--pf-pct: {{ pourcentage }}" role="img" aria-label="Fiche remplie à {{ pourcentage }} %">
+    <span>{{ pourcentage }}<small>%</small></span>
+  </div>
+  <div class="pf-etat-texte">
+    <h2>{% if fiche.est_complet %}Profil complet <span class="badge ok">Complet</span>{% else %}Profil incomplet <span class="badge warn">{{ manquants|length }} à compléter</span>{% endif %}</h2>
+    {% if manquants %}
+    <ul class="pf-manquants">
+      {% for section, libelle in manquants %}<li>{% if vue_admin %}<span>{{ libelle }}</span>{% else %}<a href="{% url 'profils:modifier' %}#{{ section }}">{{ libelle }}</a>{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% if fiche.cv_fichier %}
+  <div class="pf-etat-doc">
+    <span class="pf-doc-icone">{% include "partials/icon.html" with name="file" %}</span>
+    <div>
+      <a href="{% if vue_admin %}{% url 'profils:admin_document' personne.pk %}{% else %}{% url 'profils:document' %}{% endif %}" target="_blank" rel="noopener"><strong>{{ fiche.cv_nom_original }}</strong></a>
+      <div class="cell-hint">{{ fiche.cv_importe_le|date:"d/m/Y" }}</div>
+      {% if not vue_admin %}
+      <div class="pf-etat-doc-actions">
+        <a class="link-btn" href="{% url 'profils:importer' %}">Remplacer</a>
+        <form method="post" action="{% url 'profils:supprimer_document' %}" class="inline-form">
+          {% csrf_token %}
+          <button type="submit" class="link-btn danger">Supprimer</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<article class="pf-cv">
+  <aside class="pf-cv-cote">
+    {% include "partials/avatar.html" with u=personne size="xl" %}
+    <h2 class="pf-cv-nom">{{ personne.get_full_name }}</h2>
+    {% if fiche.titre %}<p class="pf-cv-titre">{{ fiche.titre }}</p>{% endif %}
+    <ul class="pf-cv-contact">
+      <li>{% include "partials/icon.html" with name="send" %} {{ personne.email }}</li>
+      {% if fiche.telephone %}<li>{% include "partials/icon.html" with name="phone" %} {{ fiche.telephone }}</li>{% endif %}
+      {% if fiche.ville %}<li>{% include "partials/icon.html" with name="pin" %} {{ fiche.ville }}</li>{% endif %}
+    </ul>
+    {% if fiche.domaine_principal or fiche.domaines_secondaires %}
+    <h3>Domaines</h3>
+    <div class="pf-puces">
+      {% if fiche.domaine_principal %}<span class="pf-puce principale">{{ fiche.domaine_principal }}</span>{% endif %}
+      {% for d in fiche.domaines_secondaires %}<span class="pf-puce">{{ d }}</span>{% endfor %}
+    </div>
+    {% endif %}
+    {% if fiche.competences_techniques %}
+    <h3>Compétences techniques</h3>
+    <div class="pf-puces">{% for c in fiche.competences_techniques %}<span class="pf-puce">{{ c }}</span>{% endfor %}</div>
+    {% endif %}
+    {% if fiche.competences_personnelles %}
+    <h3>Compétences personnelles</h3>
+    <div class="pf-puces">{% for c in fiche.competences_personnelles %}<span class="pf-puce">{{ c }}</span>{% endfor %}</div>
+    {% endif %}
+    {% if fiche.centres_interet %}
+    <h3>Centres d'intérêt</h3>
+    <div class="pf-puces">{% for c in fiche.centres_interet %}<span class="pf-puce">{{ c }}</span>{% endfor %}</div>
+    {% endif %}
+    {% if fiche.apprentissages %}
+    <h3>Souhaite apprendre</h3>
+    <div class="pf-puces">{% for c in fiche.apprentissages %}<span class="pf-puce apprendre">{{ c }}</span>{% endfor %}</div>
+    {% endif %}
+  </aside>
+
+  <div class="pf-cv-corps">
+    {% if fiche.resume %}
+    <section class="pf-cv-section">
+      <h3>À propos</h3>
+      <p class="pf-cv-texte">{{ fiche.resume|linebreaksbr }}</p>
+    </section>
+    {% endif %}
+
+    {% if experiences %}
+    <section class="pf-cv-section">
+      <h3>Expériences</h3>
+      <ol class="pf-frise">
+        {% for e in experiences %}
+        <li>
+          <span class="pf-frise-date">{{ e.periode }}</span>
+          <strong>{{ e.poste }}</strong>
+          <span class="pf-frise-sous">{% if e.organisation %}{{ e.organisation }}{% endif %}{% if e.type_libelle %}<span class="badge">{{ e.type_libelle }}</span>{% endif %}</span>
+          {% if e.description %}<p>{{ e.description }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+
+    {% if formations %}
+    <section class="pf-cv-section">
+      <h3>Parcours académique</h3>
+      <ol class="pf-frise">
+        {% for f in formations %}
+        <li>
+          <span class="pf-frise-date">{{ f.periode }}</span>
+          <strong>{{ f.diplome }}</strong>
+          {% if f.etablissement or f.domaine %}<span class="pf-frise-sous">{{ f.etablissement }}{% if f.etablissement and f.domaine %} · {% endif %}{{ f.domaine }}</span>{% endif %}
+          {% if f.description %}<p>{{ f.description }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+
+    {% if projets %}
+    <section class="pf-cv-section">
+      <h3>Projets</h3>
+      <div class="pf-projets">
+        {% for p in projets %}
+        <div class="pf-projet">
+          <div class="pf-projet-tete">
+            <strong>{{ p.titre }}</strong>
+            {% if p.periode %}<span class="pf-frise-date">{{ p.periode }}</span>{% endif %}
+          </div>
+          {% if p.description %}<p>{{ p.description }}</p>{% endif %}
+          {% if p.technologies %}<div class="pf-puces clair">{% for t in p.technologies %}<span class="pf-puce">{{ t }}</span>{% endfor %}</div>{% endif %}
+          {% if p.lien %}<a class="pf-projet-lien" href="{{ p.lien }}" target="_blank" rel="noopener noreferrer">{% include "partials/icon.html" with name="link" %} {{ p.lien|truncatechars:48 }}</a>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if fiche.objectifs %}
+    <section class="pf-cv-section">
+      <h3>Objectifs professionnels</h3>
+      <p class="pf-cv-texte pf-objectifs">{{ fiche.objectifs|linebreaksbr }}</p>
+    </section>
+    {% endif %}
+  </div>
+</article>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,96 @@
+{% load evenements_extras %}
+<section class="ev-avis" id="avis" aria-labelledby="avis-titre">
+  <h2 class="ev-sr" id="avis-titre">Avis des participants</h2>
+  <div class="ev-avis-grille{% if not avis.peut_noter %} seule{% endif %}">
+    {% if avis.peut_noter %}
+      <div class="ev-carte ev-avis-moi">
+        <div class="ev-carte-tete sans-trait">
+          <h3>Votre avis</h3>
+          <span class="ev-tampon v">Présent·e</span>
+        </div>
+        {% if avis.mon_avis and not avis.mon_avis.modifiable %}
+          <div class="ev-avis-fige">
+            <span>{% include "evenements/_etoiles.html" with note=avis.mon_avis.note %} <span class="ev-sr">{{ avis.mon_avis.note }} sur 5</span></span>
+            <span class="ev-kick">Donné le {{ avis.mon_avis.created_at|date:"d/m/Y" }}</span>
+            {% if avis.mon_avis.commentaire %}<p>{{ avis.mon_avis.commentaire|linebreaksbr }}</p>{% endif %}
+          </div>
+        {% else %}
+          <form method="post" action="{% url 'evenements:avis_enregistrer' evenement.pk %}" class="ev-avis-form">
+            {% csrf_token %}
+            <fieldset class="ev-etoiles-saisie">
+              <legend class="ev-sr">Note</legend>
+              <div class="ev-etoiles-ligne">
+                <div class="ev-etoiles-choix">
+                  {% for n in "54321" %}
+                    <input type="radio" name="note" value="{{ n }}" id="avis-note-{{ n }}" required
+                           {% if avis.form.note.value|stringformat:"s" == n %}checked{% endif %}>
+                    <label for="avis-note-{{ n }}" title="{{ n }} / 5">{% include "partials/icon.html" with name="star" %}<span class="ev-sr">{{ n }} sur 5</span></label>
+                  {% endfor %}
+                </div>
+                <span class="ev-etoiles-mot" data-mot-note aria-hidden="true"></span>
+              </div>
+            </fieldset>
+            <div class="ev-champ">
+              <label class="ev-sr" for="{{ avis.form.commentaire.id_for_label }}">{{ avis.form.commentaire.label }}</label>
+              {{ avis.form.commentaire }}
+            </div>
+            <div class="ev-avis-actions">
+              <span class="ev-compteur" data-compteur-pour="{{ avis.form.commentaire.id_for_label }}">{{ avis.form.commentaire.value|default:""|length }} / 1000</span>
+              {% if avis.mon_avis %}<span class="ev-aide">Modifiable jusqu'au {{ avis.mon_avis.modifiable_jusqua|date:"d/m/Y à H:i" }}</span>{% endif %}
+              <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="send" %} {% if avis.mon_avis %}Modifier mon avis{% else %}Publier mon avis{% endif %}</button>
+            </div>
+          </form>
+          {% if avis.mon_avis %}
+            <form method="post" action="{% url 'evenements:avis_supprimer' evenement.pk %}" class="ev-avis-suppr"
+                  data-confirm="Votre note et votre commentaire seront définitivement supprimés."
+                  data-confirm-titre="Supprimer votre avis ?" data-confirm-cible="{{ evenement.titre }}"
+                  data-confirm-ok="Supprimer l'avis" data-confirm-retour="Garder mon avis">
+              {% csrf_token %}
+              <button type="submit" class="ev-lien danger">{% include "partials/icon.html" with name="trash" %} Supprimer mon avis</button>
+            </form>
+          {% endif %}
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <div class="ev-carte ev-avis-bilan">
+      {% if avis.stats.nb %}
+        {% widthratio avis.stats.moyenne 1 1 as moyenne_arrondie %}
+        <div class="ev-avis-synthese">
+          <div class="ev-avis-moyenne">
+            <b aria-hidden="true">{{ avis.stats.moyenne|note_fr }}</b><small aria-hidden="true">sur 5</small>
+            <span class="ev-sr">{{ avis.stats.moyenne|note_fr }} / 5</span>
+          </div>
+          <div class="ev-avis-repartition" aria-label="Répartition des notes">
+            <div class="ev-avis-entete-bilan">{% include "evenements/_etoiles.html" with note=moyenne_arrondie %}<span>{{ avis.stats.nb }} avis de participants présents</span></div>
+            {% for r in avis.stats.repartition %}
+              <div class="ev-avis-ligne">
+                <span class="ev-avis-niveau">{{ r.note }} ★</span>
+                <div class="ev-jauge ocre" role="progressbar" aria-valuenow="{{ r.pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ r.note }} étoiles : {{ r.nb }} avis"><span style="width: {{ r.pct }}%"></span></div>
+                <span class="ev-avis-nb">{{ r.pct }} %</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <ul class="ev-avis-liste">
+          {% for a in avis.liste %}
+            <li class="ev-avis-item">
+              <span class="ev-avatar couleur-{{ forloop.counter0|divisibleby:2|yesno:'b,r' }}" aria-hidden="true">{{ a.participation.utilisateur.first_name|slice:":1"|upper }}{{ a.participation.utilisateur.last_name|slice:":1"|upper }}</span>
+              <div class="ev-avis-corps">
+                <div class="ev-avis-entete">
+                  <strong>{{ a.auteur_affiche }}</strong>
+                  {% include "evenements/_etoiles.html" with note=a.note %}<span class="ev-sr">{{ a.note }} sur 5</span>
+                  <span class="ev-kick">{{ a.created_at|date:"d.m" }}</span>
+                </div>
+                {% if a.commentaire %}<p>{{ a.commentaire|linebreaksbr }}</p>{% endif %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="ev-vide">Aucun avis pour le moment.</p>
+      {% endif %}
+    </div>
+  </div>
+</section>

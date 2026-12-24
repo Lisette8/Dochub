@@ -1,20 +1,21 @@
-{# Tableau des participants d'un événement (réservé à l'administrateur).             #}
-{# Variables : evt (événement), participants, page_courante, url_fermer (facultatif). #}
-<section class="card ev-hover" id="participants">
-  <div class="ev-card-head">
+{% load evenements_extras %}
+<section class="ev-carte" id="participants" aria-labelledby="participants-titre">
+  <div class="ev-carte-entete">
     <div>
-      <h2>Participants{% if url_fermer %} — {{ evt.titre }}{% endif %}</h2>
-      <p class="sub">
+      <h2 id="participants-titre">Participants{% if url_fermer %} — {{ evt.titre }}{% endif %}</h2>
+      <p>
         {{ evt.nombre_participants }} inscrit{{ evt.nombre_participants|pluralize }}
-        {% if evt.capacite is None %}· capacité illimitée
+        {% if evt.capacite is None %}· places illimitées
         {% elif evt.est_complet %}· complet ({{ evt.capacite }} places)
         {% else %}· {{ evt.places_restantes }} place{{ evt.places_restantes|pluralize }} restante{{ evt.places_restantes|pluralize }} sur {{ evt.capacite }}{% endif %}
+        {% if evt.nombre_en_attente or evt.nombre_proposees %}· {{ evt.nombre_en_attente|add:evt.nombre_proposees }} en liste d'attente{% endif %}
       </p>
     </div>
-    <div class="ev-card-head-actions">
+    <div class="ev-btn-duo">
+      <a class="ev-btn secondaire petit" href="{% url 'evenements:participants' evt.pk %}">{% include "partials/icon.html" with name="download" %} Liste, présences et exports</a>
       {% if url_fermer %}
-        <a class="btn secondary ev-btn-sm" href="{% url 'evenements:detail' evt.pk %}">Ouvrir la fiche</a>
-        <a class="ev-close" href="{{ url_fermer }}" title="Fermer" aria-label="Fermer">{% include "partials/icon.html" with name="x" %}</a>
+        <a class="ev-btn secondaire petit" href="{% url 'evenements:detail' evt.pk %}">{% include "partials/icon.html" with name="eye" %} Ouvrir la fiche</a>
+        <a class="ev-btn icone" href="{{ url_fermer }}" aria-label="Fermer le panneau des participants">{% include "partials/icon.html" with name="x" %}</a>
       {% endif %}
     </div>
   </div>
@@ -22,37 +23,36 @@
   {% include "evenements/_places.html" %}
 
   {% if participants %}
-    <div class="ev-table-wrap">
-      <table class="ev-table">
+    <div class="ev-tableau-wrap" style="margin-top:16px">
+      <table class="ev-tableau">
         <thead>
           <tr>
-            <th class="num">#</th>
-            <th>Participant</th>
-            <th>E-mail</th>
-            <th>Inscrit le</th>
-            <th class="right">Présence</th>
+            <th scope="col">Participant</th>
+            <th scope="col">Inscrit le</th>
+            <th scope="col" class="droite">Présence</th>
           </tr>
         </thead>
         <tbody>
           {% for p in participants %}
             <tr>
-              <td class="num" data-label="#">{{ forloop.counter }}</td>
-              <td data-label="Participant">
-                <span class="ev-person">
-                  <span class="avatar sm">{{ p.utilisateur.first_name|slice:":1"|upper }}{{ p.utilisateur.last_name|slice:":1"|upper }}</span>
-                  <span class="ev-person-name">{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</span>
+              <td>
+                <span class="ev-personne">
+                  <span class="ev-avatar" aria-hidden="true">{{ p.utilisateur|initiales }}</span>
+                  <span>
+                    <span class="ev-personne-nom">{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</span>
+                    <span class="ev-personne-mail"><a href="mailto:{{ p.utilisateur.email }}">{{ p.utilisateur.email }}</a></span>
+                  </span>
                 </span>
               </td>
-              <td class="muted" data-label="E-mail"><a href="mailto:{{ p.utilisateur.email }}">{{ p.utilisateur.email }}</a></td>
-              <td class="muted" data-label="Inscrit le">{{ p.date_inscription|date:"d/m/Y à H:i" }}</td>
-              <td class="right" data-label="Présence">
+              <td class="ev-nowrap">{{ p.date_inscription|date:"d/m/Y · H:i" }}</td>
+              <td class="droite">
                 <form method="post" action="{% url 'evenements:presence' p.pk %}">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ page_courante }}">
                   {% if p.present %}
-                    <button type="submit" class="ev-presence oui" title="Cliquer pour marquer absent">{% include "partials/icon.html" with name="check" %} Présent</button>
+                    <button type="submit" class="ev-presence oui" aria-label="Présent : cliquer pour retirer le pointage">{% include "partials/icon.html" with name="check" %} Présent</button>
                   {% else %}
-                    <button type="submit" class="ev-presence" title="Cliquer pour marquer présent">Non pointé</button>
+                    <button type="submit" class="ev-presence" aria-label="Non pointé : cliquer pour marquer présent">Non pointé</button>
                   {% endif %}
                 </form>
               </td>
@@ -62,6 +62,6 @@
       </table>
     </div>
   {% else %}
-    <p class="ev-empty" style="margin-top:12px">Aucun participant inscrit pour le moment.</p>
+    <p class="ev-vide">Aucun participant inscrit pour le moment.</p>
   {% endif %}
 </section>

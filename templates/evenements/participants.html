@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% load evenements_extras %}
+{% block title %}Participants — {{ evenement.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+{% with etape=evenement|cycle %}
+<div class="ev-page">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'evenements:gestion' %}">Gestion</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
+    <span aria-current="page">Participants &amp; rappels</span>
+  </nav>
+
+  <header class="ev-ph ev-ph-evt {{ evenement|couleur }}">
+    <div class="ev-ph-evt-gauche">
+      {% include "evenements/_ephemeride.html" with date=evenement.date_evenement %}
+      <div>
+        <div class="ev-cat"><span class="ev-point" aria-hidden="true"></span>{{ evenement.categorie_libelle }}{% if evenement.date_evenement %} · {{ evenement|horaire }}{% endif %}{% if evenement.lieu %} · {{ evenement.lieu|truncatechars:30 }}{% endif %} · <span class="ev-etape-texte">{{ evenement|cycle_libelle }}</span></div>
+        <h1>Participants <em>&amp; rappels</em></h1>
+        <p class="ev-ph-sous">{{ evenement.titre }}</p>
+      </div>
+    </div>
+    <div class="ev-ph-actions">
+      <a class="ev-btn secondaire" href="{% url 'evenements:detail' evenement.pk %}">{% include "partials/icon.html" with name="eye" %} Voir la fiche</a>
+      <a class="ev-btn secondaire" href="{% url 'evenements:modifier' evenement.pk %}">{% include "partials/icon.html" with name="edit" %} Modifier</a>
+      <a class="ev-btn secondaire" href="{% url 'evenements:imprimer_participants' evenement.pk %}?{% if export_query %}{{ export_query }}&amp;{% endif %}auto=1" target="_blank" rel="noopener">{% include "evenements/_glyphe.html" with name="print" taille=16 %} Imprimer</a>
+      <details class="ev-deplier ev-export">
+        <summary class="ev-btn">{% include "partials/icon.html" with name="download" %} Exporter {% include "partials/icon.html" with name="arrow-down" %}</summary>
+        <div class="ev-deplier-panneau">
+          <a class="ev-export-ligne" href="{% url 'evenements:export_participants' evenement.pk 'csv' %}{% if export_query %}?{{ export_query }}{% endif %}">
+            <span class="ev-export-ic">{% include "partials/icon.html" with name="file" %}</span><span><strong>CSV</strong><small>Compatible Excel · UTF-8</small></span>
+          </a>
+          <a class="ev-export-ligne" href="{% url 'evenements:export_participants' evenement.pk 'xlsx' %}{% if export_query %}?{{ export_query }}{% endif %}">
+            <span class="ev-export-ic">{% include "evenements/_glyphe.html" with name="grid" taille=16 %}</span><span><strong>Excel · .xlsx</strong><small>Classeur mis en forme</small></span>
+          </a>
+          <a class="ev-export-ligne" href="{% url 'evenements:export_participants' evenement.pk 'pdf' %}{% if export_query %}?{{ export_query }}{% endif %}">
+            <span class="ev-export-ic">{% include "evenements/_glyphe.html" with name="doc" taille=16 %}</span><span><strong>Feuille d'émargement</strong><small>PDF A4 · avec signatures</small></span>
+          </a>
+          <span class="ev-kick ev-export-pied">Filtre actif : {% for f in filtres_presence %}{% if f.code == presence %}{{ f.libelle }} · {{ f.nombre }} ligne{{ f.nombre|pluralize }}{% endif %}{% endfor %}</span>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <section class="ev-kpis cinq" aria-label="Indicateurs">
+    <div class="ev-kpi">
+      <span class="ev-kick">Inscrits</span>
+      <strong>{{ evenement.nombre_participants }}</strong>
+      <small>{% if attente %}+{{ attente|length }} en attente{% else %}aucune liste d'attente{% endif %}</small>
+    </div>
+    <div class="ev-kpi encre">
+      <span class="ev-kick">Places restantes</span>
+      {% if evenement.capacite is None %}
+        <strong>—</strong><small>Places illimitées</small>
+      {% else %}
+        <strong>{{ evenement.places_restantes }}</strong>
+        <small>{% if evenement.nombre_proposees %}{{ evenement.nombre_proposees }} place{{ evenement.nombre_proposees|pluralize }} proposée{{ evenement.nombre_proposees|pluralize }}{% else %}sur {{ evenement.capacite }}{% endif %}</small>
+      {% endif %}
+    </div>
+    <div class="ev-kpi bleu">
+      <span class="ev-kick">Remplissage</span>
+      {% if evenement.capacite is None %}
+        <strong>—</strong><small>sans limite de places</small>
+      {% else %}
+        <strong>{{ evenement.taux_remplissage }}&nbsp;%</strong>
+        <div class="ev-jauge bleu" role="progressbar" aria-valuenow="{{ evenement.taux_remplissage }}" aria-valuemin="0" aria-valuemax="100" aria-label="Remplissage : {{ evenement.taux_remplissage }} %"><span style="width: {{ evenement.taux_remplissage }}%"></span></div>
+      {% endif %}
+    </div>
+    <div class="ev-kpi vert">
+      <span class="ev-kick">Présences</span>
+      <strong>{{ filtres_presence.1.nombre }}</strong>
+      <small>sur {{ filtres_presence.0.nombre }} pointé{{ filtres_presence.0.nombre|pluralize }}</small>
+    </div>
+    <div class="ev-kpi vert">
+      <span class="ev-kick">Taux de présence</span>
+      <strong>{{ taux_presence }}&nbsp;%</strong>
+      <small>des inscrits</small>
+    </div>
+  </section>
+
+  <div class="ev-grille large-droite ev-grille-registre">
+    <section class="ev-carte" aria-labelledby="inscrits-titre">
+      <div class="ev-carte-tete">
+        <div class="ev-carte-tete-gauche">
+          <h2 id="inscrits-titre">Inscrits</h2>
+          <nav class="ev-puces-filtres" aria-label="Filtrer par présence">
+            {% for f in filtres_presence %}
+              <a class="ev-puce{% if f.code == presence %} actif{% endif %}" href="?presence={{ f.code }}{% if recherche %}&amp;q={{ recherche|urlencode }}{% endif %}"{% if f.code == presence %} aria-current="page"{% endif %}>{{ f.libelle }}<span class="ev-nb">{{ f.nombre }}</span></a>
+            {% endfor %}
+          </nav>
+        </div>
+        <form class="ev-champ-icone ev-recherche-mini" method="get" role="search">
+          {% include "partials/icon.html" with name="search" %}
+          <input type="hidden" name="presence" value="{{ presence }}">
+          <input type="search" name="q" value="{{ recherche }}" placeholder="Nom ou e-mail…" aria-label="Rechercher un participant">
+        </form>
+      </div>
+
+      {% if participants %}
+        <div class="ev-tableau-wrap">
+          <table class="ev-tableau">
+            <thead>
+              <tr>
+                <th scope="col">Participant</th>
+                <th scope="col">Inscrit le</th>
+                <th scope="col">Rappels</th>
+                <th scope="col">Présence</th>
+                <th>Avis</th>
+                <th scope="col" class="droite"><span class="ev-sr">Retirer</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in participants %}
+                <tr>
+                  <td>
+                    <span class="ev-personne">
+                      <span class="ev-avatar couleur-{{ forloop.counter|divisibleby:3|yesno:'v,b' }}" aria-hidden="true">{{ p.utilisateur|initiales }}</span>
+                      <span>
+                        <span class="ev-personne-nom">{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</span>
+                        <span class="ev-personne-mail"><a href="mailto:{{ p.utilisateur.email }}">{{ p.utilisateur.email }}</a></span>
+                      </span>
+                    </span>
+                  </td>
+                  <td class="ev-nowrap ev-cellule-mono">{{ p.date_inscription|date:"d.m" }}</td>
+                  <td>
+                    <div class="ev-rappels-puces">
+                      <span class="ev-puce-rappel{% if p.rappel_j1_envoye %} envoye{% endif %}" title="Rappel J-1 · {% if p.rappel_j1_envoye %}Envoyé{% elif evenement.est_a_venir %}Programmé{% else %}Non envoyé{% endif %}">J-1</span>
+                      <span class="ev-puce-rappel{% if p.rappel_h2_envoye %} envoye{% endif %}" title="Rappel H-2 · {% if p.rappel_h2_envoye %}Envoyé{% elif evenement.est_a_venir %}Programmé{% else %}Non envoyé{% endif %}">H-2</span>
+                    </div>
+                  </td>
+                  <td>
+                    <form method="post" action="{% url 'evenements:presence' p.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ page_courante }}">
+                      {% if p.present %}
+                        <button type="submit" class="ev-presence oui" aria-label="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }} : présent. Cliquer pour retirer le pointage">{% include "partials/icon.html" with name="check" %} Présent</button>
+                      {% else %}
+                        <button type="submit" class="ev-presence" aria-label="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }} : non pointé. Cliquer pour marquer présent">Non pointé</button>
+                      {% endif %}
+                    </form>
+                  </td>
+                  <td>
+                    {% with avis_p=p.avis_existant %}
+                      {% if avis_p %}<span class="ev-etoiles-texte" title="{{ avis_p.commentaire|truncatechars:120 }}" aria-label="{{ avis_p.note }} sur 5">{{ avis_p.note|etoiles }}</span>
+                      {% else %}<span class="ev-muted">—</span>{% endif %}
+                    {% endwith %}
+                  </td>
+                  <td class="droite">
+                    <form method="post" action="{% url 'evenements:retirer' p.pk %}"
+                          data-confirm="Le participant sera prévenu et sa place sera proposée à la liste d'attente."
+                          data-confirm-titre="Retirer ce participant ?" data-confirm-cible="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}"
+                          data-confirm-ok="Retirer">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ page_courante }}">
+                      <button type="submit" class="ev-btn icone petit" aria-label="Retirer {{ p.utilisateur.get_full_name|default:p.utilisateur.email }}" title="Retirer ce participant">{% include "partials/icon.html" with name="x" %}</button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="ev-vide">
+          {% if recherche or presence != "tous" %}Aucun participant ne correspond à ces critères.
+          {% else %}Aucun participant inscrit pour le moment.{% endif %}
+        </p>
+      {% endif %}
+    </section>
+
+    <aside class="ev-col">
+      <section class="ev-carte ev-carte-mini" aria-label="Cycle de vie">
+        <h2 class="ev-kick">Cycle de vie</h2>
+        {% if etape == "annule" %}
+          <div class="ev-cycle-annule"><span class="ev-tampon r">Annulé{% if evenement.date_annulation %} · {{ evenement.date_annulation|date:"d/m" }}{% endif %}</span>{% if evenement.motif_annulation %}<small>Motif : {{ evenement.motif_annulation }}</small>{% endif %}</div>
+        {% else %}
+          <ol class="ev-cycle-horizontal">
+            <li class="fait"><span class="rond">{% include "partials/icon.html" with name="check" %}</span>Créé</li>
+            <li class="{% if etape != 'brouillon' %}fait{% endif %}"><span class="rond">{% if etape != 'brouillon' %}{% include "partials/icon.html" with name="check" %}{% endif %}</span>Publié</li>
+            <li class="{% if evenement.est_complet or etape == 'complet' %}fait{% endif %}"><span class="rond">{% if evenement.est_complet %}{% include "partials/icon.html" with name="check" %}{% endif %}</span>Complet</li>
+            <li class="{% if etape == 'termine' %}fait{% elif etape == 'encours' %}actuel{% endif %}"><span class="rond">{% if etape == 'termine' %}{% include "partials/icon.html" with name="check" %}{% endif %}</span>{% if etape == 'encours' %}En cours{% else %}Terminé{% endif %}</li>
+          </ol>
+        {% endif %}
+      </section>
+
+      <section class="ev-carte ev-carte-mini" id="liste-attente" aria-labelledby="attente-titre">
+        <h2 class="ev-kick" id="attente-titre">Liste d'attente · {{ attente|length }}</h2>
+        {% for p in attente %}
+          <div class="ev-attente-ligne">
+            <span class="ev-rang">{{ p.rang }}</span>
+            <span class="ev-avatar petit" aria-hidden="true">{{ p.utilisateur|initiales }}</span>
+            <span class="ev-attente-nom">
+              <strong>{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</strong>
+              <span class="ev-sr">{{ p.utilisateur.email }}</span>
+              {% if p.est_proposee %}
+                <small class="bleu">Proposée · <span class="ev-compte-rebours" data-echeance="{{ p.expiration_proposition|date:'c' }}">{{ p.expiration_proposition|jusqua|default:"Délai dépassé" }}</span></small>
+              {% else %}
+                <small>Liste d'attente · {{ p.rang|ordinal }} · arrivée {{ p.date_inscription|date:"d.m" }}</small>
+              {% endif %}
+            </span>
+            <form method="post" action="{% url 'evenements:retirer' p.pk %}"
+                  data-confirm="La personne sera retirée de la liste d'attente et prévenue."
+                  data-confirm-titre="Retirer de la liste d'attente ?" data-confirm-cible="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}"
+                  data-confirm-ok="Retirer">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ page_courante }}">
+              <button type="submit" class="ev-btn icone petit" aria-label="Retirer {{ p.utilisateur.get_full_name|default:p.utilisateur.email }} de la liste d'attente" title="Retirer de la liste d'attente">{% include "partials/icon.html" with name="x" %}</button>
+            </form>
+          </div>
+        {% empty %}
+          <p class="ev-muted">Personne en liste d'attente.</p>
+        {% endfor %}
+      </section>
+
+      <section class="ev-carte ev-carte-mini" aria-labelledby="rappels-titre">
+        <h2 class="ev-kick" id="rappels-titre">Rappels automatiques</h2>
+        {% if evenement.date_evenement %}
+          <div class="ev-rappel-ligne"><span>La veille</span><span class="ev-tampon b droit">Programmé · {{ evenement|rappel_j1|date:"d/m H:i" }}</span></div>
+          <div class="ev-rappel-ligne"><span>2 h avant</span><span class="ev-tampon b droit">Programmé · {{ evenement|rappel_h2|date:"d/m H:i" }}</span></div>
+        {% else %}
+          <p class="ev-muted">Date à définir.</p>
+        {% endif %}
+      </section>
+
+      <section class="ev-carte ev-carte-mini" aria-labelledby="note-titre">
+        <h2 class="ev-kick" id="note-titre">Note moyenne</h2>
+        {% if stats_avis.nb %}
+          {% widthratio stats_avis.moyenne 1 1 as moyenne_arrondie %}
+          <div class="ev-avis-moyenne-ligne">
+            <strong>{{ stats_avis.moyenne|note_fr }} / 5</strong>
+            {% include "evenements/_etoiles.html" with note=moyenne_arrondie %}
+            <span class="ev-muted">· {{ stats_avis.nb }} avis</span>
+          </div>
+        {% else %}
+          <p class="ev-muted">— · {{ stats_avis.nb }} avis</p>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+</div>
+{% endwith %}
+{% endblock %}

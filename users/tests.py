@@ -69,7 +69,7 @@ class LoginPageTests(TestCase):
         r = self.client.get(reverse("users:login"))
         self.assertTemplateUsed(r, "users/login.html")
         self.assertContains(r, "Se souvenir de moi")
-        self.assertContains(r, "css/dochub.css")
+        self.assertContains(r, "css/insighthub.css")
 
     def test_session_persists_across_requests(self):
         self.post_login(make_email("user"), PASSWORD)

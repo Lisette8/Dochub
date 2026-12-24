@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Rapport
+from .models import Activite, Rapport
 
 
 @admin.register(Rapport)
@@ -13,3 +13,9 @@ class RapportAdmin(admin.ModelAdmin):
         if not obj.contenu:
             obj.contenu = obj.generer_contenu()
         super().save_model(request, obj, form, change)
+
+
+@admin.register(Activite)
+class ActiviteAdmin(admin.ModelAdmin):
+    list_display = ("type", "utilisateur", "objet_id", "created_at")
+    list_filter = ("type", "created_at")

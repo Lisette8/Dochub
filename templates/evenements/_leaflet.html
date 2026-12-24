@@ -1,0 +1,57 @@
+{% load static %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+{% if cluster %}<link rel="stylesheet" href="{% static 'vendor/leaflet/MarkerCluster.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/leaflet/MarkerCluster.Default.css' %}">
+{% endif %}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script>window.L || document.write('<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""><\/script>');</script>
+{% if cluster %}<script src="{% static 'vendor/leaflet/leaflet.markercluster.js' %}"></script>
+<script>(window.L && L.markerClusterGroup) || document.write('<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin=""><link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" crossorigin=""><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""><\/script>');</script>
+{% endif %}<script>
+  (function () {
+    var sources = [
+      { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>" },
+      { url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> &copy; <a href=\"https://carto.com/attributions\">CARTO</a>" }
+    ];
+
+    window.evIndisponible = function (conteneur) {
+      if (!conteneur) { return; }
+      conteneur.classList.add("ev-carte-indisponible");
+      conteneur.textContent = "Carte indisponible.";
+    };
+
+    window.evFondCarte = function (carte) {
+      var rang = 0;
+      var erreurs = 0;
+      var couche = null;
+
+      function poser() {
+        var source = sources[rang];
+        couche = L.tileLayer(source.url, {
+          maxZoom: 19,
+          subdomains: "abcd",
+          attribution: source.attribution,
+          referrerPolicy: "strict-origin-when-cross-origin"
+        });
+        couche.on("tileerror", function () {
+          erreurs += 1;
+          if (erreurs >= 4 && rang < sources.length - 1) {
+            carte.removeLayer(couche);
+            rang += 1;
+            erreurs = 0;
+            poser();
+          }
+        });
+        couche.on("tileload", function () { erreurs = 0; });
+        couche.addTo(carte);
+      }
+
+      poser();
+      var recalculer = function () { carte.invalidateSize(); };
+      if (window.ResizeObserver) {
+        new ResizeObserver(recalculer).observe(carte.getContainer());
+      }
+      window.addEventListener("load", recalculer);
+      setTimeout(recalculer, 250);
+      return carte;
+    };
+  })();
+</script>

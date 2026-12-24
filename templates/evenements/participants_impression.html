@@ -1,0 +1,155 @@
+{% load evenements_extras %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feuille d'émargement — {{ evenement.titre }} — Insight Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@700&family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@page { size: A4; margin: 14mm 14mm 16mm; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: #E9E2D3; color: #1E1B16; font: 400 12px/1.45 Inter, system-ui, sans-serif; }
+.barre { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 24px; background: #1E1B16; color: #FBF8F1; }
+.barre span { font: 500 11px "IBM Plex Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: #BDB3A2; }
+.barre div { display: flex; gap: 8px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 7px; border: 1.5px solid #FBF8F1; background: #FBF8F1; color: #1E1B16; font: 600 13px Inter, sans-serif; text-decoration: none; cursor: pointer; }
+.btn.fantome { background: transparent; color: #FBF8F1; }
+.btn svg { width: 16px; height: 16px; }
+.feuille { width: 210mm; min-height: 297mm; margin: 24px auto; padding: 14mm; background: #fff; box-shadow: 0 30px 60px -30px rgba(30, 27, 22, .45); }
+.tete { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 2.5px solid #1E1B16; }
+.marque { display: flex; align-items: center; gap: 10px; }
+.marque svg { width: 34px; height: 34px; }
+.lg-k { stroke: #1E1B16; } .lg-p, .lg-pf { fill: #FBF8F1; } .lg-ps { stroke: #FBF8F1; } .lg-b { fill: #2338A8; } .lg-r { fill: #A3302A; }
+.marque b { display: block; font: 700 22px/1 "Cormorant Garamond", Georgia, serif; }
+.marque small { display: block; margin-top: 3px; font: 500 8.5px "IBM Plex Mono", monospace; letter-spacing: .22em; text-transform: uppercase; color: #6E6559; }
+.cote { font: 600 10px "IBM Plex Mono", monospace; letter-spacing: .12em; color: #A3302A; border: 1.6px solid #A3302A; border-radius: 3px; padding: 4px 9px; transform: rotate(-3deg); }
+h1 { margin: 18px 0 4px; font: 600 25px/1.15 Fraunces, Georgia, serif; letter-spacing: -.01em; }
+.sous { margin: 0; color: #6E6559; font-size: 11.5px; }
+.kick { font: 500 8.5px "IBM Plex Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: #6E6559; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 18px; }
+.kpi { border: 1px solid #D3C7B2; border-top: 3px solid #A3302A; border-radius: 6px; padding: 8px 10px; }
+.kpi.v { border-top-color: #2F6B3A; } .kpi.b { border-top-color: #2338A8; } .kpi.o { border-top-color: #B9781A; }
+.kpi b { display: block; margin-top: 4px; font: 600 22px/1 Fraunces, Georgia, serif; }
+.section { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 8px; }
+.section h2 { margin: 0; font: 600 16px Fraunces, Georgia, serif; }
+table { width: 100%; border-collapse: collapse; }
+thead { display: table-header-group; }
+th { background: #1E1B16; color: #FBF8F1; text-align: left; padding: 7px 8px; font: 600 8.5px "IBM Plex Mono", monospace; letter-spacing: .14em; text-transform: uppercase; }
+table.attente th { background: #A3302A; }
+td { padding: 8px; border-bottom: 1px solid #E2D8C6; vertical-align: middle; }
+tr { page-break-inside: avoid; }
+tbody tr:nth-child(even) td { background: #FBF8F1; }
+.n { width: 34px; text-align: center; font: 500 10px "IBM Plex Mono", monospace; color: #6E6559; }
+.nom { font-weight: 600; }
+.mail, .mono { font: 400 9.5px "IBM Plex Mono", monospace; color: #6E6559; }
+.present { color: #2F6B3A; font-weight: 700; }
+.absent { color: #9A9081; }
+.signature { width: 30%; }
+.signature span { display: block; height: 18px; border-bottom: 1px dashed #9A9081; }
+.vide { text-align: center; color: #6E6559; font-style: italic; padding: 18px; }
+.attente-bloc { margin-top: 22px; page-break-inside: avoid; }
+.propose { color: #2338A8; font-weight: 700; }
+.en-attente { color: #B9781A; font-weight: 700; }
+.pied { display: flex; justify-content: space-between; margin-top: 24px; padding-top: 8px; border-top: 1px solid #D3C7B2; font: 500 8.5px "IBM Plex Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: #6E6559; }
+@media print {
+  body { background: #fff; }
+  .barre { display: none; }
+  .feuille { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<div class="barre">
+  <span>Aperçu avant impression</span>
+  <div>
+    <a class="btn fantome" href="{% url 'evenements:participants' evenement.pk %}">Retour</a>
+    <button type="button" class="btn" id="imprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/></svg> Imprimer</button>
+  </div>
+</div>
+
+<main class="feuille">
+  <header class="tete">
+    <div class="marque">
+      {% include "partials/logo.html" %}
+      <div><b>Insight Hub</b><small>Feuille d'émargement</small></div>
+    </div>
+    <span class="cote">EVT-{{ evenement.created_at|date:"Y" }}-{{ evenement.pk|stringformat:"03d" }}</span>
+  </header>
+
+  <h1>{{ evenement.titre }}</h1>
+  <p class="sous">{{ evenement.categorie_libelle }} · {{ evenement.get_mode_display }}{% if evenement.lieu %} · {{ evenement.lieu }}{% endif %}{% if evenement.date_evenement %} · {{ evenement.date_evenement|date:"l j F Y" }} · {{ evenement|horaire }}{% endif %}</p>
+
+  <section class="kpis">
+    <div class="kpi"><span class="kick">Inscrits</span><b>{{ evenement.nombre_participants }}</b></div>
+    <div class="kpi v"><span class="kick">Présents</span><b>{{ nb_presents }}</b></div>
+    <div class="kpi b"><span class="kick">Remplissage</span><b>{% if evenement.capacite is None %}—{% else %}{{ evenement.taux_remplissage }} %{% endif %}</b></div>
+    <div class="kpi o"><span class="kick">En attente</span><b>{{ attente|length }}</b></div>
+  </section>
+
+  <div class="section">
+    <h2>Participants confirmés</h2>
+    <span class="kick">Filtre : {{ filtre_libelle }}{% if recherche %} · « {{ recherche }} »{% endif %} · {{ participants|length }} ligne{{ participants|length|pluralize }}</span>
+  </div>
+  <table>
+    <thead>
+      <tr><th>N°</th><th>Participant</th><th>Inscrit le</th><th>Présence</th><th>Signature</th></tr>
+    </thead>
+    <tbody>
+      {% for p in participants %}
+        <tr>
+          <td class="n">{{ forloop.counter }}</td>
+          <td><div class="nom">{{ p.utilisateur.last_name|upper }} {{ p.utilisateur.first_name }}{% if not p.utilisateur.last_name and not p.utilisateur.first_name %}{{ p.utilisateur.email }}{% endif %}</div><div class="mail">{{ p.utilisateur.email }}</div></td>
+          <td class="mono">{{ p.date_inscription|date:"d.m.Y" }}</td>
+          <td>{% if p.present %}<span class="present">Présent</span>{% else %}<span class="absent">—</span>{% endif %}</td>
+          <td class="signature"><span></span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="vide">Aucun participant confirmé.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if attente %}
+    <div class="attente-bloc">
+      <div class="section">
+        <h2>Liste d'attente</h2>
+        <span class="kick">{{ attente|length }} personne{{ attente|length|pluralize }}</span>
+      </div>
+      <table class="attente">
+        <thead>
+          <tr><th>Ordre</th><th>Personne</th><th>Arrivée</th><th>État</th></tr>
+        </thead>
+        <tbody>
+          {% for p in attente %}
+            <tr>
+              <td class="n">{{ forloop.counter }}</td>
+              <td><div class="nom">{{ p.utilisateur.last_name|upper }} {{ p.utilisateur.first_name }}</div><div class="mail">{{ p.utilisateur.email }}</div></td>
+              <td class="mono">{{ p.date_inscription|date:"d.m.Y H:i" }}</td>
+              <td>{% if p.est_proposee %}<span class="propose">Place proposée</span> <span class="mono">· avant le {{ p.expiration_proposition|date:"d/m H:i" }}</span>{% else %}<span class="en-attente">En attente</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <footer class="pied">
+    <span>Imprimé le {{ maintenant|date:"d.m.Y · H:i" }}</span>
+    <span>Insight Hub · Module Événements</span>
+  </footer>
+</main>
+
+<script>
+  (function () {
+    var bouton = document.getElementById("imprimer");
+    bouton.addEventListener("click", function () { window.print(); });
+    if (new URLSearchParams(window.location.search).has("auto")) {
+      window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });
+    }
+  })();
+</script>
+</body>
+</html>

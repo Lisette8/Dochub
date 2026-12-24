@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Modifier ma fiche profil — Insight Hub{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profils.css' %}?v=3">{% endblock %}
+{% block nav_profil %}active{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Ma fiche <em>profil</em></h1>
+  </div>
+  <div class="head-actions">
+    <a class="btn secondary" href="{% url 'profils:importer' %}">{% include "partials/icon.html" with name="download" %} Importer un CV</a>
+    <a class="btn secondary" href="{% url 'profils:fiche' %}">{% include "partials/icon.html" with name="eye" %} Voir la fiche</a>
+  </div>
+</div>
+
+{% if importe %}
+<div class="pf-import" role="status">
+  <span class="badge warn">À vérifier</span>
+  <span class="pf-import-nom">{% include "partials/icon.html" with name="file" %} {{ import_nom }}</span>
+  <form method="post" action="{% url 'profils:annuler_import' %}" class="inline-form">
+    {% csrf_token %}
+    <button type="submit" class="link-btn">Ignorer les données extraites</button>
+  </form>
+</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" novalidate class="pf-form" id="pf-form">
+  {% csrf_token %}
+  <div class="pf-layout">
+    <nav class="pf-sommaire" aria-label="Sections de la fiche">
+      <ol>
+        {% for cle, libelle in sections %}
+        <li><a href="#{{ cle }}" data-sommaire="{{ cle }}"><span class="pf-num">{{ forloop.counter }}</span> {{ libelle }}</a></li>
+        {% endfor %}
+      </ol>
+    </nav>
+
+    <div class="pf-sections">
+      <section class="card pf-section" id="identite">
+        <header class="pf-section-tete"><span class="pf-num">1</span><h2>Identité</h2></header>
+        {% for e in compte.non_field_errors %}<div class="alert" role="alert">{{ e }}</div>{% endfor %}
+        <div class="photo-row">
+          {% include "partials/avatar.html" with u=user size="xl" %}
+          <div class="pf-photo-champ">{% include "partials/field.html" with field=compte.photo show_help=True %}</div>
+        </div>
+        <div class="field-row">
+          {% include "partials/field.html" with field=compte.first_name %}
+          {% include "partials/field.html" with field=compte.last_name %}
+        </div>
+        {% include "partials/field.html" with field=form.titre %}
+        <div class="field-row">
+          {% include "partials/field.html" with field=form.telephone %}
+          {% include "partials/field.html" with field=form.ville %}
+        </div>
+        {% include "partials/field.html" with field=form.resume %}
+      </section>
+
+      <section class="card pf-section" id="domaines">
+        <header class="pf-section-tete"><span class="pf-num">2</span><h2>Domaines</h2></header>
+        {% include "partials/field.html" with field=form.domaine_principal %}
+        {% include "partials/field.html" with field=form.domaines_secondaires %}
+      </section>
+
+      <section class="card pf-section" id="formations">
+        <header class="pf-section-tete"><span class="pf-num">3</span><h2>Parcours académique</h2></header>
+        {% include "profils/_liste_formset.html" with formset=formations gabarit="profils/_formation.html" ajouter="Ajouter un diplôme" %}
+      </section>
+
+      <section class="card pf-section" id="experiences">
+        <header class="pf-section-tete"><span class="pf-num">4</span><h2>Expériences</h2></header>
+        {% include "profils/_liste_formset.html" with formset=experiences gabarit="profils/_experience.html" ajouter="Ajouter une expérience" %}
+      </section>
+
+      <section class="card pf-section" id="projets">
+        <header class="pf-section-tete"><span class="pf-num">5</span><h2>Projets</h2></header>
+        {% include "profils/_liste_formset.html" with formset=projets gabarit="profils/_projet.html" ajouter="Ajouter un projet" %}
+      </section>
+
+      <section class="card pf-section" id="competences">
+        <header class="pf-section-tete"><span class="pf-num">6</span><h2>Compétences</h2></header>
+        {% include "partials/field.html" with field=form.competences_techniques %}
+        {% include "partials/field.html" with field=form.competences_personnelles %}
+      </section>
+
+      <section class="card pf-section" id="interets">
+        <header class="pf-section-tete"><span class="pf-num">7</span><h2>Intérêts et apprentissage</h2></header>
+        {% include "partials/field.html" with field=form.centres_interet %}
+        {% include "partials/field.html" with field=form.apprentissages %}
+      </section>
+
+      <section class="card pf-section" id="objectifs">
+        <header class="pf-section-tete"><span class="pf-num">8</span><h2>Objectifs</h2></header>
+        {% include "partials/field.html" with field=form.objectifs %}
+      </section>
+    </div>
+  </div>
+
+  <div class="pf-barre">
+    <a class="btn secondary" href="{% url 'profils:fiche' %}">Annuler</a>
+    <button class="btn" type="submit">{% include "partials/icon.html" with name="check" %} Enregistrer la fiche</button>
+  </div>
+</form>
+
+<datalist id="profil-domaines">{% for d in domaines %}<option value="{{ d }}"></option>{% endfor %}</datalist>
+<script src="{% static 'js/profils.js' %}?v=1" defer></script>
+{% endblock %}

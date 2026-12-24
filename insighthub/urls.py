@@ -10,6 +10,7 @@ urlpatterns = [
     path("support/", include("support.urls")),
     path("statistiques/", include("statistiques.urls")),
     path("actualites/", include("actualites.urls")),
+    path("profil/", include("profils.urls")),
     path("", include("users.urls")),
 ]
 
