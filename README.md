@@ -89,6 +89,11 @@ docker compose down
 
 https://trello.com/invite/b/6ac541effe3cc229de368ad4/ATTI38fcd34140db4ac2f1df675412193c6b20E240CD/softwarebig6
 
+### Module RAG
+
+- [Guide de configuration (PDF)](docs/RAG_SETUP.pdf)
+- [Source modifiable du guide](docs/RAG_SETUP.md)
+
 ## Module Statistiques — Sprint 1 (Meriem Dhrif)
 
 Le module Statistiques fournit un tableau de bord d'activité globale et la gestion complète (CRUD) des rapports d'activité.
