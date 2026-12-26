@@ -1,5 +1,7 @@
 from django import forms
 from users.models import User
+from DocumentApp.models import Document
+
 from .models import Commentaire, Ticket
 
 
@@ -8,9 +10,9 @@ class TicketForm(forms.ModelForm):
 
     class Meta:
         model = Ticket
-        fields = ["titre", "categorie", "priorite", "description", "capture"]
+        fields = ["titre", "categorie", "priorite", "description", "capture", "document"]
         labels = {
-            "capture": forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.gif,.webp", "id": "ticket-capture"}),
+            "document": "Document concerné",
             "titre": "Titre de la demande",
             "categorie": "Catégorie",
             "priorite": "Niveau de priorité",
@@ -22,6 +24,8 @@ class TicketForm(forms.ModelForm):
                 "autofocus": True,
                 "id": "ticket-titre",
             }),
+            "capture": forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.gif,.webp", "id": "ticket-capture"}),
+            "document": forms.Select(attrs={"id": "ticket-document"}),
             "categorie": forms.Select(attrs={"id": "ticket-categorie"}),
             "priorite": forms.Select(attrs={"id": "ticket-priorite"}),
             "description": forms.Textarea(attrs={
@@ -30,6 +34,11 @@ class TicketForm(forms.ModelForm):
                 "id": "ticket-description",
             }),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["document"].queryset = Document.objects.order_by("titreDocument")
+        self.fields["document"].empty_label = "Aucun document"
 
     def clean_titre(self):
         titre = self.cleaned_data.get("titre", "").strip()

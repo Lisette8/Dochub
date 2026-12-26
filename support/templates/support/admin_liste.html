@@ -13,6 +13,23 @@
   <a class="btn secondary" href="{% url 'admin:support_ticket_changelist' %}">Ouvrir l'admin Django</a>
 </div>
 
+<div class="card" style="margin-bottom:16px; padding:14px 16px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between">
+  <div>
+    <strong>Suggestion IA à la création d'un ticket</strong>
+    <div class="cell-hint">
+      {% if not ia_cle %}Indisponible : aucune clé API configurée (GROQ_API_KEY).
+      {% elif suggestion_ia %}Activée : la catégorie et la priorité sont proposées automatiquement.
+      {% else %}Désactivée : les utilisateurs choisissent eux-mêmes.{% endif %}
+    </div>
+  </div>
+  {% if ia_cle %}
+  <form method="post" action="{% url 'support:gestion_parametres' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn {% if suggestion_ia %}secondary{% endif %}">{% if suggestion_ia %}Désactiver{% else %}Activer{% endif %}</button>
+  </form>
+  {% endif %}
+</div>
+
 <div class="grid grid-4" style="margin-bottom:16px">
   {% for valeur, libelle, icone, fond, texte, aide, n in compteurs %}
   <a class="card stat{% if request.GET.statut == valeur %} actif{% endif %}" href="?statut={{ valeur }}" style="border-top-color:{{ texte }}">

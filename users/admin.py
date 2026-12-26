@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from .account_actions import ACTION_LABELS, run_account_action
 from .admin_forms import UserAdminChangeForm, UserAdminCreationForm
-from .models import User
+from .models import JournalSecurite, User
 from .permissions import user_is_admin
 from .emails import ECHEC_ENVOI
 from .services import send_activation_email
@@ -151,3 +151,27 @@ class UserAdmin(BaseUserAdmin):
     @admin.action(description=ACTION_LABELS["reinitialiser_2fa"])
     def reinitialiser_2fa(self, request, queryset):
         run_account_action(request, "reinitialiser_2fa", queryset)
+
+
+@admin.register(JournalSecurite)
+class JournalSecuriteAdmin(admin.ModelAdmin):
+    list_display = ["cree_le", "action", "email_cible", "auteur", "adresse_ip", "details"]
+    list_filter = ["action", "cree_le"]
+    search_fields = ["email_cible", "details", "utilisateur__email", "auteur__email"]
+    date_hierarchy = "cree_le"
+    readonly_fields = ["cree_le", "action", "utilisateur", "auteur", "email_cible", "adresse_ip", "details"]
+
+    def has_module_permission(self, request):
+        return user_is_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return user_is_admin(request.user)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

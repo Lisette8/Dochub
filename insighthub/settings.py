@@ -62,6 +62,9 @@ INSTALLED_APPS = [
     # Modules DocHub
     'users',
     'profils',
+    'detecteur',
+    'notifications',
+    "defis",
 ]
 
 MIDDLEWARE = [
@@ -73,6 +76,7 @@ MIDDLEWARE = [
     'statistiques.middleware.ActiviteMiddleware',
     'users.middleware.NoCacheForAuthenticatedMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'notifications.middleware.NotificationsMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -90,6 +94,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'notifications.context_processors.notifications',
             ],
         },
     },
@@ -107,6 +112,7 @@ if env("DB_ENGINE", default="oracle") == "sqlite":
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
         }
     }
 else:
@@ -237,6 +243,58 @@ EVENEMENTS_IA_MODELE = env(
 )
 EVENEMENTS_IA_CACHE = env("EVENEMENTS_IA_CACHE", default=str(BASE_DIR / ".modeles_ia"))
 EVENEMENTS_IA_SEUIL = env.float("EVENEMENTS_IA_SEUIL", default=0.35)
+EVENEMENTS_RECOMMANDATION = {
+    "poids_participation": env.float("RECO_POIDS_PARTICIPATION", default=1.0),
+    "poids_favori": env.float("RECO_POIDS_FAVORI", default=0.6),
+    "poids_consultation": env.float("RECO_POIDS_CONSULTATION", default=0.3),
+    "demi_vie_jours": env.float("RECO_DEMI_VIE_JOURS", default=90),
+    "contenu": env.float("RECO_CONTENU", default=0.6),
+    "collaboratif": env.float("RECO_COLLABORATIF", default=0.3),
+    "popularite": env.float("RECO_POPULARITE", default=0.1),
+    "mmr_lambda": env.float("RECO_MMR_LAMBDA", default=0.7),
+    "seuil_semantique": env.float("RECO_SEUIL_SEMANTIQUE", default=0.3),
+    "seuil_lexical": env.float("RECO_SEUIL_LEXICAL", default=0.08),
+    "support_min": env.int("RECO_SUPPORT_MIN", default=2),
+    "nombre": env.int("RECO_NOMBRE", default=6),
+    "cache_secondes": env.int("RECO_CACHE_SECONDES", default=600),
+}
+EVENEMENTS_CRENEAUX = {
+    "poids_presence": env.float("CRENEAUX_POIDS_PRESENCE", default=0.7),
+    "poids_conflit": env.float("CRENEAUX_POIDS_CONFLIT", default=0.3),
+    "lissage": env.float("CRENEAUX_LISSAGE", default=10),
+    "evenements_min": env.int("CRENEAUX_EVENEMENTS_MIN", default=2),
+    "jours": env.list("CRENEAUX_JOURS", cast=int, default=[0, 1, 2, 3, 4, 5]),
+    "heure_ouverture": env.int("CRENEAUX_HEURE_OUVERTURE", default=8),
+    "heure_fermeture": env.int("CRENEAUX_HEURE_FERMETURE", default=22),
+    "delai_jours": env.int("CRENEAUX_DELAI_JOURS", default=7),
+    "periode_jours": env.int("CRENEAUX_PERIODE_JOURS", default=30),
+}
+DETECTEUR_ASYNCHRONE = env.bool("DETECTEUR_ASYNCHRONE", default=True) and sys.argv[1:2] != ["test"]
+DETECTEUR_PROXY_DE_CONFIANCE = env.bool("DETECTEUR_PROXY_DE_CONFIANCE", default=False)
+DETECTEUR_REGLES = {
+    "rafale": {"fenetre": env.int("DETECTEUR_RAFALE_FENETRE", default=60), "seuil": env.int("DETECTEUR_RAFALE_SEUIL", default=5)},
+    "volume": {"fenetre": env.int("DETECTEUR_VOLUME_FENETRE", default=600), "seuil": env.int("DETECTEUR_VOLUME_SEUIL", default=20)},
+    "echecs": {"fenetre": env.int("DETECTEUR_ECHECS_FENETRE", default=300), "seuil": env.int("DETECTEUR_ECHECS_SEUIL", default=5)},
+    "evenement": {"fenetre": env.int("DETECTEUR_AFFLUX_FENETRE", default=60), "seuil": env.int("DETECTEUR_AFFLUX_SEUIL", default=30)},
+}
+DEFIS_ASYNCHRONE = env.bool("DEFIS_ASYNCHRONE", default=True) and sys.argv[1:2] != ["test"]
+DEFIS_STOCKAGE = env("DEFIS_STOCKAGE", default="") or BASE_DIR / "stockage_prive"
+DEFIS_TAILLE_MAX_MO = env.int("DEFIS_TAILLE_MAX_MO", default=20)
+DEFIS_ANTIVIRUS = env("DEFIS_ANTIVIRUS", default="clamscan")
+DEFIS_IA_ACTIVE = env.bool("DEFIS_IA_ACTIVE", default=True) and sys.argv[1:2] != ["test"]
+DEFIS_IA_CLE = env("DEFIS_IA_CLE", default="").strip()
+_DEFIS_GROQ = DEFIS_IA_CLE.startswith("gsk_")
+DEFIS_IA_URL = env("DEFIS_IA_URL", default="") or (
+    "https://api.groq.com/openai/v1" if _DEFIS_GROQ else "https://generativelanguage.googleapis.com/v1beta/openai/"
+)
+DEFIS_IA_MODELE = env("DEFIS_IA_MODELE", default="") or ("openai/gpt-oss-120b" if _DEFIS_GROQ else "gemini-3.5-flash-lite")
+DEFIS_IA_DELAI = env.int("DEFIS_IA_DELAI", default=120)
+DEFIS_IA_CARACTERES = env.int("DEFIS_IA_CARACTERES", default=7000 if _DEFIS_GROQ else 24000)
+DEFIS_IA_LOT = env.int("DEFIS_IA_LOT", default=2 if _DEFIS_GROQ else 4)
+DEFIS_IA_JETONS = env.int("DEFIS_IA_JETONS", default=3500 if _DEFIS_GROQ else 0)
+DEFIS_IA_REFLEXION = env("DEFIS_IA_REFLEXION", default="low" if _DEFIS_GROQ else "")
+DEFIS_IA_CORRECTION = env.bool("DEFIS_IA_CORRECTION", default=True)
+DEFIS_SEUIL_CONFIANCE = env.int("DEFIS_SEUIL_CONFIANCE", default=70)
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY", default="")
 GOOGLE_MAPS_MAP_ID = env("GOOGLE_MAPS_MAP_ID", default="DEMO_MAP_ID")
 
@@ -271,3 +329,8 @@ PROFIL_CV_TAILLE_MAX_MO = env.int("PROFIL_CV_TAILLE_MAX_MO", default=10)
 PROFIL_OCR_LANGUES = env("PROFIL_OCR_LANGUES", default="fra+eng")
 PROFIL_TESSERACT_CMD = env("PROFIL_TESSERACT_CMD", default="")
 
+
+# IA du module Support (API Groq gratuite : https://console.groq.com/keys). Sans clé, l'IA est désactivée.
+GROQ_API_KEY = env("GROQ_API_KEY", default="")
+GROQ_MODEL = env("GROQ_MODEL", default="openai/gpt-oss-20b")
+SUPPORT_SIMILARITE_SEUIL = env.float("SUPPORT_SIMILARITE_SEUIL", default=0.6)

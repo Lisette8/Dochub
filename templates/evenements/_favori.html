@@ -1,0 +1,8 @@
+{% load evenements_extras %}
+{% with actif=favoris|est_dans:evt.pk %}
+<form method="post" action="{% url 'evenements:favori' evt.pk %}" class="ev-favori{% if bloc %} bloc{% endif %}" data-favori>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ page_courante }}">
+  <button type="submit" class="ev-btn {% if bloc %}fantome bloc{% else %}icone petit{% endif %}" aria-pressed="{% if actif %}true{% else %}false{% endif %}" aria-label="Favori : {{ evt.titre }}">{% include "partials/icon.html" with name="bookmark" %}{% if bloc %} <span data-oui="Dans mes favoris" data-non="Ajouter aux favoris">{% if actif %}Dans mes favoris{% else %}Ajouter aux favoris{% endif %}</span>{% endif %}</button>
+</form>
+{% endwith %}

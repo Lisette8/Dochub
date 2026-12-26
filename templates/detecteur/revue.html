@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% load evenements_extras detecteur_extras %}
+{% block title %}Analyse des inscriptions — Événements — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <header class="ev-ph">
+    <div>
+      <div class="ev-kick">Espace organisateur</div>
+      <h1>Analyse des <em>inscriptions</em></h1>
+    </div>
+  </header>
+
+  <section class="ev-kpis" aria-label="Indicateurs">
+    <div class="ev-kpi encre">
+      <span class="ev-kick">À traiter</span>
+      <strong>{{ stats.a_traiter }}</strong>
+      <small>inscriptions actives</small>
+    </div>
+    <div class="ev-kpi">
+      <span class="ev-kick">Cohérence à clarifier</span>
+      <strong>{{ stats.a_clarifier }}</strong>
+      <small>ou informations insuffisantes</small>
+    </div>
+    <div class="ev-kpi bleu">
+      <span class="ev-kick">Précisions demandées</span>
+      <strong>{{ stats.precisions }}</strong>
+      <small>en attente de réponse</small>
+    </div>
+    <div class="ev-kpi vert">
+      <span class="ev-kick">Alertes techniques</span>
+      <strong>{{ stats.alertes }}</strong>
+      <small>à examiner</small>
+    </div>
+  </section>
+
+  <div class="ev-classeur">
+    {% include "evenements/_onglets.html" with onglet="revue" %}
+    <div class="ev-feuille">
+      <form method="get" class="dt-filtres" role="search" aria-label="Filtrer les inscriptions">
+        <div class="ev-tri dt-filtre-large">
+          <label for="f-evenement" class="ev-sr">Événement</label>
+          <select name="evenement" id="f-evenement" data-envoi-auto>
+            <option value="">Tous mes événements</option>
+            {% for e in evenements %}<option value="{{ e.pk }}"{% if filtres.evenement == e.pk|stringformat:"d" %} selected{% endif %}>{{ e.titre|truncatechars:48 }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="ev-tri">
+          <label for="f-statut" class="ev-sr">Statut de l'inscription</label>
+          <select name="statut" id="f-statut" data-envoi-auto>
+            {% for code, libelle in filtres_statut %}<option value="{{ code }}"{% if filtres.statut == code %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="ev-tri">
+          <label for="f-coherence" class="ev-sr">Cohérence</label>
+          <select name="coherence" id="f-coherence" data-envoi-auto>
+            <option value="">Toute cohérence</option>
+            {% for code, libelle in coherences %}<option value="{{ code }}"{% if filtres.coherence == code %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="ev-tri">
+          <label for="f-alerte" class="ev-sr">Alertes techniques</label>
+          <select name="alerte" id="f-alerte" data-envoi-auto>
+            <option value="">Alertes : toutes</option>
+            <option value="oui"{% if filtres.alerte == "oui" %} selected{% endif %}>Avec alerte</option>
+            <option value="non"{% if filtres.alerte == "non" %} selected{% endif %}>Sans alerte</option>
+          </select>
+        </div>
+        <div class="ev-tri">
+          <label for="f-traitement" class="ev-sr">Traitement</label>
+          <select name="traitement" id="f-traitement" data-envoi-auto>
+            <option value="">Tout traitement</option>
+            {% for code, libelle in traitements %}<option value="{{ code }}"{% if filtres.traitement == code %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="ev-tri">
+          <label for="f-tri">{% include "partials/icon.html" with name="sort" %}<span class="ev-sr">Trier</span></label>
+          <select name="tri" id="f-tri" data-envoi-auto>
+            {% for code, libelle in tris %}<option value="{{ code }}"{% if filtres.tri == code %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+          </select>
+        </div>
+        <noscript><button type="submit" class="ev-btn secondaire petit">Filtrer</button></noscript>
+        {% if query_sans_page %}<a class="ev-btn fantome petit" href="{% url 'detecteur:revue' %}">{% include "partials/icon.html" with name="rotate" %} Réinitialiser</a>{% endif %}
+      </form>
+
+      {% if alertes %}
+        <section class="dt-alertes" aria-labelledby="alertes-titre">
+          <h2 class="ev-kick" id="alertes-titre">{% include "partials/icon.html" with name="alert" %} Alertes techniques à examiner</h2>
+          {% for a in alertes %}
+            <article class="dt-alerte {{ a.gravite|ton_gravite }}">
+              <div class="dt-alerte-corps">
+                <strong>{{ a.libelle }}</strong>
+                <span class="dt-alerte-meta">{{ a.evenement.titre|truncatechars:40 }} · {% if a.utilisateur %}{{ a.utilisateur.get_full_name|default:a.utilisateur.email }}{% else %}{{ a.details.nb_comptes }} comptes{% endif %} · {{ a.nb_tentatives }} tentatives · {{ a.periode_debut|date:"d/m H:i:s" }} → {{ a.periode_fin|date:"H:i:s" }}</span>
+              </div>
+              <span class="dt-etat {{ a.gravite|ton_gravite }}">Gravité {{ a.get_gravite_display|lower }} · confiance {{ a.confiance_pct }} %</span>
+              <form method="post" action="{% url 'detecteur:examiner_alerte' a.pk %}" class="dt-alerte-actions">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ page_courante }}">
+                <button type="submit" name="statut" value="EXAMINEE" class="ev-btn secondaire petit">{% include "partials/icon.html" with name="check" %} Examinée</button>
+                <button type="submit" name="statut" value="CLASSEE" class="ev-btn fantome petit">Classer</button>
+              </form>
+            </article>
+          {% endfor %}
+        </section>
+      {% endif %}
+
+      {% if lignes %}
+        <div class="ev-tableau-wrap dt-tableau-wrap">
+          <table class="ev-tableau dt-tableau">
+            <thead>
+              <tr>
+                <th scope="col">Participant</th>
+                <th scope="col">Événement</th>
+                <th scope="col">Analyse IA</th>
+                <th scope="col">Traitement</th>
+                <th scope="col" class="droite"><span class="ev-sr">Ouvrir</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in lignes %}
+                {% with a=p.analyse_ia %}
+                <tr>
+                  <td>
+                    <span class="ev-personne">
+                      <span class="ev-avatar" aria-hidden="true">{{ p.utilisateur|initiales }}</span>
+                      <span>
+                        <a class="ev-personne-nom" href="{% url 'detecteur:detail' p.pk %}">{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}</a>
+                        <span class="ev-personne-mail">{{ p.get_statut_display }} · {{ p.date_inscription|date:"d/m H:i" }}</span>
+                      </span>
+                    </span>
+                  </td>
+                  <td>
+                    <span class="dt-cellule-titre">{{ p.evenement.titre|truncatechars:42 }}</span>
+                    <span class="ev-cellule-sous">{{ p.evenement.date_evenement|date_courte }}</span>
+                  </td>
+                  <td>
+                    {% if a and a.statut == "TERMINEE" %}
+                      <dl class="dt-trio">
+                        <div><dt>Profil</dt><dd><span class="dt-etat {{ a.coherence|ton }}">{{ a.get_coherence_display }}</span>{% if a.coherence == "ELEVEE" or a.coherence == "PERTINENTE" %}<span class="ev-cellule-mono">{{ a.coherence_pct }} %</span>{% endif %}</dd></div>
+                        <div><dt>Historique</dt><dd><span class="dt-etat {{ a.historique|ton }}">{{ a.get_historique_display }}</span></dd></div>
+                        <div><dt>Technique</dt><dd><span class="dt-etat {{ a.risque|ton }}">{{ a.get_risque_display }}</span></dd></div>
+                      </dl>
+                    {% else %}
+                      <span class="dt-etat neutre">{% if a.statut == "ERREUR" %}Analyse indisponible{% else %}Analyse en attente{% endif %}</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <span class="ev-tampon {{ a.traitement|default:'A_TRAITER'|tampon }}">{% if a %}{{ a.get_traitement_display }}{% else %}À traiter{% endif %}</span>
+                    {% if a.clarification == "REPONDUE" %}<span class="ev-cellule-sous">Réponse reçue</span>{% elif a.clarification == "PROPOSEE" or a.clarification == "DEMANDEE" %}<span class="ev-cellule-sous">Question en attente</span>{% endif %}
+                  </td>
+                  <td class="droite"><a class="ev-btn icone petit" href="{% url 'detecteur:detail' p.pk %}" aria-label="Examiner l'inscription de {{ p.utilisateur.get_full_name|default:p.utilisateur.email }}" title="Examiner">{% include "partials/icon.html" with name="chevron-right" %}</a></td>
+                </tr>
+                {% endwith %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="ev-pagination-barre">
+          <span class="ev-kick">{{ page.start_index }}–{{ page.end_index }} sur {{ page.paginator.count }} inscription{{ page.paginator.count|pluralize }}</span>
+          {% if page.paginator.num_pages > 1 %}
+            <nav class="ev-pages" aria-label="Pagination">
+              {% if page.has_previous %}<a href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ page.previous_page_number }}" aria-label="Page précédente">{% include "partials/icon.html" with name="chevron-left" %}</a>{% else %}<span aria-disabled="true">{% include "partials/icon.html" with name="chevron-left" %}</span>{% endif %}
+              {% for n in page.paginator.page_range %}
+                {% if n == page.number %}<span class="actif" aria-current="page">{{ n }}</span>
+                {% elif n == 1 or n == page.paginator.num_pages or n|add:"-2" <= page.number and n|add:"2" >= page.number %}<a href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ n }}">{{ n }}</a>
+                {% elif n == 2 or n == page.paginator.num_pages|add:"-1" %}<span class="ellipse">…</span>{% endif %}
+              {% endfor %}
+              {% if page.has_next %}<a href="?{{ query_sans_page }}{% if query_sans_page %}&amp;{% endif %}page={{ page.next_page_number }}" aria-label="Page suivante">{% include "partials/icon.html" with name="chevron-right" %}</a>{% else %}<span aria-disabled="true">{% include "partials/icon.html" with name="chevron-right" %}</span>{% endif %}
+            </nav>
+          {% endif %}
+        </div>
+      {% else %}
+        <div class="ev-vide">
+          {% include "partials/icon.html" with name="shield" %}
+          <p>Aucune inscription ne correspond à ces filtres.</p>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll("[data-envoi-auto]").forEach(function (s) {
+    s.addEventListener("change", function () { s.form.submit(); });
+  });
+</script>
+{% endblock %}

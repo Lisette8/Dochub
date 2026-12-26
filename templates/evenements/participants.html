@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load evenements_extras %}
 {% block title %}Participants — {{ evenement.titre }} — Insight Hub{% endblock %}
-{% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
 
 {% block content %}
@@ -25,6 +25,7 @@
     <div class="ev-ph-actions">
       <a class="ev-btn secondaire" href="{% url 'evenements:detail' evenement.pk %}">{% include "partials/icon.html" with name="eye" %} Voir la fiche</a>
       <a class="ev-btn secondaire" href="{% url 'evenements:modifier' evenement.pk %}">{% include "partials/icon.html" with name="edit" %} Modifier</a>
+      {% if organisateur %}<a class="ev-btn secondaire" href="{% url 'detecteur:revue' %}?evenement={{ evenement.pk }}">{% include "partials/icon.html" with name="shield" %} Analyse IA</a>{% endif %}
       <a class="ev-btn secondaire" href="{% url 'evenements:imprimer_participants' evenement.pk %}?{% if export_query %}{{ export_query }}&amp;{% endif %}auto=1" target="_blank" rel="noopener">{% include "evenements/_glyphe.html" with name="print" taille=16 %} Imprimer</a>
       <details class="ev-deplier ev-export">
         <summary class="ev-btn">{% include "partials/icon.html" with name="download" %} Exporter {% include "partials/icon.html" with name="arrow-down" %}</summary>
@@ -148,6 +149,9 @@
                     {% endwith %}
                   </td>
                   <td class="droite">
+                    <div class="ev-icones dt-actions">
+                    {% if organisateur %}<a class="ev-btn icone petit" href="{% url 'detecteur:detail' p.pk %}" aria-label="Analyse de l'inscription de {{ p.utilisateur.get_full_name|default:p.utilisateur.email }}" title="Analyse de l'inscription">{% include "partials/icon.html" with name="shield" %}</a>{% endif %}
+                    {% if evaluable and p.present %}<a class="ev-btn icone petit{% if p.pk in evaluees %} dt-evalue{% endif %}" href="{% url 'detecteur:evaluation' p.pk %}" aria-label="{% if p.pk in evaluees %}Rectifier l'évaluation{% else %}Évaluer{% endif %} de {{ p.utilisateur.get_full_name|default:p.utilisateur.email }}" title="{% if p.pk in evaluees %}Évaluation enregistrée{% else %}Évaluer la participation{% endif %}">{% include "partials/icon.html" with name="star" %}</a>{% endif %}
                     <form method="post" action="{% url 'evenements:retirer' p.pk %}"
                           data-confirm="Le participant sera prévenu et sa place sera proposée à la liste d'attente."
                           data-confirm-titre="Retirer ce participant ?" data-confirm-cible="{{ p.utilisateur.get_full_name|default:p.utilisateur.email }}"
@@ -156,6 +160,7 @@
                       <input type="hidden" name="next" value="{{ page_courante }}">
                       <button type="submit" class="ev-btn icone petit" aria-label="Retirer {{ p.utilisateur.get_full_name|default:p.utilisateur.email }}" title="Retirer ce participant">{% include "partials/icon.html" with name="x" %}</button>
                     </form>
+                    </div>
                   </td>
                 </tr>
               {% endfor %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load defis_extras %}
+{% block title %}Réponses à vérifier — {{ evenement.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page ev-form">
+  {% include "defis/_entete_gestion.html" with page="À vérifier" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        {% for ligne in reponses %}{% with r=ligne.r q=ligne.r.question %}
+        <section class="ev-carte" aria-label="Réponse de {{ r.tentative.utilisateur.get_full_name }}">
+          <div class="ev-carte-tete"><h2>{{ r.tentative.defi.titre }}</h2><span class="ev-kick">{{ r.tentative.utilisateur.get_full_name|default:r.tentative.utilisateur.email }} · {{ r.tentative.soumise_le|date:"d/m/Y H:i" }}</span></div>
+          <div class="ev-carte-corps">
+            <div class="df-bloc"><span class="ev-kick">Question {{ q.ordre }}</span><p>{{ q.enonce }}</p></div>
+            <div class="df-bloc retour"><span class="ev-kick">Réponse du participant</span><p>{{ r.contenu.texte }}</p></div>
+            <div class="df-bloc attendu"><span class="ev-kick">Attendu</span><ul>{% for t in ligne.attendu %}<li>{{ t }}</li>{% endfor %}</ul></div>
+            {% if q.criteres %}<div class="df-bloc"><span class="ev-kick">Critères</span><ul>{% for c in q.criteres %}<li>{{ c.libelle }} · {{ c.points }} pt{{ c.points|pluralize }}</li>{% endfor %}</ul></div>{% endif %}
+            {% if r.justification %}<div class="df-bloc"><span class="ev-kick">Proposition de l'IA · confiance {{ r.confiance }} %</span><p>{{ r.justification }}</p></div>{% endif %}
+            <form method="post" action="{% url 'defis:reponse_valider' r.pk %}" class="ev-carte-corps">
+              {% csrf_token %}
+              <div class="ev-champ"><label for="points-{{ r.pk }}">Points sur {{ q.points }}</label><input type="number" id="points-{{ r.pk }}" name="points" min="0" max="{{ q.points }}" step="0.01" required value="{{ r.points|default_if_none:''|stringformat:'s' }}"></div>
+              <div class="ev-champ"><label for="retour-{{ r.pk }}">Retour au participant</label><textarea id="retour-{{ r.pk }}" name="retour" rows="3" maxlength="3000">{{ r.retour }}</textarea></div>
+              <div><button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} Valider la correction</button></div>
+            </form>
+          </div>
+        </section>
+        {% endwith %}{% empty %}
+        <div class="ev-vide">{% include "partials/icon.html" with name="check" %} Aucune réponse à vérifier.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

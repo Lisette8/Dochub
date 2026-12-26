@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Modifier — {{ defi.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page ev-form">
+  {% include "defis/_entete_gestion.html" with page="Modifier le défi" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      {% if not modifiable %}
+      <div class="ev-alerte warn">{% include "partials/icon.html" with name="info" %}<div><strong>{{ defi.get_statut_display }}</strong> — ce défi se modifie par une nouvelle version. {% if defi.est_publie or defi.statut == "DESACTIVE" %}{% include "defis/_bouton_action.html" with action="version" libelle="Nouvelle version" %}{% endif %}</div></div>
+      {% else %}
+      <form method="post" class="ev-col" novalidate>
+        {% csrf_token %}
+        {% if erreurs or form.errors %}<div class="ev-alerte annule" role="alert">{% include "partials/icon.html" with name="alert" %}<div>{% for e in erreurs %}<div>{{ e }}</div>{% endfor %}{% for champ in form %}{% for e in champ.errors %}<div>{{ champ.label }} : {{ e }}</div>{% endfor %}{% endfor %}</div></div>{% endif %}
+        <section class="ev-carte">
+          <div class="ev-carte-tete"><h2>Défi</h2><span class="ev-kick">{{ defi.get_type_display }} · v{{ defi.version }}</span></div>
+          <div class="df-champs">
+            {% for champ in form %}{% if champ.name != "duree_limitee" %}
+            <div class="ev-champ{% if champ.name == 'titre' or champ.name == 'consigne' or champ.name == 'contexte' or champ.name == 'explication' %} large{% endif %}{% if champ.errors %} has-error{% endif %}"><label for="{{ champ.id_for_label }}">{{ champ.label }}</label>{{ champ }}</div>
+            {% endif %}{% endfor %}
+          </div>
+          <label class="ev-interrupteur" for="{{ form.duree_limitee.id_for_label }}">{{ form.duree_limitee }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> {{ form.duree_limitee.label }}</label>
+        </section>
+        <section class="ev-carte">
+          <div class="ev-carte-tete"><h2>Questions</h2></div>
+          <div class="ev-carte-corps">
+          {% for ligne in questions %}{% with q=ligne.q %}
+          <div class="df-edition">
+            <div class="df-edition-tete"><strong>Question {{ q.ordre }}</strong><span class="ev-kick">{{ q.get_type_display }}</span><label class="df-coche"><input type="checkbox" name="supprimer_question" value="{{ q.pk }}"> Supprimer</label></div>
+            <div class="ev-champ"><label for="q{{ q.pk }}-enonce">Énoncé</label><textarea id="q{{ q.pk }}-enonce" name="q{{ q.pk }}-enonce" rows="2" maxlength="2000">{{ q.enonce }}</textarea></div>
+            {% if q.type == "QCM" %}
+              <div class="df-lignes" role="group" aria-label="Propositions"><span class="ev-libelle">Propositions · cocher les bonnes réponses</span>{% for l in ligne.lignes %}<div class="df-ligne"><input type="checkbox" name="q{{ q.pk }}-correct" value="{{ forloop.counter0 }}"{% if l.correct %} checked{% endif %} aria-label="Bonne réponse"><input type="text" name="q{{ q.pk }}-choix" value="{{ l.texte }}" maxlength="300" aria-label="Proposition {{ forloop.counter }}"></div>{% endfor %}</div>
+            {% elif q.type == "VRAI_FAUX" %}
+              <div class="ev-champ"><label for="q{{ q.pk }}-vrai">Bonne réponse</label><select id="q{{ q.pk }}-vrai" name="q{{ q.pk }}-vrai"><option value="vrai"{% if q.solution.vrai %} selected{% endif %}>Vrai</option><option value="faux"{% if not q.solution.vrai %} selected{% endif %}>Faux</option></select></div>
+            {% elif q.type == "ASSOCIATION" %}
+              <div class="df-lignes" role="group" aria-label="Paires"><span class="ev-libelle">Paires</span>{% for l in ligne.lignes %}<div class="df-ligne"><input type="text" name="q{{ q.pk }}-gauche" value="{{ l.gauche }}" maxlength="300" aria-label="Élément {{ forloop.counter }}"><input type="text" name="q{{ q.pk }}-droite" value="{{ l.droite }}" maxlength="300" aria-label="Correspondance {{ forloop.counter }}"></div>{% endfor %}</div>
+            {% elif q.type == "CLASSEMENT" %}
+              <div class="df-lignes" role="group" aria-label="Ordre attendu"><span class="ev-libelle">Ordre attendu</span>{% for l in ligne.lignes %}<div class="df-ligne"><b>{{ forloop.counter }}</b><input type="text" name="q{{ q.pk }}-element" value="{{ l.texte }}" maxlength="300" aria-label="Élément {{ forloop.counter }}"></div>{% endfor %}</div>
+            {% else %}
+              <div class="ev-champ"><label for="q{{ q.pk }}-acceptees">Réponses acceptées (une par ligne)</label><textarea id="q{{ q.pk }}-acceptees" name="q{{ q.pk }}-acceptees" rows="3">{{ ligne.acceptees }}</textarea></div>
+              <div class="df-lignes" role="group" aria-label="Critères"><span class="ev-libelle">Critères et points</span>{% for l in ligne.lignes %}<div class="df-ligne"><input type="text" name="q{{ q.pk }}-critere" value="{{ l.libelle }}" maxlength="300" aria-label="Critère {{ forloop.counter }}"><input type="number" name="q{{ q.pk }}-critere-points" value="{{ l.points }}" min="1" max="10" aria-label="Points du critère {{ forloop.counter }}"></div>{% endfor %}</div>
+            {% endif %}
+            <div class="ev-champs-2">
+              {% if not q.est_redigee %}<div class="ev-champ"><label for="q{{ q.pk }}-points">Points</label><input type="number" id="q{{ q.pk }}-points" name="q{{ q.pk }}-points" value="{{ q.points }}" min="1" max="50"></div>{% endif %}
+              <div class="ev-champ"><label for="q{{ q.pk }}-notion">Notion</label><input type="text" id="q{{ q.pk }}-notion" name="q{{ q.pk }}-notion" value="{{ q.notion }}" maxlength="120"></div>
+            </div>
+            <div class="ev-champ"><label for="q{{ q.pk }}-explication">Explication</label><textarea id="q{{ q.pk }}-explication" name="q{{ q.pk }}-explication" rows="2" maxlength="2000">{{ q.explication }}</textarea></div>
+          </div>
+          {% endwith %}{% endfor %}
+          </div>
+        </section>
+        <div class="ev-form-actions">
+          <a class="ev-btn secondaire" href="{% url 'defis:studio' evenement.pk %}">Annuler</a>
+          <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer le brouillon</button>
+        </div>
+      </form>
+      {% endif %}
+      {% include "defis/_references.html" %}
+    </div>
+  </div>
+</div>
+{% endblock %}
