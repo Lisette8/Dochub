@@ -87,6 +87,10 @@
         </div>
       </div>
 
+      {% if ia_active and not object %}
+      <div id="ia-suggestion" class="cell-hint" aria-live="polite" style="margin: -6px 0 18px; font-size: 0.8rem;"></div>
+      {% endif %}
+
       <div class="field{% if form.description.errors %} has-error{% endif %}" style="margin-bottom: 24px;">
         <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
           <label for="{{ form.description.id_for_label }}" style="font-weight: 600; font-size: 0.88rem;">
@@ -157,6 +161,42 @@
 
   setupCounter("ticket-titre", "titre-counter", 200, 5);
   setupCounter("ticket-description", "desc-counter", 5000, 15);
+
+  {% if ia_active and not object %}
+  // US40 : l'IA propose une catégorie et une priorité quand le titre et la description sont remplis
+  var titre = document.getElementById("ticket-titre");
+  var desc = document.getElementById("ticket-description");
+  var cat = document.getElementById("ticket-categorie");
+  var prio = document.getElementById("ticket-priorite");
+  var info = document.getElementById("ia-suggestion");
+  var touched = {% if form.is_bound %}true{% else %}false{% endif %};
+  var dernier = "";
+  [cat, prio].forEach(function(el) { el.addEventListener("change", function() { touched = true; }); });
+  function suggerer() {
+    var t = titre.value.trim(), d = desc.value.trim();
+    if (touched || t.length < 5 || d.length < 15 || t + "\n" + d === dernier) return;
+    dernier = t + "\n" + d;
+    info.textContent = "Analyse de votre demande…";
+    fetch("{% url 'support:suggerer' %}", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value
+      },
+      body: JSON.stringify({titre: t, description: d})
+    })
+      .then(function(r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function(s) {
+        if (touched) { info.textContent = ""; return; }
+        cat.value = s.categorie;
+        prio.value = s.priorite;
+        info.textContent = "✨ Catégorie et priorité suggérées par l'IA : vous pouvez les modifier.";
+      })
+      .catch(function() { info.textContent = ""; });
+  }
+  titre.addEventListener("blur", suggerer);
+  desc.addEventListener("blur", suggerer);
+  {% endif %}
 })();
 </script>
 {% endblock %}

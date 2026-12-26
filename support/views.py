@@ -1,12 +1,16 @@
+import json
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views import View
 
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from . import ia
 from .forms import (
     AdminCommentaireForm, AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm,
 )
@@ -51,6 +55,26 @@ class TicketCreateView(LoginRequiredMixin, CreateView):
         form.instance.auteur = self.request.user
         messages.success(self.request, "Votre ticket a bien été créé.")
         return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(ia_active=ia.active(), **kwargs)
+
+
+class TicketSuggestionView(LoginRequiredMixin, View):
+    """US40 : suggère une catégorie et une priorité à partir du titre et de la description."""
+
+    def post(self, request):
+        try:
+            donnees = json.loads(request.body)
+            titre, description = donnees["titre"].strip(), donnees["description"].strip()
+        except (ValueError, KeyError, AttributeError, TypeError):
+            return JsonResponse({"message": "Requête invalide."}, status=400)
+        if len(titre) < 5 or len(description) < 15:
+            return JsonResponse({"message": "Titre ou description trop courts."}, status=400)
+        try:
+            return JsonResponse(ia.suggerer_ticket(titre[:200], description[:2000]))
+        except ia.IAIndisponible:
+            return JsonResponse({"message": "Suggestion indisponible pour le moment."}, status=503)
 
 class TicketDetailView(LoginRequiredMixin, DetailView):
     model = Ticket

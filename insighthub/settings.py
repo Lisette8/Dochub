@@ -271,3 +271,7 @@ PROFIL_CV_TAILLE_MAX_MO = env.int("PROFIL_CV_TAILLE_MAX_MO", default=10)
 PROFIL_OCR_LANGUES = env("PROFIL_OCR_LANGUES", default="fra+eng")
 PROFIL_TESSERACT_CMD = env("PROFIL_TESSERACT_CMD", default="")
 
+
+# IA du module Support (API Groq gratuite : https://console.groq.com/keys). Sans clé, l'IA est désactivée.
+GROQ_API_KEY = env("GROQ_API_KEY", default="")
+GROQ_MODEL = env("GROQ_MODEL", default="openai/gpt-oss-20b")

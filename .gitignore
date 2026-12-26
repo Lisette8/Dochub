@@ -29,3 +29,6 @@ media/
 staticfiles/
 
 .modeles_ia/
+
+migrations/
+oracle_data.tgz
