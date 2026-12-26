@@ -30,3 +30,8 @@ staticfiles/
 
 .modeles_ia/
 stockage_prive/
+
+
+migrations/
+oracle_data.tgz
+

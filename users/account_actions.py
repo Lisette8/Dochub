@@ -12,7 +12,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import double_auth
-from .models import User
+from .journal import enregistrer_evenement
+from .models import JournalSecurite, User
 from .reinitialisation import prevenir_changement
 from .services import send_activation_email
 
@@ -97,6 +98,13 @@ def run_account_action(request, key, queryset):
                 setattr(user, field, value)
             user.save()
         LogEntry.objects.log_actions(request.user.pk, users, CHANGE, f"Action : {action.label}.")
+    for user in users:
+        enregistrer_evenement(
+            JournalSecurite.Action.ACTION_ADMIN,
+            request=request,
+            utilisateur=user,
+            details=action.label,
+        )
     messages.success(request, f"{len(users)} compte(s) {action.done}.")
 
 
@@ -124,4 +132,10 @@ def _reset_double_auth(request, queryset):
         LogEntry.objects.log_actions(request.user.pk, users, CHANGE, f"Action : {ACTION_LABELS[REINITIALISER_2FA]}.")
     for user in users:
         prevenir_changement(user, "réglage de double authentification")
+        enregistrer_evenement(
+            JournalSecurite.Action.DOUBLE_AUTH_DESACTIVEE,
+            request=request,
+            utilisateur=user,
+            details="Réinitialisation par l'administrateur",
+        )
     messages.success(request, f"Double authentification réinitialisée pour {len(users)} compte(s).")
