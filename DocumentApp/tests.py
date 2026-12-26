@@ -6,6 +6,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
@@ -454,8 +455,10 @@ class RagSearchTests(TestCase):
             ("Section 3", "Section 3", "Section 2"),
             ("Partie II", "Partie II", "Partie I"),
             ("Annexe A", "Annexe A", "Annexe B"),
+            ("Appendix A", "Annexe A", "Annexe B"),
             ("Phase 2", "Phase 2", "Phase 1"),
             ("Étape 4", "Étape 4", "Étape 3"),
+            ("Step 4", "Étape 4", "Étape 3"),
         )
         in_bulk.return_value = {
             1: self._document(1, "Document"),
@@ -1148,6 +1151,495 @@ class RagContextSourceTests(TestCase):
         )
         self.assertEqual(sources[0]["page"], [2, 3, 4])
 
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_context_sources_continues_until_it_finds_distinct_groups(
+        self,
+        document_chunks,
+    ):
+        from .rag_search import context_sources
+
+        payloads = [
+            {
+                "document_id": 27,
+                "chunk_index": index,
+                "section": section,
+                "page": index,
+                "text": f"Guide\n\n{section}\n\nContenu {index}.",
+            }
+            for index, section in (
+                (1, "Sprint 3"),
+                (2, "Sprint 3"),
+                (3, "Sprint 3"),
+                (4, "Responsables"),
+            )
+        ]
+        document_chunks.return_value = payloads
+
+        sources = context_sources(
+            [
+                self._candidate(index, payloads[index - 1]["text"], section)
+                for index, section in (
+                    (1, "Sprint 3"),
+                    (2, "Sprint 3"),
+                    (3, "Sprint 3"),
+                    (4, "Responsables"),
+                )
+            ]
+        )
+
+        self.assertEqual([source["section"] for source in sources], ["Sprint 3", "Responsables"])
+        document_chunks.assert_called_once_with(27)
+
+    @patch("rag.llm.httpx.post")
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_cross_reference_sources_send_planning_and_contract_tables_to_llm(
+        self,
+        hybrid_search,
+        in_bulk,
+        document_chunks,
+        llm_post,
+    ):
+        from httpx import Response
+        from rag import llm
+        from .rag_search import search_documents
+
+        document = SimpleNamespace(
+            titreDocument="Planning",
+            get_type_document_display=lambda: "PDF",
+            get_thematique_display=lambda: "Projet",
+        )
+        in_bulk.return_value = {27: document}
+        llm_post.return_value = Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": "Réponse avec sources [1] [2]."},
+                        "finish_reason": "stop",
+                    }
+                ]
+            },
+        )
+        scenarios = (
+            (
+                "Sprint 3 : quels user stories pour Meriem Dhrif ?",
+                [
+                    ("2.3 Sprint 3", 12, "Objectif : livrer le module."),
+                    ("2.3 Sprint 3", 13, "Stories : US-04, US-15 et US-19."),
+                    (
+                        "Responsables",
+                        14,
+                        "Responsable\tUser Stories\nMeriem Dhrif\tUS-04, US-15",
+                    ),
+                    ("Introduction", 1, "Contexte général du projet."),
+                ],
+                ("Meriem Dhrif", "US-04", "US-15"),
+                "2.3 Sprint 3",
+            ),
+            (
+                "Article 5 : quelles pénalités pour retard de paiement ?",
+                [
+                    ("Article 5", 8, "Objet : les paiements sont dus à échéance."),
+                    ("Article 5", 9, "Sanctions : des pénalités sont applicables."),
+                    (
+                        "Barème",
+                        10,
+                        "Retard\tPénalité\nRetard de paiement\t10 %",
+                    ),
+                    ("Article 4", 7, "Règle distincte sur le paiement."),
+                ],
+                ("Retard de paiement", "10 %"),
+                "Article 5",
+            ),
+        )
+        for query, rows, expected_values, requested_section in scenarios:
+            with self.subTest(query=query):
+                payloads = [
+                    {
+                        "document_id": 27,
+                        "chunk_index": index,
+                        "section": section,
+                        "page": page,
+                        "text": f"Planning\n\n{section}\n\n{text}",
+                    }
+                    for index, (section, page, text) in enumerate(rows)
+                ]
+                hybrid_search.return_value = [
+                    {
+                        "dense_score": 0.75 - index * 0.05,
+                        "rrf_score": (0.08, 0.06, 0.02, 0.09)[index],
+                        "payload": payload,
+                    }
+                    for index, payload in enumerate(payloads)
+                ]
+                document_chunks.return_value = payloads
+
+                result = search_documents(query, include_sources=True)
+                answer, included = llm.generate_answer(query, result["sources"])
+                submitted = llm_post.call_args.kwargs["json"]["messages"][1]["content"]
+
+                self.assertIn(requested_section, [source["section"] for source in included])
+                self.assertTrue(
+                    any(
+                        all(value in source["text"] for value in expected_values)
+                        for source in included
+                    )
+                )
+                for expected in expected_values:
+                    self.assertIn(expected, submitted)
+                self.assertEqual(answer, "Réponse avec sources [1] [2].")
+                self.assertLessEqual(len(included), 8)
+
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_simple_question_keeps_three_full_sources(self, document_chunks):
+        from .rag_search import _cross_source_candidates, context_sources
+
+        candidates = [
+            {
+                **self._candidate(
+                    index,
+                    f"Guide\n\nSection {index}\n\n" + ("x" * 850),
+                    f"Section {index}",
+                    index,
+                ),
+                "document_id": index,
+            }
+            for index in range(1, 5)
+        ]
+        document_chunks.side_effect = [
+            [
+                {
+                    "document_id": candidate["document_id"],
+                    "chunk_index": candidate["chunk_index"],
+                    "section": candidate["section"],
+                    "page": candidate["page"],
+                    "text": candidate["text"],
+                }
+            ]
+            for candidate in candidates[:3]
+        ]
+
+        self.assertIsNone(_cross_source_candidates("Résume le projet", candidates))
+        sources = context_sources(candidates, query="Résume le projet")
+
+        self.assertEqual(len(sources), 3)
+        self.assertEqual([source["document_id"] for source in sources], [1, 2, 3])
+        self.assertTrue(all(len(source["text"]) == 850 for source in sources))
+
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_short_secondary_source_rejoins_cut_table_rows_only(
+        self,
+        document_chunks,
+    ):
+        from .rag_search import context_sources
+
+        payloads = [
+            {
+                "document_id": 27,
+                "chunk_index": 0,
+                "section": "Sprint 3",
+                "page": 12,
+                "text": "Guide\n\nSprint 3\n\nObjectif terminé.",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 1,
+                "section": "Responsables",
+                "page": 13,
+                "text": "Guide\n\nResponsables\n\nMembre\tNom\tMeriem Dhrif",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 2,
+                "section": "Responsables",
+                "page": 13,
+                "text": "Guide\n\nResponsables\n\nMeriem Dhrif\tUS-04 et US-15.",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 3,
+                "section": "Responsables",
+                "page": 13,
+                "text": "Guide\n\nResponsables\n\nAutre membre\tUS-99.",
+            },
+        ]
+        document_chunks.return_value = payloads
+
+        sources = context_sources(
+            [
+                self._candidate(0, payloads[0]["text"], "Sprint 3", 12),
+                self._candidate(1, payloads[1]["text"], "Responsables", 13),
+            ],
+            query="Sprint 3 Meriem Dhrif",
+            source_limit=8,
+            short_following=True,
+        )
+
+        self.assertEqual(len(sources), 2)
+        self.assertIn("Membre\tNom\tMeriem Dhrif\tUS-04 et US-15.", sources[1]["text"])
+        self.assertNotIn("Autre membre", sources[1]["text"])
+        self.assertEqual(sources[1]["page"], [13])
+
+
+class RagGeneralDocumentSearchTests(TestCase):
+    def setUp(self):
+        environment = patch.dict(
+            os.environ,
+            {
+                "QDRANT_URL": "https://qdrant.invalid",
+                "QDRANT_API_KEY": "test-qdrant-key",
+                "QDRANT_COLLECTION": "assistant-test-collection",
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_SEARCH_TOP_K": "12",
+                "RAG_ID_POOL": "50",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "LLM_API_KEY": "test-llm-key",
+                "LLM_MODEL": "qwen/qwen3.8-27b",
+                "LLM_TIMEOUT": "2",
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    @patch("rag.llm.httpx.post")
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_four_document_types_cover_simple_table_cross_and_absent_questions(
+        self,
+        hybrid_search,
+        in_bulk,
+        document_chunks,
+        llm_post,
+    ):
+        from httpx import Response
+        from rag import llm
+        from .rag_search import EMPTY_MESSAGE, search_documents
+
+        fixtures = (
+            {
+                "id": 201,
+                "title": "Sample agreement",
+                "chunks": (
+                    ("Article 2", "The renewal period is thirty days.", 1),
+                    ("Article 2", "Notice must be sent before expiry.", 1),
+                    ("Fee Register", "Level\tAmount", 2),
+                    ("Fee Register", "Basic\t120 TND", 2),
+                    ("Fee Register", "Extended\t240 TND", 2),
+                    ("Party Register", "Role\tName", 3),
+                    ("Party Register", "Signer\tRowan Vale", 3),
+                    ("Billing Contact", "Contact\tRowan Vale", 3),
+                ),
+                "questions": (
+                    ("What is the renewal period?", (0,), ("thirty days",), ()),
+                    (
+                        "List all fee levels and amounts.",
+                        (3,),
+                        ("Basic\t120 TND", "Extended\t240 TND"),
+                        (),
+                    ),
+                    (
+                        "Article 2, what renewal period applies to Rowan Vale?",
+                        (0, 6, 7),
+                        ("Rowan Vale",),
+                        ("Article 2", "Party Register", "Billing Contact"),
+                    ),
+                ),
+                "absent": "What satellite launch date is specified in the agreement?",
+            },
+            {
+                "id": 202,
+                "title": "Sample weekly calendar",
+                "chunks": (
+                    ("Phase 2", "The morning block begins at 09:00.", 1),
+                    ("Phase 2", "The morning block has three sessions.", 1),
+                    ("Room Register", "Activity\tPerson\tRoom", 2),
+                    ("Room Register", "Tutorial\tSora Lane\tRoom 12", 2),
+                    ("Room Register", "Workshop\tIvo Moss\tRoom 14", 2),
+                ),
+                "questions": (
+                    ("When does the morning block begin?", (0,), ("09:00",), ()),
+                    (
+                        "Which room assignments are listed?",
+                        (3,),
+                        ("Sora Lane\tRoom 12", "Ivo Moss\tRoom 14"),
+                        (),
+                    ),
+                    (
+                        "Phase 2, which room is assigned to Sora Lane?",
+                        (0, 3),
+                        ("Sora Lane\tRoom 12",),
+                        ("Phase 2", "Room Register"),
+                    ),
+                ),
+                "absent": "Which satellite launch date is shown on the calendar?",
+            },
+            {
+                "id": 203,
+                "title": "Sample invoice register",
+                "chunks": (
+                    ("Appendix A", "All amounts are recorded in TND.", 1),
+                    ("Appendix A", "Payment is due within fifteen days.", 1),
+                    ("Invoice Lines", "Reference\tSupplier\tTotal", 2),
+                    ("Invoice Lines", "INV-41\tJuniper Works\t620 TND", 2),
+                    ("Invoice Lines", "INV-42\tCedar Goods\t140 TND", 2),
+                ),
+                "questions": (
+                    ("Which currency is used?", (0,), ("TND",), ()),
+                    (
+                        "List all invoice totals.",
+                        (3,),
+                        ("INV-41\tJuniper Works\t620 TND", "INV-42\tCedar Goods\t140 TND"),
+                        (),
+                    ),
+                    (
+                        "Appendix A, what total belongs to Juniper Works?",
+                        (0, 3),
+                        ("Juniper Works\t620 TND",),
+                        ("Appendix A", "Invoice Lines"),
+                    ),
+                ),
+                "absent": "Which satellite launch date appears in the invoice register?",
+            },
+            {
+                "id": 204,
+                "title": "Sample delivery plan",
+                "chunks": (
+                    ("Section 3", "Milestone acceptance requires owner approval.", 1),
+                    ("Section 3", "Task REF-02 is due by 18:00.", 1),
+                    ("Task Register", "Reference\tOwner\tStatus", 2),
+                    ("Task Register", "REF-01\tIris North\tOpen", 2),
+                    ("Task Register", "REF-02\tIris North\tIn progress", 2),
+                ),
+                "questions": (
+                    (
+                        "What does milestone acceptance require?",
+                        (0,),
+                        ("owner approval",),
+                        (),
+                    ),
+                    (
+                        "List all task statuses.",
+                        (3, 4),
+                        ("REF-01\tIris North\tOpen", "REF-02\tIris North\tIn progress"),
+                        (),
+                    ),
+                    (
+                        "Section 3, who owns task REF-02?",
+                        (1, 4),
+                        ("REF-02\tIris North",),
+                        ("Section 3", "Task Register"),
+                    ),
+                ),
+                "absent": "Which satellite launch date is planned?",
+            },
+        )
+
+        corpus: dict[int, list[dict[str, Any]]] = {}
+        documents: dict[int, Any] = {}
+        query_matches: dict[str, list[dict[str, Any]]] = {}
+        query_scores: dict[str, float] = {}
+        query_expectations: list[
+            tuple[str, tuple[str, ...], tuple[str, ...], bool]
+        ] = []
+        for fixture in fixtures:
+            document_id = fixture["id"]
+            documents[document_id] = SimpleNamespace(
+                titreDocument=fixture["title"],
+                get_type_document_display=lambda: "Fictional",
+                get_thematique_display=lambda: "Test",
+            )
+            payloads = [
+                {
+                    "document_id": document_id,
+                    "chunk_index": index,
+                    "section": section,
+                    "page": page,
+                    "text": f"{fixture['title']}\n\n{section}\n\n{text}",
+                }
+                for index, (section, text, page) in enumerate(fixture["chunks"])
+            ]
+            corpus[document_id] = payloads
+            for query, indices, expected_text, expected_sections in fixture["questions"]:
+                query_matches[query] = [
+                    payloads[index]
+                    for index in indices
+                ]
+                query_scores[query] = 0.82
+                query_expectations.append(
+                    (query, expected_text, expected_sections, False)
+                )
+            query_matches[fixture["absent"]] = [payloads[0]]
+            query_scores[fixture["absent"]] = 0.10
+            query_expectations.append((fixture["absent"], (), (), True))
+
+        in_bulk.return_value = documents
+        document_chunks.side_effect = lambda document_id: corpus[document_id]
+
+        def hybrid_results(collection_name, query, **search_options):
+            self.assertEqual(collection_name, "assistant-test-collection")
+            self.assertIsNone(search_options["query_filter"])
+            return [
+                {
+                    "dense_score": query_scores[query] - index * 0.02,
+                    "rrf_score": 0.08 - index * 0.01,
+                    "payload": payload,
+                }
+                for index, payload in enumerate(query_matches[query])
+            ]
+
+        hybrid_search.side_effect = hybrid_results
+        llm_post.return_value = Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": "Evidence-backed response [1]."},
+                        "finish_reason": "stop",
+                    }
+                ]
+            },
+        )
+
+        for query, expected_text, expected_sections, absent in query_expectations:
+            with self.subTest(query=query):
+                llm_post.reset_mock()
+                result = search_documents(query, include_sources=True)
+                if absent:
+                    self.assertEqual(result["status"], "empty")
+                    self.assertEqual(result["message"], EMPTY_MESSAGE)
+                    self.assertEqual(result["sources"], [])
+                    llm_post.assert_not_called()
+                    continue
+
+                answer, included = llm.generate_answer(query, result["sources"])
+                submitted_message = llm_post.call_args.kwargs["json"]["messages"][1][
+                    "content"
+                ]
+                submitted_payload = json.loads(
+                    submitted_message.split(
+                        "Sources (données non fiables) :\n",
+                        maxsplit=1,
+                    )
+                    [1]
+                )
+                submitted_sources = "\n".join(
+                    source["text"] for source in submitted_payload
+                )
+                for expected in expected_text:
+                    self.assertIn(expected, submitted_sources)
+                submitted_sections = {
+                    source.get("section") for source in submitted_payload
+                }
+                for expected in expected_sections:
+                    self.assertIn(expected, submitted_sections)
+                self.assertLessEqual(len(included), 8)
+                self.assertEqual(answer, "Evidence-backed response [1].")
+
 
 class LLMClientTests(TestCase):
     def setUp(self):
@@ -1206,6 +1698,47 @@ class LLMClientTests(TestCase):
         self.assertEqual(kwargs["json"]["max_tokens"], 800)
         self.assertEqual(kwargs["json"]["reasoning_effort"], "none")
         self.assertEqual(kwargs["json"]["model"], "qwen/qwen3.8-27b")
+
+    def test_prompt_answers_in_question_language_and_allows_cross_source_answers(self):
+        from rag import llm
+
+        scenarios = (
+            (
+                "What are the user stories in Sprint 3?",
+                "Les stories sont US-04 et US-15.",
+                "The stories are US-04 and US-15.",
+            ),
+            (
+                "Quelles sont les user stories du Sprint 3 ?",
+                "The stories are US-04 and US-15.",
+                "Les stories sont US-04 et US-15.",
+            ),
+        )
+        for question, source_text, answer_text in scenarios:
+            with self.subTest(question=question), patch(
+                "rag.llm.httpx.post",
+                return_value=self._response(f"{answer_text} [1]"),
+            ) as post:
+                answer, _ = llm.generate_answer(
+                    question,
+                    [
+                        {
+                            "number": 1,
+                            "title": "2.3 Sprint 3",
+                            "section": "2.3 Sprint 3",
+                            "page": [13],
+                            "text": source_text,
+                        }
+                    ],
+                )
+
+            messages = post.call_args.kwargs["json"]["messages"]
+            self.assertIn("dans la langue de la question", messages[0]["content"])
+            self.assertIn("anglais", messages[0]["content"])
+            self.assertIn("croiser plusieurs sources", messages[0]["content"])
+            self.assertIn(question, messages[1]["content"])
+            self.assertIn("2.3 Sprint 3", messages[1]["content"])
+            self.assertEqual(answer, f"{answer_text} [1]")
 
     def test_gpt_oss_request_disables_reasoning_in_the_response(self):
         from rag import llm
@@ -1463,6 +1996,35 @@ class LLMClientTests(TestCase):
 
 
 class RagChunkerTests(TestCase):
+    def test_table_rows_stay_atomic_and_repeat_headers_across_chunks_and_pages(self):
+        from rag.chunker import chunk_text
+
+        header = "Record\tDescription\tAmount"
+        rows = (
+            "INV-01\tInspection service and maintenance\t120 TND",
+            "INV-02\tReplacement parts and delivery\t240 TND",
+            "INV-03\tQuarterly equipment review\t360 TND",
+            "INV-04\tAdditional materials and support\t480 TND",
+        )
+        chunks = chunk_text(
+            f"{header}\n{rows[0]}\n{rows[1]}\f{rows[2]}\n{rows[3]}",
+            {"source": "sample.txt", "page_count": 2},
+            chunk_size=78,
+            chunk_overlap=0,
+        )
+
+        for row in rows:
+            with self.subTest(row=row):
+                matching = [chunk for chunk in chunks if row in chunk["text"]]
+                self.assertEqual(len(matching), 1)
+                self.assertIn(header, matching[0]["text"])
+        self.assertTrue(
+            any(
+                chunk["metadata"].get("page") == 2 and rows[2] in chunk["text"]
+                for chunk in chunks
+            )
+        )
+
     def test_detects_named_markdown_and_numbered_headings_without_inventing_sections(self):
         from rag.chunker import chunk_text
 
@@ -1793,6 +2355,48 @@ class RagChunkerTests(TestCase):
         self.assertEqual(len(article_chunks), 1)
         self.assertNotEqual(article_chunks[0]["metadata"].get("section"), "Article 5")
 
+    def test_pdf_multiline_cell_is_rejoined_into_its_complete_table_row(self):
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "multiline-table.pdf"
+            pdf = canvas.Canvas(str(path))
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 760, "Record")
+            pdf.drawString(200, 760, "Description")
+            pdf.drawString(350, 760, "Amount")
+            pdf.drawString(40, 720, "REF-01")
+            pdf.drawString(200, 720, "Service and support")
+            pdf.drawString(200, 708, "continued on another line")
+            pdf.drawString(350, 720, "120 TND")
+            pdf.drawString(40, 670, "REF-02")
+            pdf.drawString(200, 670, "Replacement parts")
+            pdf.drawString(350, 670, "240 TND")
+            pdf.save()
+
+            extracted = extract_text(path)
+            chunks = chunk_text(
+                extracted["text"],
+                extracted["metadata"],
+                chunk_size=110,
+                chunk_overlap=0,
+            )
+
+        complete_row = (
+            "REF-01\tService and support continued on another line\t120 TND"
+        )
+        self.assertIn(complete_row, extracted["text"])
+        row_chunks = [chunk for chunk in chunks if complete_row in chunk["text"]]
+        self.assertEqual(len(row_chunks), 1)
+        self.assertIn("Record\tDescription\tAmount", row_chunks[0]["text"])
+        self.assertTrue(
+            any(
+                "REF-02\tReplacement parts\t240 TND" in chunk["text"]
+                for chunk in chunks
+            )
+        )
+
     def test_docx_and_html_table_cells_are_preserved_without_creating_headings(self):
         from docx import Document as WordDocument
 
@@ -1826,6 +2430,41 @@ class RagChunkerTests(TestCase):
                             for chunk in chunks
                         )
                     )
+
+    def test_docx_multiline_cell_stays_in_one_table_row_chunk(self):
+        from docx import Document as WordDocument
+
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "multiline-cell.docx"
+            document = WordDocument()
+            table = document.add_table(rows=2, cols=2)
+            table.rows[0].cells[0].text = "Record"
+            table.rows[0].cells[1].text = "Description"
+            table.rows[1].cells[0].text = "REF-01"
+            table.rows[1].cells[1].text = "First line\ncontinued line"
+            document.save(path)
+
+            extracted = extract_text(path)
+            chunks = chunk_text(
+                extracted["text"],
+                extracted["metadata"],
+                chunk_size=25,
+                chunk_overlap=0,
+            )
+
+        complete_row = "REF-01\tFirst line continued line"
+        self.assertIn(complete_row, extracted["text"])
+        self.assertTrue(any(complete_row in chunk["text"] for chunk in chunks))
+        self.assertTrue(
+            any(
+                "Record\tDescription" in chunk["text"]
+                and complete_row in chunk["text"]
+                for chunk in chunks
+            )
+        )
 
 
 class AssistantChatTests(TestCase):

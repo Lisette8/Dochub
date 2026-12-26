@@ -7,6 +7,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
+from math import log
 from typing import Any
 
 from django.urls import reverse
@@ -45,13 +46,15 @@ NUMBER_PATTERN = re.compile(
 )
 SECTION_REFERENCE_PATTERN = re.compile(
     r"(?<!\w)(?i:(?P<kind>sprint|spring|chapitre|chapter|article|section|"
-    r"partie|part|annexe|annex|phase|étape|etape))\b\s*[-:]?\s*"
+    r"partie|part|annexe|annex|appendix|phase|étape|etape|step))\b\s*[-:]?\s*"
     r"(?P<number>\d{1,3}(?:\.\d+)*|[IVXLCDM]+|[A-Z])(?!\w|\.\d)"
 )
 NUMBERED_HEADING_REFERENCE = re.compile(r"^\s*(\d+(?:\.\d+)*)(?:[.)])?\s+\S")
 SECTION_TITLE_BOOST = 0.01
 ASSISTANT_SOURCE_LIMIT = 3
+ASSISTANT_CROSS_SOURCE_LIMIT = 8
 ASSISTANT_SOURCE_TEXT_LIMIT = 3000
+ASSISTANT_SHORT_SOURCE_TEXT_LIMIT = 800
 CURRENCY_MARKER_PATTERN = re.compile(
     r"[$€£]|\b(?:TND|DT|EUR|USD|GBP|dinars?)\b",
     re.IGNORECASE,
@@ -60,6 +63,12 @@ SECTION_QUERY_STOP_WORDS = {
     "a", "au", "aux", "avec", "comment", "dans", "de", "des", "du", "et", "la",
     "le", "les", "ou", "par", "pour", "quel", "quelle", "quels", "quelles",
     "the", "what", "when", "where", "which", "who",
+}
+CROSS_SOURCE_STOP_WORDS = SECTION_QUERY_STOP_WORDS | {
+    "a", "are", "de", "des", "do", "du", "est", "for", "give", "has", "how",
+    "in", "is", "it", "la", "le", "les", "list", "me", "moi", "of", "on", "or",
+    "please", "que", "qui", "show", "so", "sont", "tell", "the", "to", "un",
+    "une", "what", "when", "where", "which", "who", "with",
 }
 
 
@@ -75,7 +84,9 @@ def _normalize_section_reference(kind: str, number: str) -> tuple[str, str]:
         "chapter": "chapitre",
         "part": "partie",
         "annex": "annexe",
+        "appendix": "annexe",
         "etape": "etape",
+        "step": "etape",
     }.get(normalized_kind, normalized_kind)
     normalized_number = number.upper()
     if re.fullmatch(r"\d+(?:\.\d+)*", number):
@@ -502,6 +513,251 @@ def _merge_context_chunks(chunks: list[dict[str, Any]], title: str, section: str
     return merged.strip()
 
 
+def _bounded_context_text(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    result: list[str] = []
+    length = 0
+    for line in text.splitlines(keepends=True):
+        if length + len(line) <= limit:
+            result.append(line)
+            length += len(line)
+            continue
+        if "\t" in line or line.count("|") >= 2:
+            if not result:
+                result.append(line)
+            break
+        remaining = limit - length
+        if remaining > 0:
+            excerpt = line[:remaining]
+            boundary = excerpt.rfind(" ")
+            if boundary > 0:
+                excerpt = excerpt[:boundary]
+            result.append(excerpt)
+        break
+    return "".join(result).rstrip()
+
+
+def _chunk_text_overlap(left: str, right: str) -> bool:
+    left_tokens = re.findall(r"\S+", left.casefold())
+    right_tokens = re.findall(r"\S+", right.casefold())
+    overlap = min(len(left_tokens), len(right_tokens), 256)
+    return any(
+        left_tokens[-count:] == right_tokens[:count]
+        for count in range(overlap, 0, -1)
+    )
+
+
+def _table_boundary_is_cut(left: str, right: str) -> bool:
+    if not left.strip() or not right.strip():
+        return False
+    left_line = left.rstrip().splitlines()[-1]
+    right_line = right.lstrip().splitlines()[0]
+    is_table = (
+        "\t" in left_line
+        or "\t" in right_line
+        or left_line.count("|") >= 2
+        or right_line.count("|") >= 2
+    )
+    return is_table and (
+        left_line.endswith(("\t", "|"))
+        or right_line.startswith(("\t", "|"))
+        or _chunk_text_overlap(left, right)
+    )
+
+
+def _boundary_is_cut(left: str, right: str) -> bool:
+    if not left.strip() or not right.strip():
+        return False
+    left_line = left.rstrip().splitlines()[-1]
+    right_line = right.lstrip().splitlines()[0]
+    if (
+        "\t" in left_line
+        or "\t" in right_line
+        or left_line.count("|") >= 2
+        or right_line.count("|") >= 2
+    ):
+        return _table_boundary_is_cut(left, right)
+    return not bool(re.search(r"[.!?][\"'’)\]]*$", left.rstrip()))
+
+
+def _query_content_terms(query: str) -> set[str]:
+    without_references = SECTION_REFERENCE_PATTERN.sub(" ", query)
+    without_codes = CODE_RANGE_PATTERN.sub(" ", without_references)
+    without_codes = CODE_PATTERN.sub(" ", without_codes)
+    stop_words = {
+        _normalize_section_word(word)
+        for word in CROSS_SOURCE_STOP_WORDS
+    }
+    return {
+        _normalize_section_word(word)
+        for word in re.findall(r"[^\W_]+", without_codes, re.UNICODE)
+        if len(word) > 2
+        and _normalize_section_word(word) not in stop_words
+        and not word.isdigit()
+    }
+
+
+def _cross_source_candidates(
+    query: str,
+    candidates: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    references = _section_references(query)
+    codes = extract_codes(query)
+    terms = _query_content_terms(query)
+    if not terms or not candidates:
+        return None
+
+    candidate_terms = [
+        {
+            _normalize_section_word(word)
+            for word in re.findall(
+                r"[^\W_]+",
+                f'{candidate.get("section") or ""} {candidate.get("text") or ""}',
+                re.UNICODE,
+            )
+        }
+        for candidate in candidates
+    ]
+    document_frequency = {
+        term: sum(term in present for present in candidate_terms)
+        for term in terms
+    }
+    relevant_terms = {
+        term
+        for term, frequency in document_frequency.items()
+        if frequency > 0
+    }
+    rare_cutoff = max(1, (len(candidates) + 1) // 2)
+    distinctive_terms = {
+        term
+        for term in relevant_terms
+        if document_frequency[term] <= rare_cutoff
+    }
+    requested = [
+        candidate
+        for candidate in candidates
+        if (
+            references
+            & _section_references(str(candidate.get("section") or ""))
+        )
+        or (codes & extract_codes(str(candidate.get("text") or "")))
+    ]
+    terms_spread_across_passages = bool(
+        len(distinctive_terms) > 1
+        and not any(
+            distinctive_terms.issubset(present)
+            for present in candidate_terms
+        )
+    )
+    repeated_distinctive_terms = any(
+        document_frequency[term] > 1 for term in distinctive_terms
+    )
+    if not (
+        ((references or codes) and relevant_terms)
+        or terms_spread_across_passages
+        or repeated_distinctive_terms
+    ):
+        return None
+
+    weights = {
+        term: 1.0 + log((len(candidates) + 1) / (frequency + 1))
+        for term, frequency in document_frequency.items()
+    }
+
+    def hybrid_score(candidate: dict[str, Any]) -> float:
+        present = {
+            _normalize_section_word(word)
+            for word in re.findall(
+                r"[^\W_]+",
+                f'{candidate.get("section") or ""} {candidate.get("text") or ""}',
+                re.UNICODE,
+            )
+        }
+        lexical_bonus = sum(weights[term] for term in terms if term in present)
+        return float(candidate.get("rrf_score", candidate.get("ranking_score", 0))) + (
+            0.01 * lexical_bonus
+        )
+
+    hybrid = sorted(candidates, key=hybrid_score, reverse=True)
+    requested.sort(key=hybrid_score, reverse=True)
+    distinctive = [
+        candidate
+        for candidate, present in zip(candidates, candidate_terms, strict=True)
+        if distinctive_terms.intersection(present)
+    ]
+    distinctive.sort(
+        key=lambda candidate: (
+            sum(
+                weights[term]
+                for term in distinctive_terms
+                if term
+                in {
+                    _normalize_section_word(word)
+                    for word in re.findall(
+                        r"[^\W_]+",
+                        f'{candidate.get("section") or ""} {candidate.get("text") or ""}',
+                        re.UNICODE,
+                    )
+                }
+            ),
+            hybrid_score(candidate),
+        ),
+        reverse=True,
+    )
+
+    ordered: list[dict[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+    pool_indices = [0, 0, 0]
+    pools = (requested, distinctive, hybrid)
+    while any(index < len(pool) for index, pool in zip(pool_indices, pools, strict=True)):
+        for pool_index, pool in enumerate(pools):
+            index = pool_indices[pool_index]
+            if index >= len(pool):
+                continue
+            candidate = pool[index]
+            pool_indices[pool_index] += 1
+            identity = (
+                candidate.get("passage_id"),
+                candidate.get("document_id"),
+                candidate.get("chunk_index"),
+                candidate.get("section"),
+            )
+            if identity not in seen:
+                seen.add(identity)
+                ordered.append(candidate)
+    return ordered
+
+
+def _short_excerpt(text: str, query: str) -> str:
+    if len(text) <= ASSISTANT_SHORT_SOURCE_TEXT_LIMIT:
+        return text
+    lines = text.splitlines()
+    table_rows = [
+        (index, line)
+        for index, line in enumerate(lines)
+        if "\t" in line or line.count("|") >= 2
+    ]
+    if table_rows:
+        terms = _query_content_terms(query)
+        matching_rows = [
+            index
+            for index, line in table_rows
+            if terms
+            & {
+                _normalize_section_word(word)
+                for word in re.findall(r"[^\W_]+", line, re.UNICODE)
+            }
+        ]
+        if matching_rows:
+            selected = set(matching_rows)
+            for index, _ in table_rows:
+                if index + 1 in selected:
+                    selected.add(index)
+            return "\n".join(lines[index] for index in sorted(selected))
+    return _bounded_context_text(text, ASSISTANT_SHORT_SOURCE_TEXT_LIMIT)
+
+
 def _fit_context_chunks(
     chunks: list[dict[str, Any]],
     anchor_index: int,
@@ -523,6 +779,7 @@ def _fit_context_chunks(
     right = anchor_index + 1
     left_open = left in indexed_chunks
     right_open = right in indexed_chunks
+    kept_table_continuation = False
     while left_open or right_open:
         use_left = left_open and (
             not right_open or anchor_index - left <= right - anchor_index
@@ -532,6 +789,28 @@ def _fit_context_chunks(
         next_length = len(_context_chunk_text(next_chunk, title, section))
         separator_length = 2 if selected_length and next_length else 0
         if selected_length + separator_length + next_length > ASSISTANT_SOURCE_TEXT_LIMIT:
+            adjacent_index = next_index + 1 if use_left else next_index - 1
+            adjacent_chunk = indexed_chunks.get(adjacent_index)
+            left_chunk, right_chunk = (
+                (next_chunk, adjacent_chunk)
+                if use_left
+                else (adjacent_chunk, next_chunk)
+            )
+            if left_chunk is not None and right_chunk is not None:
+                if _table_boundary_is_cut(
+                    _context_chunk_text(left_chunk, title, section),
+                    _context_chunk_text(right_chunk, title, section),
+                ):
+                    selected.append(next_chunk)
+                    selected_length += separator_length + next_length
+                    kept_table_continuation = True
+                    if use_left:
+                        left -= 1
+                        left_open = left in indexed_chunks
+                    else:
+                        right += 1
+                        right_open = right in indexed_chunks
+                    continue
             if use_left:
                 left_open = False
             else:
@@ -547,10 +826,13 @@ def _fit_context_chunks(
             right_open = right in indexed_chunks
 
     selected.sort(key=lambda chunk: _payload_integer(chunk, "chunk_index") or 0)
-    if selected_length > ASSISTANT_SOURCE_TEXT_LIMIT:
+    if selected_length > ASSISTANT_SOURCE_TEXT_LIMIT and not kept_table_continuation:
         anchor_chunk = dict(anchor)
         text = _context_chunk_text(anchor_chunk, title, section)
-        anchor_chunk["text"] = text[:ASSISTANT_SOURCE_TEXT_LIMIT]
+        anchor_chunk["text"] = _bounded_context_text(
+            text,
+            ASSISTANT_SOURCE_TEXT_LIMIT,
+        )
         selected = [anchor_chunk]
     return selected
 
@@ -626,8 +908,7 @@ def _context_source(
         section,
     )
     source_text = _merge_context_chunks(selected, title, section)
-    if len(source_text) > ASSISTANT_SOURCE_TEXT_LIMIT:
-        source_text = source_text[:ASSISTANT_SOURCE_TEXT_LIMIT]
+    source_text = _bounded_context_text(source_text, ASSISTANT_SOURCE_TEXT_LIMIT)
     pages = list(
         dict.fromkeys(
             chunk.get("page")
@@ -656,22 +937,117 @@ def _context_source(
     )
 
 
-def context_sources(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Expand the three best passages into bounded, contiguous source groups."""
-    chunks_by_document = {
-        document_id: qdrant_admin.document_chunks(document_id)
-        for document_id in dict.fromkeys(
-            candidate["document_id"]
-            for candidate in candidates[:ASSISTANT_SOURCE_LIMIT]
-        )
+def _short_context_source(
+    candidate: dict[str, Any],
+    document_chunks: list[dict[str, Any]],
+    query: str,
+) -> tuple[dict[str, Any], set[int]]:
+    document_id = candidate["document_id"]
+    anchor_index = candidate["chunk_index"]
+    section = candidate["section"]
+    title = candidate["title"]
+    indexed_chunks = {
+        index: chunk
+        for chunk in document_chunks
+        if chunk.get("document_id", document_id) == document_id
+        and (index := _payload_integer(chunk, "chunk_index")) is not None
     }
+    if anchor_index is None:
+        selected = [candidate]
+    else:
+        anchor = {
+            **candidate,
+            "document_id": document_id,
+            "chunk_index": anchor_index,
+        }
+        indexed_chunks[anchor_index] = anchor
+        selected_by_index = {anchor_index: anchor}
+        family = _section_family(section) if section else None
+
+        def adjacent(index: int) -> dict[str, Any] | None:
+            chunk = indexed_chunks.get(index)
+            if chunk is None:
+                return None
+            if family and not _belongs_to_section_family(chunk.get("section"), family):
+                return None
+            if not family and chunk.get("section"):
+                return None
+            return chunk
+
+        left_index = anchor_index
+        while (left_chunk := adjacent(left_index - 1)) is not None:
+            current = selected_by_index[left_index]
+            left_text = _context_chunk_text(left_chunk, title, section)
+            current_text = _context_chunk_text(current, title, section)
+            if not _boundary_is_cut(left_text, current_text):
+                break
+            selected_by_index[left_index - 1] = left_chunk
+            left_index -= 1
+
+        right_index = anchor_index
+        while (right_chunk := adjacent(right_index + 1)) is not None:
+            current = selected_by_index[right_index]
+            current_text = _context_chunk_text(current, title, section)
+            right_text = _context_chunk_text(right_chunk, title, section)
+            if not _boundary_is_cut(current_text, right_text):
+                break
+            selected_by_index[right_index + 1] = right_chunk
+            right_index += 1
+        selected = [
+            selected_by_index[index]
+            for index in sorted(selected_by_index)
+        ]
+
+    text = _merge_context_chunks(selected, title, section)
+    pages = list(
+        dict.fromkeys(
+            chunk.get("page")
+            for chunk in selected
+            if chunk.get("page") is not None
+        )
+    )
+    indices = {
+        index
+        for chunk in selected
+        if (index := _payload_integer(chunk, "chunk_index")) is not None
+    }
+    return (
+        {
+            "document_id": document_id,
+            "title": title,
+            "section": section,
+            "page": pages,
+            "link": candidate["url"],
+            "url": candidate["url"],
+            "text": _short_excerpt(text, query),
+        },
+        indices,
+    )
+
+
+def context_sources(
+    candidates: list[dict[str, Any]],
+    *,
+    query: str = "",
+    source_limit: int = ASSISTANT_SOURCE_LIMIT,
+    short_following: bool = False,
+) -> list[dict[str, Any]]:
+    """Expand distinct retrieval matches into bounded, contiguous source groups."""
+    chunks_by_document: dict[int, list[dict[str, Any]]] = {}
     sources: list[dict[str, Any]] = []
     source_chunk_indices: list[set[int]] = []
     source_runs: set[tuple[int, str, int, int]] = set()
-    for candidate in candidates[:ASSISTANT_SOURCE_LIMIT]:
+    for candidate in candidates:
+        if len(sources) >= source_limit:
+            break
+        document_id = candidate["document_id"]
+        if document_id not in chunks_by_document:
+            chunks_by_document[document_id] = qdrant_admin.document_chunks(
+                document_id
+            )
         source, indices, run_key, selected = _context_source(
             candidate,
-            chunks_by_document[candidate["document_id"]],
+            chunks_by_document[document_id],
         )
         section = candidate["section"]
         if section and run_key:
@@ -683,7 +1059,17 @@ def context_sources(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
             )
             if run_identifier in source_runs:
                 continue
-            source_runs.add(run_identifier)
+        if short_following and sources:
+            source, indices = _short_context_source(
+                candidate,
+                chunks_by_document[document_id],
+                query,
+            )
+            selected = [
+                chunk
+                for chunk in chunks_by_document[document_id]
+                if _payload_integer(chunk, "chunk_index") in indices
+            ]
         selected_indices = set(indices)
         if not section:
             overlapping_source = next(
@@ -716,7 +1102,11 @@ def context_sources(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     merged_chunks,
                     existing["title"],
                     None,
-                )[:ASSISTANT_SOURCE_TEXT_LIMIT]
+                )
+                existing["text"] = _bounded_context_text(
+                    existing["text"],
+                    ASSISTANT_SOURCE_TEXT_LIMIT,
+                )
                 existing["page"] = list(
                     dict.fromkeys(
                         existing["page"] + source["page"]
@@ -724,6 +1114,8 @@ def context_sources(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 )
                 source_chunk_indices[overlapping_source].update(selected_indices)
                 continue
+        if section and run_key:
+            source_runs.add(run_identifier)
         sources.append(source)
         source_chunk_indices.append(selected_indices)
 
@@ -981,7 +1373,16 @@ def search_documents(query: str, *, include_sources: bool = False) -> dict[str, 
         "sections": sections,
     }
     if include_sources:
-        result["sources"] = context_sources(candidates)
+        cross_source_candidates = _cross_source_candidates(query, candidates)
+        if cross_source_candidates is None:
+            result["sources"] = context_sources(candidates, query=query)
+        else:
+            result["sources"] = context_sources(
+                cross_source_candidates,
+                query=query,
+                source_limit=ASSISTANT_CROSS_SOURCE_LIMIT,
+                short_following=True,
+            )
     return result
 
 

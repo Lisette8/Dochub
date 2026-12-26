@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -38,6 +39,15 @@ _TITLE_CASE_IGNORED_WORDS = {
     "sur",
     "the",
 }
+
+
+@dataclass(frozen=True)
+class _ChunkUnit:
+    text: str
+    separator: str
+    table_key: int | None = None
+    table_header: str | None = None
+    is_table_header: bool = False
 
 
 def _section_title_key(title: str) -> str:
@@ -153,24 +163,229 @@ def _page_units(text: str, chunk_size: int) -> list[tuple[str, str]]:
     return units
 
 
+def _parse_table_row(line: str) -> list[str] | None:
+    stripped = line.strip()
+    if "\t" in stripped:
+        cells = [cell.strip() for cell in stripped.split("\t")]
+    elif stripped.startswith("|") and stripped.endswith("|"):
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+    else:
+        return None
+    return cells if len(cells) > 1 else None
+
+
+def _is_table_separator(cells: list[str]) -> bool:
+    return bool(cells) and all(
+        re.fullmatch(r":?-{3,}:?", cell.replace(" ", ""))
+        for cell in cells
+    )
+
+
+def _page_units_with_tables(
+    text: str,
+    chunk_size: int,
+    carried_header: str | None,
+) -> tuple[list[_ChunkUnit], str | None]:
+    lines = text.splitlines()
+    parsed_rows = [_parse_table_row(line) for line in lines]
+    if not any(row is not None for row in parsed_rows):
+        return (
+            [
+                _ChunkUnit(unit, separator)
+                for unit, separator in _page_units(text, chunk_size)
+            ],
+            None,
+        )
+
+    units: list[_ChunkUnit] = []
+    prose_lines: list[str] = []
+    outgoing_header: str | None = None
+
+    def flush_prose() -> None:
+        if not prose_lines:
+            return
+        prose_text = "\n".join(prose_lines)
+        for index, (unit, separator) in enumerate(
+            _page_units(prose_text, chunk_size)
+        ):
+            if index == 0 and units:
+                separator = "\n\n"
+            units.append(_ChunkUnit(unit, separator))
+        prose_lines.clear()
+
+    index = 0
+    while index < len(lines):
+        row = parsed_rows[index]
+        if row is None:
+            prose_lines.append(lines[index])
+            index += 1
+            continue
+
+        row_end = index
+        table_rows: list[tuple[str, list[str]]] = []
+        column_count = len(row)
+        while row_end < len(lines):
+            current_row = parsed_rows[row_end]
+            if current_row is None or len(current_row) != column_count:
+                break
+            table_rows.append((lines[row_end].strip(), current_row))
+            row_end += 1
+        non_separator_rows = [
+            table_row
+            for table_row in table_rows
+            if not _is_table_separator(table_row[1])
+        ]
+        if len(non_separator_rows) < 2:
+            if len(table_rows) == 1 and len(non_separator_rows) == 1:
+                flush_prose()
+                table_key = sum(unit.table_key is not None for unit in units)
+                first_nonempty_index = next(
+                    (
+                        line_index
+                        for line_index, line in enumerate(lines)
+                        if line.strip()
+                    ),
+                    index,
+                )
+                inherited_cells = (
+                    _parse_table_row(carried_header)
+                    if carried_header is not None
+                    else None
+                )
+                if (
+                    index == first_nonempty_index
+                    and carried_header is not None
+                    and inherited_cells is not None
+                    and len(inherited_cells) == column_count
+                ):
+                    units.append(
+                        _ChunkUnit(
+                            carried_header,
+                            "\n\n" if units else "",
+                            table_key=table_key,
+                            table_header=carried_header,
+                            is_table_header=True,
+                        )
+                    )
+                    if non_separator_rows[0][0] != carried_header:
+                        units.append(
+                            _ChunkUnit(
+                                non_separator_rows[0][0],
+                                "\n",
+                                table_key=table_key,
+                                table_header=carried_header,
+                            )
+                        )
+                    if not any(line.strip() for line in lines[row_end:]):
+                        outgoing_header = carried_header
+                else:
+                    units.append(
+                        _ChunkUnit(
+                            table_rows[0][0],
+                            "\n\n" if units else "",
+                            table_key=table_key,
+                        )
+                    )
+                index = row_end
+                continue
+            prose_lines.extend(lines[index:row_end])
+            index = row_end
+            continue
+
+        flush_prose()
+        first_nonempty_index = next(
+            (
+                line_index
+                for line_index, line in enumerate(lines)
+                if line.strip()
+            ),
+            index,
+        )
+        header = non_separator_rows[0][0]
+        data_rows = non_separator_rows[1:]
+        if (
+            index == first_nonempty_index
+            and carried_header is not None
+            and len(_parse_table_row(carried_header) or []) == column_count
+        ):
+            header = carried_header
+            if non_separator_rows[0][0] == carried_header:
+                data_rows = non_separator_rows[1:]
+            else:
+                data_rows = non_separator_rows
+
+        table_key = sum(unit.table_key is not None for unit in units)
+        table_separator = "\n\n" if units else ""
+        units.append(
+            _ChunkUnit(
+                header,
+                table_separator,
+                table_key=table_key,
+                table_header=header,
+                is_table_header=True,
+            )
+        )
+        units.extend(
+            _ChunkUnit(
+                row_text,
+                "\n",
+                table_key=table_key,
+                table_header=header,
+            )
+            for row_text, _ in data_rows
+        )
+        if not any(line.strip() for line in lines[row_end:]):
+            outgoing_header = header
+        carried_header = None
+        index = row_end
+
+    flush_prose()
+    return units, outgoing_header
+
+
 def _chunk_page(
     text: str,
     chunk_size: int,
     chunk_overlap: int,
-) -> list[str]:
-    """Pack semantic units into chunks and repeat whole trailing units for overlap."""
-    units = _page_units(text, chunk_size)
+    carried_header: str | None = None,
+) -> tuple[list[str], str | None]:
+    """Pack semantic units without splitting detected rows and carry table headers."""
+    units, outgoing_header = _page_units_with_tables(
+        text,
+        chunk_size,
+        carried_header,
+    )
     chunks: list[str] = []
     start = 0
 
     while start < len(units):
         current = ""
+        current_table_headers: set[int] = set()
         end = start
         while end < len(units):
-            part, separator = units[end]
-            addition = part if end == start else separator + part
+            unit = units[end]
+            addition_text = unit.text
+            if unit.table_key is not None:
+                if unit.is_table_header:
+                    current_table_headers.add(unit.table_key)
+                elif (
+                    unit.table_key not in current_table_headers
+                    and unit.table_header is not None
+                ):
+                    addition_text = f"{unit.table_header}\n{unit.text}"
+                    current_table_headers.add(unit.table_key)
+            addition = (
+                addition_text
+                if end == start
+                else unit.separator + addition_text
+            )
             if current and len(current) + len(addition) > chunk_size:
-                break
+                if not (
+                    unit.table_key is not None
+                    and not unit.is_table_header
+                    and current.strip() == unit.table_header
+                ):
+                    break
             current += addition
             end += 1
         if current.strip():
@@ -181,7 +396,7 @@ def _chunk_page(
         overlap_length = 0
         cursor = end - 1
         while cursor >= start:
-            part_length = len(units[cursor][0]) + (1 if overlap_length else 0)
+            part_length = len(units[cursor].text) + (1 if overlap_length else 0)
             if overlap_length and overlap_length + part_length > chunk_overlap:
                 break
             if not overlap_length and part_length > chunk_overlap:
@@ -190,7 +405,7 @@ def _chunk_page(
             cursor -= 1
         start = max(start + 1, cursor + 1)
 
-    return chunks
+    return chunks, outgoing_header
 
 
 def chunk_text(
@@ -223,8 +438,15 @@ def chunk_text(
     has_headings = any(page_candidates)
 
     if not has_headings:
+        carried_table_header: str | None = None
         for page_number, page_text in enumerate(pages, start=1):
-            for chunk in _chunk_page(page_text, chunk_size, chunk_overlap):
+            page_chunks, carried_table_header = _chunk_page(
+                page_text,
+                chunk_size,
+                chunk_overlap,
+                carried_table_header,
+            )
+            for chunk in page_chunks:
                 if len(chunk.strip()) >= 20:
                     chunks_with_pages.append(
                         (
@@ -238,6 +460,7 @@ def chunk_text(
     else:
         active_section: str | None = None
         section_path: list[tuple[int, str]] = []
+        carried_table_header: str | None = None
         for page_number, (page_text, candidates) in enumerate(
             zip(pages, page_candidates, strict=True),
             start=1,
@@ -246,10 +469,17 @@ def chunk_text(
             after_heading = False
 
             def flush_section() -> None:
+                nonlocal carried_table_header
                 if not current_lines:
                     return
                 section_text = "\n".join(current_lines).strip()
-                for chunk in _chunk_page(section_text, chunk_size, chunk_overlap):
+                page_chunks, carried_table_header = _chunk_page(
+                    section_text,
+                    chunk_size,
+                    chunk_overlap,
+                    carried_table_header,
+                )
+                for chunk in page_chunks:
                     if len(chunk.strip()) >= 20:
                         chunks_with_pages.append(
                             (
@@ -266,6 +496,7 @@ def chunk_text(
                 heading = candidates.get(line_index)
                 if heading:
                     flush_section()
+                    carried_table_header = None
                     heading_title, _, heading_level = heading
                     while section_path and section_path[-1][0] >= heading_level:
                         section_path.pop()

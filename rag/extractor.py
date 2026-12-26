@@ -79,7 +79,7 @@ def _pdf_page_text(page: Any) -> str:
 
     def collect_fragment(
         value: str,
-        _cm: Any,
+        _: Any,
         text_matrix: Any,
         font: Any,
         font_size: float,
@@ -110,58 +110,147 @@ def _pdf_page_text(page: Any) -> str:
         )
 
     styled_lines: dict[str, tuple[float, bool, bool]] = {}
-    table_rows: list[tuple[str, ...]] = []
-    for line_fragments in fragments_by_line.values():
+    visual_lines: list[dict[str, Any]] = []
+    for y_position, line_fragments in fragments_by_line.items():
         ordered_fragments = sorted(line_fragments, key=lambda fragment: fragment[3])
         line_text = "".join(value for value, _, _, _ in ordered_fragments).strip()
+        if not line_text:
+            continue
+        cells: list[list[str]] = [[ordered_fragments[0][0]]]
+        column_positions = [ordered_fragments[0][3]]
+        previous_x = ordered_fragments[0][3]
+        for value, _, _, x_position in ordered_fragments[1:]:
+            if x_position - previous_x > max(40.0, typical_size * 5):
+                cells.append([])
+                column_positions.append(x_position)
+            cells[-1].append(value)
+            previous_x = x_position
+        normalized_cells = [
+            "".join(fragment for fragment in cell).strip()
+            for cell in cells
+            if any(fragment.strip() for fragment in cell)
+        ]
+        normalized_positions = [
+            column_positions[index]
+            for index, cell in enumerate(cells)
+            if any(fragment.strip() for fragment in cell)
+        ]
+        visual_lines.append(
+            {
+                "y": y_position,
+                "text": line_text,
+                "cells": normalized_cells,
+                "positions": normalized_positions,
+            }
+        )
+        has_column_gap = len(normalized_cells) > 1
         if line_text:
-            cells: list[list[str]] = [[ordered_fragments[0][0]]]
-            previous_x = ordered_fragments[0][3]
-            has_column_gap = False
-            for value, _, _, x_position in ordered_fragments[1:]:
-                if x_position - previous_x > max(40.0, typical_size * 5):
-                    cells.append([])
-                    has_column_gap = True
-                cells[-1].append(value)
-                previous_x = x_position
-            if has_column_gap:
-                table_rows.append(
-                    tuple(
-                        " ".join(fragment.strip() for fragment in cell).strip()
-                        for cell in cells
-                        if any(fragment.strip() for fragment in cell)
-                    )
-                )
             styled_lines[line_text.casefold()] = (
                 max(size for _, size, _, _ in line_fragments),
                 any(bold for _, _, bold, _ in line_fragments),
                 has_column_gap,
             )
 
+    visual_lines.sort(key=lambda line: line["y"], reverse=True)
+    table_groups: list[dict[str, Any]] = []
+    active_group: dict[str, Any] | None = None
+    for line_index, line in enumerate(visual_lines):
+        cells = line["cells"]
+        if len(cells) > 1:
+            active_group = {
+                "cells": list(cells),
+                "positions": list(line["positions"]),
+                "last_y": line["y"],
+                "lines": [line],
+            }
+            table_groups.append(active_group)
+            continue
+        if active_group is None:
+            continue
+        vertical_gap = active_group["last_y"] - line["y"]
+        if vertical_gap <= 0 or vertical_gap > typical_size * 1.8:
+            active_group = None
+            continue
+        positions = active_group["positions"]
+        if not positions:
+            active_group = None
+            continue
+        line_x = line["positions"][0]
+        column_index = min(
+            range(len(positions)),
+            key=lambda index: abs(positions[index] - line_x),
+        )
+        if abs(positions[column_index] - line_x) > max(20.0, typical_size * 2):
+            active_group = None
+            continue
+        if column_index == 0:
+            has_nearby_row = any(
+                len(following["cells"]) > 1
+                and 0 < line["y"] - following["y"] <= typical_size * 3
+                for following in visual_lines[line_index + 1 :]
+            )
+            if not has_nearby_row:
+                active_group = None
+                continue
+        cell_text = line["text"]
+        if active_group["cells"][column_index] and cell_text:
+            active_group["cells"][column_index] += " "
+        active_group["cells"][column_index] += cell_text
+        active_group["last_y"] = line["y"]
+        active_group["lines"].append(line)
+
+    table_line_groups: dict[str, list[int]] = defaultdict(list)
+    table_rows: list[str] = []
+
+    def compact(value: str) -> str:
+        return re.sub(r"\s+", "", value).casefold()
+
+    for group_index, group in enumerate(table_groups):
+        row = "\t".join(cell.strip() for cell in group["cells"])
+        if not row:
+            continue
+        table_rows.append(row)
+        for visual_line in group["lines"]:
+            keys = {
+                compact(visual_line["text"]),
+                *(compact(cell) for cell in visual_line["cells"]),
+            }
+            cells = visual_line["cells"]
+            keys.update(
+                compact("".join(cells[start:end]))
+                for start in range(len(cells))
+                for end in range(start + 1, len(cells) + 1)
+            )
+            for key in keys:
+                if key:
+                    table_line_groups[key].append(group_index)
+
     marked_lines: list[str] = []
-    emitted_table_rows: set[tuple[str, ...]] = set()
+    emitted_table_rows: set[int] = set()
     for line in text.splitlines():
         stripped = line.strip()
-        normalized_line = " ".join(stripped.casefold().split())
-        table_row = next(
-            (
-                row
-                for row in table_rows
-                if normalized_line in {cell.casefold() for cell in row}
-                or (
-                    len(row) > 1
-                    and all(
-                        " ".join(cell.casefold().split()) in normalized_line
-                        for cell in row
-                    )
-                )
-            ),
+        row_candidates = table_line_groups.get(compact(stripped), [])
+        if any(index in emitted_table_rows for index in row_candidates):
+            continue
+        row_index = next(
+            (index for index in row_candidates if index not in emitted_table_rows),
             None,
         )
-        if table_row:
-            if table_row not in emitted_table_rows:
-                marked_lines.append("\t".join(table_row))
-                emitted_table_rows.add(table_row)
+        if row_index is None:
+            compact_line = compact(stripped)
+            row_index = next(
+                (
+                    index
+                    for index, group in enumerate(table_groups)
+                    if index not in emitted_table_rows
+                    and len(group["cells"]) > 1
+                    and all(compact(cell) in compact_line for cell in group["cells"])
+                ),
+                None,
+            )
+        if row_index is not None:
+            marked_lines.append(table_rows[row_index])
+            emitted_table_rows.add(row_index)
             continue
         style = styled_lines.get(stripped.casefold())
         colon_position = stripped.find(":")
@@ -213,9 +302,14 @@ def extract_text(file_path: str | Path) -> dict[str, Any]:
         document = WordDocument(str(path))
         parts = [paragraph.text for paragraph in document.paragraphs]
         parts.extend(
-            "\t".join(cell.text for cell in row.cells)
+            "\n".join(
+                "\t".join(
+                    " ".join(cell.text.splitlines()).strip()
+                    for cell in row.cells
+                )
+                for row in table.rows
+            )
             for table in document.tables
-            for row in table.rows
         )
         text = "\n\n".join(parts)
     elif file_type in {"txt", "md", "markdown"}:
