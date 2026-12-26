@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import re
+import threading
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any, Iterator
 
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from bs4 import BeautifulSoup
 from docx import Document as WordDocument
 from pypdf import PdfReader
@@ -27,6 +31,13 @@ _NUMBERED_LINE = re.compile(
 )
 _LIST_LINE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 _TABLE_LINE = re.compile(r"\||\t")
+# PDFium replaces a hyphen at the end of a wrapped line with one of these marks.
+_WRAPPED_HYPHEN = re.compile(r"(?<=(\w))(?:[\x02\ufffe]|-(?=\s*[\r\n]))\s*(?=(\w))")
+_BORDER_TOLERANCE = 3.0
+_MAX_BORDER_LINES = 2000
+_PDFIUM_LOCK = threading.Lock()  # PDFium is not thread-safe.
+
+_Box = tuple[float, float, float, float]  # left, bottom, right, top
 
 
 def _preserve_line_break(line: str) -> bool:
@@ -73,19 +84,236 @@ def clean_text(text: str) -> str:
     return "\n\f\n".join(_clean_page(page) for page in normalized.split("\f")).strip()
 
 
-def _pdf_page_text(page: Any) -> str:
+def _border_lines(
+    page: Any,
+) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
+    """Return horizontal (y, left, right) and vertical (x, bottom, top) lines."""
+    horizontal: list[tuple[float, float, float]] = []
+    vertical: list[tuple[float, float, float]] = []
+
+    def add(left: float, bottom: float, right: float, top: float) -> None:
+        width, height = right - left, top - bottom
+        if height <= _BORDER_TOLERANCE < width:
+            horizontal.append(((bottom + top) / 2, left, right))
+        elif width <= _BORDER_TOLERANCE < height:
+            vertical.append(((left + right) / 2, bottom, top))
+
+    # shortcut: borders inside form XObjects are ignored, handle them if a PDF needs it
+    for path in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_PATH], max_depth=1):
+        fill, stroke = ctypes.c_int(), ctypes.c_int()
+        pdfium_c.FPDFPath_GetDrawMode(path, fill, stroke)
+        if not fill.value and not stroke.value:
+            continue
+        a, b, c, d, e, f = path.get_matrix().get()
+        subpaths: list[list[tuple[float, float]]] = []
+        for index in range(pdfium_c.FPDFPath_CountSegments(path)):
+            segment = pdfium_c.FPDFPath_GetPathSegment(path, index)
+            x, y = ctypes.c_float(), ctypes.c_float()
+            pdfium_c.FPDFPathSegment_GetPoint(segment, x, y)
+            point = (
+                a * x.value + c * y.value + e,
+                b * x.value + d * y.value + f,
+            )
+            starts_subpath = (
+                pdfium_c.FPDFPathSegment_GetType(segment)
+                != pdfium_c.FPDF_SEGMENT_LINETO
+            )
+            if starts_subpath or not subpaths:
+                subpaths.append([])
+            subpaths[-1].append(point)
+            if pdfium_c.FPDFPathSegment_GetClose(segment):
+                subpaths[-1].append(subpaths[-1][0])
+        for points in subpaths:
+            if stroke.value:
+                for (x0, y0), (x1, y1) in zip(points, points[1:]):
+                    add(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+            else:
+                # Browsers draw borders as thin filled rectangles.
+                xs, ys = zip(*points)
+                add(min(xs), min(ys), max(xs), max(ys))
+        if len(horizontal) + len(vertical) > _MAX_BORDER_LINES:
+            return [], []  # A drawing or a map, not a table.
+    return horizontal, vertical
+
+
+def _merge_border_lines(
+    lines: list[tuple[float, float, float]],
+) -> list[tuple[float, list[list[float]]]]:
+    """Group aligned lines and join their touching parts."""
+    groups: list[tuple[float, list[tuple[float, float]]]] = []
+    for position, start, end in sorted(lines):
+        if not groups or position - groups[-1][0] > _BORDER_TOLERANCE:
+            groups.append((position, []))
+        groups[-1][1].append((start, end))
+    merged: list[tuple[float, list[list[float]]]] = []
+    for position, spans in groups:
+        joined: list[list[float]] = []
+        for start, end in sorted(spans):
+            if joined and start <= joined[-1][1] + _BORDER_TOLERANCE:
+                joined[-1][1] = max(joined[-1][1], end)
+            else:
+                joined.append([start, end])
+        merged.append((position, joined))
+    return merged
+
+
+def _border_cells(page: Any) -> list[_Box]:
+    """Return the smallest boxes whose four sides are drawn."""
+    horizontal, vertical = _border_lines(page)
+    rows = _merge_border_lines(horizontal)[::-1]
+    columns = _merge_border_lines(vertical)
+
+    def covers(spans: list[list[float]], start: float, end: float) -> bool:
+        return any(
+            span_start <= start + _BORDER_TOLERANCE
+            and span_end >= end - _BORDER_TOLERANCE
+            for span_start, span_end in spans
+        )
+
+    def smallest_cell(row: int, column: int) -> _Box | None:
+        top, top_spans = rows[row]
+        left, left_spans = columns[column]
+        for bottom, bottom_spans in rows[row + 1 :]:
+            if not covers(left_spans, bottom, top):
+                return None
+            for right, right_spans in columns[column + 1 :]:
+                if not covers(top_spans, left, right):
+                    break
+                if covers(bottom_spans, left, right) and covers(
+                    right_spans, bottom, top
+                ):
+                    return left, bottom, right, top
+        return None
+
+    return [
+        cell
+        for row in range(len(rows))
+        for column in range(len(columns))
+        if (cell := smallest_cell(row, column)) is not None
+    ]
+
+
+def _join_wrapped_cell(text: str) -> str:
+    """Join the lines of a cell, keeping the hyphen of codes such as AB-12."""
+    text = _WRAPPED_HYPHEN.sub(
+        lambda match: ""
+        if match.group(1).islower() and match.group(2).islower()
+        else "-",
+        text,
+    )
+    return " ".join(text.split())
+
+
+def _ruled_tables(page: Any) -> list[tuple[_Box, list[str]]]:
+    """Return the area and tab-separated rows of each table drawn with borders."""
+    tables: list[list[_Box]] = []
+    for cell in _border_cells(page):
+        touching = [
+            table
+            for table in tables
+            if any(
+                cell[0] <= other[2] and other[0] <= cell[2]
+                and cell[1] <= other[3] and other[1] <= cell[3]
+                for other in table
+            )
+        ]
+        tables = [table for table in tables if table not in touching]
+        tables.append([cell, *(other for table in touching for other in table)])
+
+    text_page = page.get_textpage()
+    result: list[tuple[_Box, list[str]]] = []
+    for cells in tables:
+        lefts = sorted({cell[0] for cell in cells})
+        tops = sorted({cell[3] for cell in cells}, reverse=True)
+        grid = [[""] * len(lefts) for _ in tops]
+        for left, bottom, right, top in cells:
+            value = _join_wrapped_cell(
+                text_page.get_text_bounded(left, bottom, right, top)
+            )
+            # A cell merged over several rows applies to each of them.
+            for row_index, row_top in enumerate(tops):
+                if bottom < row_top <= top:
+                    grid[row_index][lefts.index(left)] = value
+        grid = [row for row in grid if any(row)]
+        if sum(sum(map(bool, row)) > 1 for row in grid) < 2:
+            continue
+        rows: list[str] = []
+        for row in grid:
+            if not rows and sum(map(bool, row)) == 1:
+                rows.append("".join(row))  # Title spanning the whole table.
+            else:
+                rows.append("\t".join(value or "-" for value in row))
+        area = (
+            min(cell[0] for cell in cells),
+            min(cell[1] for cell in cells),
+            max(cell[2] for cell in cells),
+            max(cell[3] for cell in cells),
+        )
+        result.append((area, rows))
+    return result
+
+
+def _pdf_ruled_tables(path: Path) -> dict[int, list[tuple[_Box, list[str]]]]:
+    """Find bordered tables by page; other tables keep the position-based reading."""
+    try:
+        with _PDFIUM_LOCK, pdfium.PdfDocument(path) as document:
+            return {
+                index: _ruled_tables(document[index])
+                for index in range(len(document))
+            }
+    except Exception as exc:
+        logger.warning(
+            "Bordered table detection failed for %s: %s", path.name, type(exc).__name__
+        )
+        return {}
+
+
+def _pdf_page_text(
+    page: Any,
+    ruled_tables: list[tuple[_Box, list[str]]] | None = None,
+) -> str:
     """Extract a PDF page and mark standalone headings identified by font styling."""
     fragments: list[tuple[str, float, bool, float, float]] = []
+    ruled_tables = ruled_tables or []
+    text_parts: list[str] = []
+    emitted_tables: set[int] = set()
+    font_sizes: list[float] = []
+
+    def emit_table(index: int) -> None:
+        if index not in emitted_tables:
+            emitted_tables.add(index)
+            text_parts.append("\n" + "\n".join(ruled_tables[index][1]) + "\n")
+
+    def replaced_by_table(user_matrix: Any, text_matrix: Any) -> bool:
+        """Emit the tables placed at or above this text; tell if it is inside one."""
+        x, y = float(text_matrix[4]), float(text_matrix[5])
+        a, b, c, d, e, f = (float(value) for value in user_matrix)
+        page_x, page_y = a * x + c * y + e, b * x + d * y + f
+        inside = False
+        for index, ((left, bottom, right, top), _) in enumerate(ruled_tables):
+            # Text under a table may start slightly outside its left border.
+            if left - 20 <= page_x <= right and page_y <= top:
+                if page_y < bottom:
+                    emit_table(index)
+                elif page_x >= left:
+                    emit_table(index)
+                    inside = True
+        return inside
 
     def collect_fragment(
         value: str,
-        _: Any,
+        user_matrix: Any,
         text_matrix: Any,
         font: Any,
         font_size: float,
     ) -> None:
         if not value.strip():
+            text_parts.append(value)
             return
+        font_sizes.append(float(font_size))
+        if replaced_by_table(user_matrix, text_matrix):
+            return
+        text_parts.append(value)
         font_name = str(font.get("/BaseFont", "")) if font else ""
         fragments.append(
             (
@@ -98,10 +326,13 @@ def _pdf_page_text(page: Any) -> str:
         )
 
     text = page.extract_text(visitor_text=collect_fragment) or ""
+    if ruled_tables:
+        for index in range(len(ruled_tables)):
+            emit_table(index)
+        text = "".join(text_parts)
     if not fragments:
         return text
 
-    font_sizes = [size for _, size, _, _, _ in fragments]
     typical_size = median(font_sizes)
     fragments_by_line: dict[float, list[tuple[str, float, bool, float]]] = defaultdict(list)
     for value, size, bold, y_position, x_position in fragments:
@@ -227,7 +458,11 @@ def _pdf_page_text(page: Any) -> str:
 
     marked_lines: list[str] = []
     emitted_table_rows: set[int] = set()
+    ruled_rows = {row for _, rows in ruled_tables for row in rows}
     for line in text.splitlines():
+        if line in ruled_rows:
+            marked_lines.append(line)
+            continue
         stripped = line.strip()
         row_candidates = table_line_groups.get(compact(stripped), [])
         if any(index in emitted_table_rows for index in row_candidates):
@@ -297,7 +532,11 @@ def extract_text(file_path: str | Path) -> dict[str, Any]:
     if file_type == "pdf":
         reader = PdfReader(str(path))
         page_count = len(reader.pages)
-        text = "\f".join(_pdf_page_text(page) for page in reader.pages)
+        ruled_tables = _pdf_ruled_tables(path)
+        text = "\f".join(
+            _pdf_page_text(page, ruled_tables.get(index))
+            for index, page in enumerate(reader.pages)
+        )
     elif file_type == "docx":
         document = WordDocument(str(path))
         parts = [paragraph.text for paragraph in document.paragraphs]

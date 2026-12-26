@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
+from unittest import addModuleCleanup
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
@@ -33,6 +34,21 @@ from rag.embedder import (
 
 
 User = get_user_model()
+
+
+def setUpModule():
+    """No test may reach the language model: tests that need it patch the call."""
+    guard = patch(
+        "rag.llm.httpx.post", side_effect=AssertionError("Appel réel au LLM")
+    )
+    guard.start()
+    addModuleCleanup(guard.stop)
+    # Background work would use another database connection than the tests.
+    background = patch(
+        "DocumentApp.signals.background.submit", side_effect=lambda task: task()
+    )
+    background.start()
+    addModuleCleanup(background.stop)
 
 
 class DocumentPermissionTests(TestCase):
@@ -128,7 +144,7 @@ class DocumentPermissionTests(TestCase):
         self.assertNotContains(response, "Ouvrir en grand")
         rendered = response.content.decode("utf-8")
         self.assertEqual(rendered.count("assistant.js"), 1)
-        self.assertIn("assistant.js?v=2", rendered)
+        self.assertIn("assistant.js?v=8", rendered)
         self.assertEqual(rendered.count("assistant.css"), 1)
         self.assertEqual(rendered.count("spinner.css"), 1)
         self.assertIn('role="status"', rendered)
@@ -142,6 +158,536 @@ class DocumentPermissionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Document test")
         self.assertContains(response, 'name="type"')
+
+    def test_document_list_is_visible_by_default_and_can_be_filtered(self):
+        Document.objects.create(
+            titreDocument="Charte du personnel",
+            type_document=Document.TypeDocument.TEXTE,
+            thematique=Document.Thematique.RH,
+        )
+        self.client.force_login(self.simple_user)
+        with patch.dict(os.environ):
+            os.environ.pop("USER_SHOW_DOCUMENT_LIST", None)
+            everything = self.client.get(self.list_url)
+            filtered = [
+                self.client.get(self.list_url, query)
+                for query in ({"q": "charte"}, {"type": "TXT"}, {"thematique": "RH"})
+            ]
+
+        self.assertContains(everything, "Document test")
+        self.assertContains(everything, "Charte du personnel")
+        for response in filtered:
+            self.assertContains(response, "Charte du personnel")
+            self.assertNotContains(response, "Document test")
+
+
+class DocumentPreviewTests(TestCase):
+    def setUp(self):
+        media = TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        settings_override = override_settings(MEDIA_ROOT=media.name)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        self.user = make_user(email=f"preview-{uuid.uuid4().hex}@test.invalid")
+        self.client.force_login(self.user)
+
+    def _document(self, name, content):
+        return Document.objects.create(
+            titreDocument="Guide", fichier=SimpleUploadedFile(name, content)
+        )
+
+    def _url(self, document, name="apercu"):
+        return reverse(f"DocumentApp:{name}", args=[document.pk])
+
+    def test_pdf_is_displayed_inside_the_page_without_being_downloaded(self):
+        document = self._document("guide.pdf", b"%PDF-1.4 contenu")
+        page = self.client.get(self._url(document))
+        file_url = self._url(document, "apercu_pdf")
+
+        self.assertContains(page, f'src="{file_url}"')
+        self.assertContains(page, self._url(document, "telecharger"))
+        response = self.client.get(file_url)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response["Content-Disposition"].startswith("inline"))
+        self.assertEqual(response["X-Frame-Options"], "SAMEORIGIN")
+        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4 contenu")
+
+    def test_text_and_markdown_are_displayed_as_escaped_text(self):
+        for name in ("notes.txt", "notes.md"):
+            with self.subTest(name=name):
+                document = self._document(
+                    name, "\ufeffRésumé <script>alert(1)</script>".encode("utf-8")
+                )
+                response = self.client.get(self._url(document))
+
+                self.assertContains(response, "Résumé &lt;script&gt;alert(1)")
+                self.assertNotContains(response, "<script>alert(1)")
+                self.assertEqual(
+                    self.client.get(self._url(document, "apercu_pdf")).status_code, 404
+                )
+
+    def test_long_or_badly_encoded_text_is_still_displayed(self):
+        document = self._document("long.txt", b"\xe9t\xe9 " + b"a" * 300_000 + b"FIN")
+
+        response = self.client.get(self._url(document))
+
+        self.assertContains(response, "Aperçu limité au début du document")
+        self.assertNotContains(response, "FIN")
+
+    def test_missing_file_returns_not_found(self):
+        without_file = Document.objects.create(titreDocument="Sans fichier")
+        lost = self._document("perdu.pdf", b"%PDF-1.4")
+        lost.fichier.storage.delete(lost.fichier.name)
+
+        for document in (without_file, lost):
+            for name in ("apercu", "apercu_pdf"):
+                with self.subTest(document=document.titreDocument, name=name):
+                    response = self.client.get(self._url(document, name))
+                    self.assertEqual(response.status_code, 404)
+
+    def test_preview_requires_login(self):
+        document = self._document("guide.pdf", b"%PDF-1.4")
+        self.client.logout()
+
+        for name in ("apercu", "apercu_pdf"):
+            response = self.client.get(self._url(document, name))
+            self.assertEqual(response.status_code, 302)
+            self.assertIn(reverse("users:login"), response.url)
+
+    def test_lists_and_admin_page_link_to_the_preview(self):
+        document = self._document("guide.pdf", b"%PDF-1.4")
+        with patch.dict(os.environ, {"USER_SHOW_DOCUMENT_LIST": "true"}):
+            self.assertContains(
+                self.client.get(reverse("DocumentApp:liste")), self._url(document)
+            )
+        self.client.force_login(
+            make_user(
+                email=f"preview-admin-{uuid.uuid4().hex}@test.invalid",
+                role=User.Role.ADMIN,
+            )
+        )
+        for url in (
+            reverse("DocumentApp:gestion"),
+            self._url(document, "gestion_detail"),
+        ):
+            self.assertContains(self.client.get(url), self._url(document))
+
+
+class DocumentVersionTests(TestCase):
+    def setUp(self):
+        media = TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        settings_override = override_settings(MEDIA_ROOT=media.name)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        self.author, self.admin = (
+            make_user(
+                email=f"version-{name}-{uuid.uuid4().hex}@test.invalid",
+                role=User.Role.ADMIN,
+            )
+            for name in ("author", "admin")
+        )
+        self.document = Document.objects.create(
+            titreDocument="Guide",
+            auteur=self.author,
+            fichier=SimpleUploadedFile("guide.txt", b"Contenu initial"),
+        )
+        self.client.force_login(self.admin)
+
+    def _update(self, content=None, title="Guide"):
+        data = {
+            "titreDocument": title,
+            "type_document": Document.TypeDocument.TEXTE,
+            "thematique": Document.Thematique.TECHNIQUE,
+        }
+        if content is not None:
+            # The same file name as before must not overwrite the earlier file.
+            data["fichier"] = SimpleUploadedFile("guide.txt", content)
+        response = self.client.post(
+            reverse("DocumentApp:gestion_modifier", args=[self.document.pk]), data
+        )
+        self.assertRedirects(response, reverse("DocumentApp:gestion"))
+        self.document.refresh_from_db()
+
+    def _download(self, number):
+        return self.client.get(
+            reverse(
+                "DocumentApp:version_telecharger", args=[self.document.pk, number]
+            )
+        )
+
+    def test_replacing_the_file_keeps_every_version_downloadable(self):
+        created_at = self.document.created_at
+        self._update(b"Contenu deux")
+        self._update(b"Contenu trois")
+
+        versions = list(self.document.versions.order_by("numero"))
+        self.assertEqual([version.numero for version in versions], [1, 2, 3])
+        self.assertEqual(
+            [version.auteur for version in versions],
+            [self.author, self.admin, self.admin],
+        )
+        self.assertEqual(versions[0].created_at, created_at)
+        self.assertEqual(versions[2].fichier.name, self.document.fichier.name)
+        for number, content in enumerate(
+            (b"Contenu initial", b"Contenu deux", b"Contenu trois"), start=1
+        ):
+            response = self._download(number)
+            self.assertEqual(b"".join(response.streaming_content), content)
+            self.assertIn("attachment", response["Content-Disposition"])
+        self.assertEqual(self._download(4).status_code, 404)
+
+    def test_changing_only_metadata_creates_no_version(self):
+        self._update(title="Guide renommé")
+        self.document.save()
+
+        self.assertEqual(self.document.titreDocument, "Guide renommé")
+        self.assertFalse(self.document.versions.exists())
+
+    def test_history_is_shown_on_the_admin_page(self):
+        detail_url = reverse("DocumentApp:gestion_detail", args=[self.document.pk])
+        self.assertContains(self.client.get(detail_url), "jamais été remplacé")
+
+        self._update(b"Contenu deux")
+        response = self.client.get(detail_url)
+
+        self.assertContains(response, "Historique des versions")
+        self.assertContains(response, "Version 1")
+        self.assertContains(response, "Version 2")
+        self.assertContains(response, "Actuelle", count=1)
+
+    def test_only_administrators_can_download_an_old_version(self):
+        self._update(b"Contenu deux")
+        self.client.force_login(
+            make_user(email=f"version-user-{uuid.uuid4().hex}@test.invalid")
+        )
+
+        self.assertRedirects(self._download(1), reverse("DocumentApp:liste"))
+
+    def test_only_the_current_version_is_indexed(self):
+        self._update(b"Contenu deux, seul texte recherchable par l'assistant.")
+        with patch("DocumentApp.rag.QdrantIndexer") as indexer:
+            index_document(self.document)
+
+        chunks = indexer.return_value.replace_document_chunks.call_args.args[1]
+        text = "\n".join(chunk["text"] for chunk in chunks)
+        self.assertIn("Contenu deux", text)
+        self.assertNotIn("Contenu initial", text)
+
+
+class DocumentSummaryTests(TestCase):
+    def setUp(self):
+        media = TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        settings_override = override_settings(MEDIA_ROOT=media.name)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        index = patch("DocumentApp.signals.index_document")
+        index.start()
+        self.addCleanup(index.stop)
+        self.admin = make_user(
+            email=f"summary-{uuid.uuid4().hex}@test.invalid", role=User.Role.ADMIN
+        )
+
+    def _save(self, document=None, content=b"Contenu du guide.", **kwargs):
+        document = document or Document(titreDocument="Guide")
+        if content is not None:
+            document.fichier = SimpleUploadedFile("guide.txt", content)
+        with self.captureOnCommitCallbacks(execute=True):
+            document.save(**kwargs)
+        document.refresh_from_db()
+        return document
+
+    def test_added_or_replaced_document_is_summarized_once(self):
+        with patch(
+            "DocumentApp.rag.llm.summarize", side_effect=["Résumé un.", "Résumé deux."]
+        ) as summarize:
+            document = self._save()
+            self.assertEqual(document.resume, "Résumé un.")
+            title, text = summarize.call_args.args
+            self.assertEqual(title, "Guide")
+            self.assertIn("Contenu du guide.", text)
+
+            document.titreDocument = "Guide renommé"
+            document = self._save(document, content=None)
+            self.assertEqual(document.resume, "Résumé un.")
+            self.assertEqual(summarize.call_count, 1)
+
+            document = self._save(document, b"Autre contenu.", update_fields=["fichier"])
+            self.assertEqual(document.resume, "Résumé deux.")
+
+    def test_unavailable_model_keeps_the_document_and_drops_the_old_summary(self):
+        from rag.llm import LLMUnavailable
+
+        with patch("DocumentApp.rag.llm.summarize", return_value="Ancien résumé."):
+            document = self._save()
+        with patch(
+            "DocumentApp.rag.llm.summarize", side_effect=LLMUnavailable("quota")
+        ), self.assertLogs("DocumentApp.signals", level="WARNING"):
+            document = self._save(document, b"Contenu remplace.")
+
+        self.assertEqual(document.resume or "", "")
+        self.assertTrue(document.fichier.name)
+
+    def test_summary_of_a_file_replaced_meanwhile_is_not_saved(self):
+        from .rag import summarize_document
+
+        document = self._save_without_summary()
+
+        def replace_file(title, text):
+            Document.objects.filter(pk=document.pk).update(fichier="documents/autre.txt")
+            return "Résumé périmé."
+
+        with patch("DocumentApp.rag.llm.summarize", side_effect=replace_file):
+            summarize_document(document)
+
+        document.refresh_from_db()
+        self.assertEqual(document.resume or "", "")
+
+    def _save_without_summary(self):
+        return Document.objects.create(
+            titreDocument="Guide",
+            fichier=SimpleUploadedFile("guide.txt", b"Contenu du guide."),
+        )
+
+    def test_summary_is_displayed_as_generated_by_ai(self):
+        document = self._save_without_summary()
+        Document.objects.filter(pk=document.pk).update(resume="Un <b>guide</b> court.")
+        self.client.force_login(self.admin)
+
+        with patch.dict(os.environ, {"USER_SHOW_DOCUMENT_LIST": "true"}):
+            for name, args in (
+                ("liste", []),
+                ("apercu", [document.pk]),
+                ("gestion_detail", [document.pk]),
+            ):
+                with self.subTest(name=name):
+                    response = self.client.get(
+                        reverse(f"DocumentApp:{name}", args=args)
+                    )
+                    self.assertContains(response, "Un &lt;b&gt;guide&lt;/b&gt; court.")
+                    self.assertContains(response, "généré automatiquement par IA")
+
+    def test_admin_can_generate_a_missing_summary(self):
+        from rag.llm import LLMUnavailable
+
+        document = self._save_without_summary()
+        url = reverse("DocumentApp:gestion_resume", args=[document.pk])
+        detail_url = reverse("DocumentApp:gestion_detail", args=[document.pk])
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(detail_url), url)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        with patch(
+            "DocumentApp.rag.llm.summarize",
+            side_effect=LLMUnavailable("Quota atteint, réessayez dans une minute"),
+        ):
+            response = self.client.post(url, follow=True)
+        self.assertRedirects(response, detail_url)
+        self.assertContains(response, "Quota atteint")
+
+        with patch("DocumentApp.rag.llm.summarize", return_value="Résumé demandé."):
+            self.assertContains(self.client.post(url, follow=True), "Résumé demandé.")
+
+        self.client.force_login(
+            make_user(email=f"summary-user-{uuid.uuid4().hex}@test.invalid")
+        )
+        with patch("DocumentApp.rag.llm.summarize") as summarize:
+            self.assertRedirects(
+                self.client.post(url), reverse("DocumentApp:liste")
+            )
+        summarize.assert_not_called()
+
+    def test_only_the_masked_beginning_of_the_text_is_sent(self):
+        from httpx import Response
+        from rag import llm
+
+        text = "Contact : ada@example.test. " + "mot " * 5000 + "FIN_DU_TEXTE"
+        with patch.dict(
+            os.environ,
+            {"LLM_API_KEY": "test-llm-key", "LLM_MODEL": "m", "LLM_TIMEOUT": "2"},
+        ), patch(
+            "rag.llm.httpx.post",
+            return_value=Response(
+                200,
+                json={
+                    "choices": [
+                        {"message": {"content": "Un guide.\n\nÉcrire à [EMAIL_1]."}}
+                    ]
+                },
+            ),
+        ) as post:
+            summary = llm.summarize("Guide", text)
+
+        submitted = post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertEqual(summary, "Un guide. Écrire à ada@example.test.")
+        self.assertNotIn("ada@example.test", submitted)
+        self.assertNotIn("FIN_DU_TEXTE", submitted)
+        self.assertLess(len(submitted), 7000)
+
+
+class DocumentBackgroundTests(TestCase):
+    def setUp(self):
+        media = TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        settings_override = override_settings(MEDIA_ROOT=media.name)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        self.tasks = []
+        from . import background
+
+        self.addCleanup(background._pending.clear)
+        submit = patch(
+            "DocumentApp.signals.background.submit", side_effect=self.tasks.append
+        )
+        submit.start()
+        self.addCleanup(submit.stop)
+        for name in ("index_document", "summarize_document"):
+            mock = patch(f"DocumentApp.signals.{name}")
+            setattr(self, name, mock.start())
+            self.addCleanup(mock.stop)
+        self.admin = make_user(
+            email=f"background-{uuid.uuid4().hex}@test.invalid", role=User.Role.ADMIN
+        )
+        self.client.force_login(self.admin)
+
+    def _post(self, url, content=b"Contenu.", **extra):
+        data = {
+            "titreDocument": "Guide",
+            "type_document": Document.TypeDocument.TEXTE,
+            "thematique": Document.Thematique.TECHNIQUE,
+            "fichier": SimpleUploadedFile("guide.txt", content),
+            **extra,
+        }
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(url, data)
+
+    def _pending(self):
+        return self.client.get(reverse("DocumentApp:gestion_traitements")).json()["ids"]
+
+    def test_upload_returns_before_processing_and_shows_its_progress(self):
+        response = self._post(reverse("DocumentApp:gestion_ajouter"))
+        document = Document.objects.get(titreDocument="Guide")
+
+        self.assertRedirects(response, reverse("DocumentApp:gestion"))
+        self.index_document.assert_not_called()
+        self.assertEqual(self._pending(), [document.pk])
+        for url in (
+            reverse("DocumentApp:gestion"),
+            reverse("DocumentApp:gestion_detail", args=[document.pk]),
+        ):
+            self.assertContains(self.client.get(url), "Traitement en cours")
+
+        for task in self.tasks:
+            task()
+
+        self.index_document.assert_called_once()
+        self.summarize_document.assert_called_once()
+        self.assertEqual(self._pending(), [])
+        self.assertNotContains(
+            self.client.get(reverse("DocumentApp:gestion")), "Traitement en cours"
+        )
+
+    def test_failed_processing_is_no_longer_pending(self):
+        self.index_document.side_effect = RuntimeError("Qdrant indisponible")
+        self.summarize_document.side_effect = RuntimeError("Groq indisponible")
+        self._post(reverse("DocumentApp:gestion_ajouter"))
+
+        with self.assertLogs("DocumentApp.signals", level="WARNING"):
+            for task in self.tasks:
+                task()
+
+        self.assertEqual(self._pending(), [])
+
+    def test_only_administrators_can_follow_processing(self):
+        self.client.force_login(
+            make_user(email=f"background-user-{uuid.uuid4().hex}@test.invalid")
+        )
+        response = self.client.get(reverse("DocumentApp:gestion_traitements"))
+        self.assertRedirects(response, reverse("DocumentApp:liste"))
+
+    def test_edit_returns_to_the_page_it_was_opened_from(self):
+        document = Document.objects.create(titreDocument="Guide")
+        edit_url = reverse("DocumentApp:gestion_modifier", args=[document.pk])
+        list_url = reverse("DocumentApp:gestion") + "?q=gui&type=PDF"
+        detail_url = reverse("DocumentApp:gestion_detail", args=[document.pk])
+
+        self.assertContains(
+            self.client.get(list_url),
+            f"{edit_url}?next=/documents/gestion/%3Fq%3Dgui%26type%3DPDF",
+        )
+        self.assertContains(self.client.get(detail_url), f"{edit_url}?next={detail_url}")
+        for origin in (list_url, detail_url):
+            page = self.client.get(edit_url, {"next": origin})
+            self.assertEqual(page.context["retour"], origin)
+            self.assertContains(page, 'name="next"')
+            self.assertRedirects(
+                self._post(edit_url, next=origin), origin, fetch_redirect_response=False
+            )
+        for unsafe in ("https://site.invalid/", "//site.invalid", "javascript:alert(1)"):
+            self.assertRedirects(
+                self._post(edit_url, next=unsafe), reverse("DocumentApp:gestion")
+            )
+
+
+class AssistantExampleTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            make_user(email=f"example-{uuid.uuid4().hex}@test.invalid")
+        )
+
+    def _pages(self):
+        return [
+            self.client.get(reverse(f"DocumentApp:{name}"))
+            for name in ("liste", "assistant")
+        ]
+
+    def test_examples_are_about_the_available_documents(self):
+        Document.objects.create(titreDocument="Sans fichier")
+        Document.objects.create(
+            titreDocument="Charte <RH>", fichier="documents/charte.pdf"
+        )
+        for page in self._pages():
+            self.assertContains(
+                page, 'placeholder="Ex. : De quoi parle « Charte &lt;RH&gt; » ?"'
+            )
+            self.assertContains(page, 'class="dochub-assistant__example" type="button"', 3)
+            self.assertNotContains(page, "Sprint")
+            self.assertNotContains(page, "« Sans fichier »")
+
+    def test_without_document_no_example_is_offered(self):
+        for page in self._pages():
+            self.assertContains(page, 'placeholder="Posez une question sur les documents"')
+            self.assertNotContains(
+                page, 'class="dochub-assistant__example" type="button"'
+            )
+
+    def test_quoted_title_limits_the_search_to_that_document(self):
+        from .rag_search import search_documents
+
+        document = Document.objects.create(titreDocument="Charte RH")
+        payload = {
+            "document_id": document.pk,
+            "chunk_index": 0,
+            "text": "Charte RH\n\nRègles de vie.",
+        }
+        with patch(
+            "DocumentApp.rag_search.qdrant_admin.hybrid_search",
+            return_value=[{"dense_score": 0.05, "rrf_score": 0.03, "payload": payload}],
+        ) as search, patch(
+            "DocumentApp.rag_search.qdrant_admin.document_chunks",
+            return_value=[payload],
+        ):
+            result = search_documents(
+                "De quoi parle « charte rh » ?", include_sources=True
+            )
+            condition = search.call_args.kwargs["query_filter"].must[0]
+            self.assertEqual(condition.key, "document_id")
+            self.assertEqual(condition.match.any, [document.pk])
+            self.assertEqual(result["sources"][0]["title"], "Charte RH")
+
+            search_documents("Que dit « un titre inconnu » ?", include_sources=True)
+            self.assertIsNone(search.call_args.kwargs["query_filter"])
 
 
 class RagSearchTests(TestCase):
@@ -1641,6 +2187,136 @@ class RagGeneralDocumentSearchTests(TestCase):
                 self.assertEqual(answer, "Evidence-backed response [1].")
 
 
+class RagListingQuestionTests(TestCase):
+    """Questions asking for a complete list receive every matching table row."""
+
+    HEADER = "Code\tResponsable\tTâche\tDurée"
+    PEOPLE = ("Lina Martin", "Omar Diaz", "Nora Petit")
+
+    def setUp(self):
+        environment = patch.dict(
+            os.environ,
+            {
+                "QDRANT_COLLECTION": "assistant-test-collection",
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_SEARCH_TOP_K": "12",
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def _rows(self, count, detail=""):
+        return [
+            f"T-{index:02d}\t{self.PEOPLE[index % 3]}\tContrôle numéro {index}{detail}\t{index}"
+            for index in range(count)
+        ]
+
+    def _search(self, query, rows, rows_per_chunk=4):
+        from .rag_search import search_documents
+
+        texts = ["Présentation générale du planning de maintenance."]
+        # The first row of a chunk repeats the last one of the previous chunk.
+        texts += [
+            "\n".join([self.HEADER, *rows[max(0, start - 1) : start + rows_per_chunk]])
+            for start in range(0, len(rows), rows_per_chunk)
+        ]
+        payloads = [
+            {
+                "document_id": 31,
+                "chunk_index": index,
+                "page": index + 1,
+                "section": None,
+                "text": f"Planning\n\n{text}",
+            }
+            for index, text in enumerate(texts)
+        ]
+        document = SimpleNamespace(
+            titreDocument="Planning",
+            get_type_document_display=lambda: "PDF",
+            get_thematique_display=lambda: "Technique",
+        )
+        with patch(
+            "DocumentApp.rag_search.qdrant_admin.hybrid_search",
+            return_value=[
+                {"dense_score": 0.8, "rrf_score": 0.03, "payload": payloads[0]}
+            ],
+        ), patch(
+            "DocumentApp.rag_search.qdrant_admin.document_chunks",
+            return_value=payloads,
+        ) as document_chunks, patch(
+            "DocumentApp.rag_search.Document.objects.in_bulk",
+            return_value={31: document},
+        ):
+            sources = search_documents(query, include_sources=True)["sources"]
+        document_chunks.assert_called_once_with(31)
+        return sources
+
+    def test_list_question_receives_every_matching_row_of_the_document(self):
+        rows = self._rows(30)
+        for query in (
+            "Quelles sont les tâches de Lina Martin ?",
+            "Donne-moi les tâches de Lina Martin",
+            "List all tasks of Lina Martin",
+            "les tâches de Lina MARTIN ?",
+            "tâches lina martin",
+            "Quelle sont les tâches de Lina Martin ?",
+        ):
+            with self.subTest(query=query):
+                sources = self._search(query, rows)
+                lines = sources[0]["text"].splitlines()
+
+                self.assertEqual(
+                    lines, [self.HEADER, *(row for row in rows if "Lina" in row)]
+                )
+                self.assertEqual(
+                    [source["number"] for source in sources],
+                    list(range(1, len(sources) + 1)),
+                )
+                self.assertLessEqual(len(sources), 8)
+                self.assertEqual(sources[0]["title"], "Planning")
+                self.assertEqual(sources[0]["page"], [2, 3, 4, 5, 6, 7, 8])
+
+    def test_other_questions_keep_the_usual_sources(self):
+        for query in (
+            "Quelle est la durée de la tâche confiée à Lina Martin ?",
+            "Quelles sont les règles de facturation ?",
+            "Explique la tâche de Lina Martin",
+            "Combien de jours pour REF-27, la tâche de Lina Martin ?",
+        ):
+            with self.subTest(query=query):
+                sources = self._search(query, self._rows(30))
+
+                self.assertFalse(
+                    any("T-27\tLina Martin" in source["text"] for source in sources)
+                )
+
+    def test_code_ranges_are_written_out_for_list_questions(self):
+        from .rag_search import _expand_code_ranges
+
+        self.assertEqual(
+            _expand_code_ranges("Lot 2 : REF-08 à REF-11, REF-20 (3 jours)."),
+            "Lot 2 : REF-08, REF-09, REF-10, REF-11, REF-20 (3 jours).",
+        )
+        for unchanged in ("REF-11 à REF-08", "REF-001 à REF-900", "de 3 à 5 jours"):
+            self.assertEqual(_expand_code_ranges(unchanged), unchanged)
+
+        rows = self._rows(6)
+        rows[1] += " (voir REF-08 à REF-10)"
+        rows[4] += " (voir REF-01)"
+        text = self._search("Quelles sont les tâches de Omar Diaz ?", rows)[0]["text"]
+        self.assertIn("voir REF-08, REF-09, REF-10", text)
+
+    def test_truncated_list_says_how_many_rows_are_missing(self):
+        rows = self._rows(120, detail=" avec un compte rendu détaillé" * 8)
+
+        text = self._search("Quelles sont les tâches de Lina Martin ?", rows)[0]["text"]
+
+        kept = sum(line.startswith("T-") for line in text.splitlines())
+        self.assertLess(kept, 40)
+        self.assertLess(len(text), 6500)
+        self.assertIn(f"Liste incomplète : {kept} lignes sur 40", text)
+
+
 class LLMClientTests(TestCase):
     def setUp(self):
         environment = patch.dict(
@@ -1993,6 +2669,32 @@ class LLMClientTests(TestCase):
         self.assertLess(len(included), len(sources))
         self.assertNotIn('"number":3', post.call_args.kwargs["json"]["messages"][1]["content"])
         self.assertEqual(llm.keep_valid_citations(answer, included), "Réponse [1]")
+
+    def test_rewrite_question_sends_masked_history_and_returns_one_question(self):
+        from httpx import Response
+        from rag import llm
+
+        history = [{"question": "Qui contacter ?", "answer": "ada@example.test [1]"}]
+
+        def rewrite(content):
+            with patch(
+                "rag.llm.httpx.post",
+                return_value=Response(
+                    200, json={"choices": [{"message": {"content": content}}]}
+                ),
+            ) as post:
+                return llm.rewrite_question("Et son rôle ?", history), post
+
+        question, post = rewrite('"Quel est le rôle de [EMAIL_1] ?"')
+        payload = post.call_args.kwargs["json"]
+        submitted = payload["messages"][1]["content"]
+
+        self.assertEqual(question, "Quel est le rôle de ada@example.test ?")
+        self.assertNotIn("ada@example.test", submitted)
+        self.assertIn("Et son rôle ?", submitted)
+        self.assertLessEqual(payload["max_tokens"], 200)
+        for unusable in ("x" * 501, "Une réponse.\n\nSur plusieurs lignes."):
+            self.assertEqual(rewrite(unusable)[0], "Et son rôle ?")
 
 
 class RagChunkerTests(TestCase):
@@ -2467,6 +3169,164 @@ class RagChunkerTests(TestCase):
         )
 
 
+class RagRuledTableTests(TestCase):
+    """Tables drawn with borders are read cell by cell, whatever the document."""
+
+    COLUMNS = (50, 95, 215, 430, 480, 530)
+    EXPECTED_ROWS = [
+        "ID\tService\tDescription\tPrio\tPts",
+        "REF-60\tAtelier nord : Lina Martin\t"
+        "Contrôler les machines avant chaque mise en service.\tM\t8",
+        "REF-61\tAtelier sud : Omar Diaz\tArchiver les fiches de contrôle.\tS\t3",
+    ]
+
+    def _extract(self, draw) -> dict[str, Any]:
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "ruled.pdf"
+            pdf = canvas.Canvas(str(path))
+            pdf.setFont("Helvetica", 10)
+            draw(pdf)
+            pdf.save()
+            return extract_text(path)
+
+    def _draw_table(self, pdf, rows, *, top=700, columns=None, filled=False) -> None:
+        """Draw rows of cells; each cell is a list of already wrapped lines."""
+        columns = columns or self.COLUMNS
+        borders = [top]
+        for row in rows:
+            borders.append(borders[-1] - 14 * max(len(cell) for cell in row) - 8)
+        # Column by column, so the file order differs from the reading order.
+        for column in range(len(columns) - 1):
+            for row, row_top in zip(rows, borders):
+                for index, line in enumerate(row[column]):
+                    pdf.drawString(
+                        columns[column] + 4, row_top - 14 * (index + 1), line
+                    )
+        if filled:
+            for y in borders:
+                pdf.rect(columns[0], y, columns[-1] - columns[0], 0.75, 0, 1)
+            for x in columns:
+                pdf.rect(x, borders[-1], 0.75, top - borders[-1], 0, 1)
+        else:
+            pdf.grid(list(columns), borders)
+
+    def _stock_rows(self):
+        return [
+            [["ID"], ["Service"], ["Description"], ["Prio"], ["Pts"]],
+            [
+                ["REF-", "60"],
+                ["Atelier nord :", "Lina Martin"],
+                ["Contrôler les machines", "avant chaque mise en", "service."],
+                ["M"],
+                ["8"],
+            ],
+            [
+                ["REF-", "61"],
+                ["Atelier sud :", "Omar Diaz"],
+                ["Archiver les fiches", "de contrôle."],
+                ["S"],
+                ["3"],
+            ],
+        ]
+
+    def test_multiline_cells_become_one_row_in_page_order(self):
+        for filled in (False, True):
+            with self.subTest(filled=filled):
+
+                def draw(pdf):
+                    pdf.drawString(50, 760, "Texte avant le tableau.")
+                    self._draw_table(pdf, self._stock_rows(), filled=filled)
+                    pdf.drawString(50, 500, "Texte après le tableau.")
+
+                lines = [
+                    line for line in self._extract(draw)["text"].splitlines() if line
+                ]
+
+                self.assertEqual(
+                    lines,
+                    [
+                        "Texte avant le tableau.",
+                        *self.EXPECTED_ROWS,
+                        "Texte après le tableau.",
+                    ],
+                )
+
+    def test_table_stays_above_the_heading_printed_below_it(self):
+        def draw(pdf):
+            pdf.drawString(48, 500, "2.1 Partie suivante")
+            self._draw_table(pdf, self._stock_rows())
+
+        lines = [line for line in self._extract(draw)["text"].splitlines() if line]
+
+        self.assertEqual(lines, [*self.EXPECTED_ROWS, "2.1 Partie suivante"])
+
+    def test_chunks_keep_code_owner_and_values_of_a_row_together(self):
+        from rag.chunker import chunk_text
+
+        extracted = self._extract(
+            lambda pdf: self._draw_table(pdf, self._stock_rows())
+        )
+        chunks = chunk_text(
+            extracted["text"], extracted["metadata"], chunk_size=150, chunk_overlap=20
+        )
+
+        for row in self.EXPECTED_ROWS[1:]:
+            self.assertTrue(
+                any(
+                    self.EXPECTED_ROWS[0] in chunk["text"] and row in chunk["text"]
+                    for chunk in chunks
+                )
+            )
+
+    def test_empty_and_merged_cells_keep_columns_aligned(self):
+        def draw(pdf):
+            pdf.grid([50, 150, 250], [700, 680])
+            pdf.grid([150, 250, 350], [700, 680, 660, 640])
+            pdf.lines([(50, 640, 150, 640), (50, 680, 50, 640)])
+            for x, y, value in (
+                (54, 686, "Pôle"), (154, 686, "Nom"), (254, 686, "Note"),
+                (54, 666, "Achats"), (154, 666, "Ada"), (254, 666, "12"),
+                (154, 646, "Bob"),
+            ):
+                pdf.drawString(x, y, value)
+
+        self.assertEqual(
+            self._extract(draw)["text"].splitlines(),
+            ["Pôle\tNom\tNote", "Achats\tAda\t12", "Achats\tBob\t-"],
+        )
+
+    def test_wrapped_words_and_compound_codes(self):
+        rows = [
+            [["Code"], ["Texte"]],
+            [["AB-", "12"], ["une infor-", "mation utile"]],
+        ]
+        text = self._extract(
+            lambda pdf: self._draw_table(pdf, rows, columns=(50, 150, 350))
+        )["text"]
+
+        self.assertIn("AB-12\tune information utile", text)
+
+    def test_frames_and_empty_grids_are_not_tables(self):
+        def draw(pdf):
+            pdf.rect(40, 600, 400, 150)
+            pdf.drawString(50, 720, "Un paragraphe encadré.")
+            pdf.grid([50, 100, 150], [500, 450, 400])
+
+        self.assertEqual(self._extract(draw)["text"].strip(), "Un paragraphe encadré.")
+
+    def test_table_detection_failure_keeps_page_text(self):
+        with patch(
+            "rag.extractor._ruled_tables", side_effect=RuntimeError("illisible")
+        ), self.assertLogs("rag.extractor", level="WARNING"):
+            text = self._extract(
+                lambda pdf: pdf.drawString(50, 700, "Contenu conservé.")
+            )["text"]
+
+        self.assertIn("Contenu conservé.", text)
+
+
 class AssistantChatTests(TestCase):
     def setUp(self):
         environment = patch.dict(
@@ -2581,6 +3441,146 @@ class AssistantChatTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
+
+    def _ask(self, **body):
+        return self.client.post(
+            self.ask_url, data=json.dumps(body), content_type="application/json"
+        )
+
+    def test_follow_up_question_is_searched_with_its_conversation_context(self):
+        source = {"number": 1, "title": "Guide", "page": [2], "text": "Lot 2 : REF-08."}
+        history = [
+            {"question": f"Question {number}", "answer": "r" * 5000}
+            for number in range(5)
+        ]
+        with patch(
+            "DocumentApp.assistant_views.llm.rewrite_question",
+            return_value="Quelles tâches sont dans le lot 2 ?",
+        ) as rewrite, patch(
+            "DocumentApp.assistant_views.rag_search.search_documents",
+            return_value={"status": "ok", "documents": [], "sources": [source]},
+        ) as search, patch(
+            "DocumentApp.assistant_views.llm.generate_answer",
+            return_value=("REF-08 [1].", [source]),
+        ) as generate:
+            response = self._ask(question="Et dans le lot 2 ?", history=history)
+
+        question, sent_history = rewrite.call_args.args
+        self.assertEqual(question, "Et dans le lot 2 ?")
+        self.assertEqual(
+            [item["question"] for item in sent_history],
+            ["Question 2", "Question 3", "Question 4"],
+        )
+        self.assertTrue(all(len(item["answer"]) <= 600 for item in sent_history))
+        search.assert_called_once_with(
+            "Quelles tâches sont dans le lot 2 ?", include_sources=True
+        )
+        self.assertEqual(
+            generate.call_args.args[0], "Quelles tâches sont dans le lot 2 ?"
+        )
+        self.assertEqual(
+            response.json()["question"], "Quelles tâches sont dans le lot 2 ?"
+        )
+
+    def test_first_question_is_not_rewritten_and_rewrite_failure_is_harmless(self):
+        from rag.llm import LLMUnavailable
+
+        for history, calls in (([], 0), ([{"question": "Q", "answer": "R"}], 1)):
+            with self.subTest(history=history), patch(
+                "DocumentApp.assistant_views.llm.rewrite_question",
+                side_effect=LLMUnavailable("indisponible"),
+            ) as rewrite, patch(
+                "DocumentApp.assistant_views.rag_search.search_documents",
+                return_value={"status": "empty", "sources": []},
+            ) as search:
+                response = self._ask(question="Et après ?", history=history)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(rewrite.call_count, calls)
+                search.assert_called_once_with("Et après ?", include_sources=True)
+
+    def test_invalid_history_is_rejected_before_any_search(self):
+        for history in ("texte", {"question": "Q"}, ["Q"], [{"question": 3, "answer": ""}]):
+            with self.subTest(history=history), patch(
+                "DocumentApp.assistant_views.rag_search.search_documents"
+            ) as search:
+                response = self._ask(question="Question", history=history)
+
+                self.assertEqual(response.status_code, 400)
+                search.assert_not_called()
+
+    def _ask_and_get_conversation(self, *questions):
+        source = {"number": 1, "title": "Guide", "page": [2], "text": "Texte " * 500}
+        result = {"documents": [{"title": "Guide", "passages": []}]}
+        with patch(
+            "DocumentApp.assistant_views.rag_search.search_documents",
+            side_effect=lambda *args, **kwargs: {
+                **result, "status": "ok", "sources": [dict(source)]
+            },
+        ), patch(
+            "DocumentApp.assistant_views.llm.generate_answer",
+            side_effect=lambda question, sources: ("Réponse simulée.", sources),
+        ), patch(
+            "DocumentApp.assistant_views._rate_limit_exceeded", return_value=False
+        ):
+            for question in questions:
+                response = self._ask(question=question)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("text", response.json()["sources"][0])
+        return self._conversation()
+
+    def _conversation(self, page="assistant"):
+        response = self.client.get(reverse(f"DocumentApp:{page}"))
+        self.assertContains(response, 'id="dochub-conversation"')
+        return response.context["conversation"]
+
+    def test_conversation_is_kept_on_every_page_until_logout(self):
+        conversation = self._ask_and_get_conversation("Un ?", "Deux </script> ?")
+
+        self.assertEqual(
+            [item["question"] for item in conversation], ["Un ?", "Deux </script> ?"]
+        )
+        self.assertEqual(conversation[0]["result"]["answer"], "Réponse simulée.")
+        self.assertNotIn("text", conversation[0]["result"]["sources"][0])
+        self.assertEqual(self._conversation("liste"), conversation)
+        self.assertNotContains(
+            self.client.get(reverse("DocumentApp:assistant")), "Deux </script>"
+        )
+
+        self.client.post(reverse("users:logout"))
+        self.client.force_login(self.user)
+        self.assertEqual(self._conversation(), [])
+
+    def test_conversation_keeps_only_the_last_exchanges(self):
+        conversation = self._ask_and_get_conversation(
+            *(f"Question {number}" for number in range(22))
+        )
+
+        self.assertEqual(len(conversation), 20)
+        self.assertEqual(conversation[0]["question"], "Question 2")
+
+    def test_new_conversation_erases_the_saved_one(self):
+        self._ask_and_get_conversation("Un ?")
+        url = reverse("DocumentApp:assistant_reset")
+
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(len(self._conversation()), 1)
+        self.assertEqual(self.client.post(url).status_code, 200)
+        self.assertEqual(self._conversation(), [])
+
+    def test_failed_question_is_not_saved(self):
+        with patch(
+            "DocumentApp.assistant_views.rag_search.search_documents",
+            side_effect=ValueError("Qdrant indisponible"),
+        ):
+            self.assertEqual(self._ask(question="Un ?").status_code, 503)
+
+        self.assertEqual(self._conversation(), [])
+
+    def test_chat_page_offers_a_new_conversation(self):
+        response = self.client.get(reverse("DocumentApp:assistant"))
+
+        self.assertContains(response, "Nouvelle conversation")
 
     def test_anonymous_ask_is_redirected_to_login(self):
         self.client.logout()
@@ -2889,6 +3889,9 @@ class AssistantChatTests(TestCase):
         self.assertIn("result.sources", javascript)
         self.assertIn("Réponse générée automatiquement par IA", javascript)
         self.assertIn("dochub-assistant__warning", javascript)
+        self.assertIn("Réduire la réponse", javascript)
+        self.assertIn("les sources (", javascript)
+        self.assertIn("makeCollapsible(list, false,", javascript)
         self.assertIn("element.textContent = String(text)", common_javascript)
 
 
@@ -3169,6 +4172,26 @@ class QdrantCollectionEnsureTests(TestCase):
                     )
                 },
             )
+        )
+
+    def test_index_writes_use_a_longer_timeout_than_searches(self):
+        indexer = self._indexer()
+        chunk = {"id": str(uuid.uuid4()), "text": "Texte", "metadata": {}}
+        with patch.object(indexer, "ensure_collection"), patch.object(
+            indexer, "embed_texts", return_value=[[0.1]]
+        ), patch.object(
+            indexer,
+            "embed_sparse_texts",
+            return_value=[models.SparseVector(indices=[1], values=[1.0])],
+        ):
+            indexer.replace_document_chunks(7, [chunk])
+            self.client.collection_exists.return_value = True
+            indexer.delete_document(7)
+
+        self.assertEqual(self.client.upsert.call_args.kwargs["timeout"], 60)
+        self.assertEqual(
+            [call.kwargs["timeout"] for call in self.client.delete.call_args_list],
+            [60, 60],
         )
 
     def test_french_rag_defaults(self):

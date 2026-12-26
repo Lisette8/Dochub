@@ -1,6 +1,9 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Gestion des documents — Insight Hub{% endblock %}
 {% block nav_documents_admin %}active{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/spinner.css' %}">{% endblock %}
 
 {% block content %}
 <div class="page-head">
@@ -77,6 +80,9 @@
                 {% if d.descDocument %}
                   <br><span class="cell-hint">{{ d.descDocument|truncatechars:65 }}</span>
                 {% endif %}
+                {% if d.pk in traitements %}
+                  <br><span class="cell-hint" data-traitement="{{ d.pk }}">{% include "partials/_spinner.html" with spinner_size="small" spinner_sr_text="Traitement en cours" spinner_label="Traitement en cours…" %}</span>
+                {% endif %}
               </span>
             </a>
           </td>
@@ -101,11 +107,14 @@
           </td>
           <td class="nowrap right">
             {% if d.fichier %}
+              <a class="icon-btn bordered" href="{% url 'DocumentApp:apercu' d.pk %}" title="Aperçu" aria-label="Aperçu de {{ d.titreDocument }}">
+                {% include "partials/icon.html" with name="eye" %}
+              </a>
               <a class="icon-btn bordered" href="{% url 'DocumentApp:telecharger' d.pk %}" title="Télécharger le fichier" aria-label="Télécharger {{ d.titreDocument }}">
                 {% include "partials/icon.html" with name="download" %}
               </a>
             {% endif %}
-            <a class="icon-btn bordered" href="{% url 'DocumentApp:gestion_modifier' d.pk %}" title="Modifier les métadonnées" aria-label="Modifier {{ d.titreDocument }}">
+            <a class="icon-btn bordered" href="{% url 'DocumentApp:gestion_modifier' d.pk %}?next={{ request.get_full_path|urlencode }}" title="Modifier les métadonnées" aria-label="Modifier {{ d.titreDocument }}">
               {% include "partials/icon.html" with name="edit" %}
             </a>
             <a class="icon-btn bordered danger" href="{% url 'DocumentApp:gestion_supprimer' d.pk %}" title="Supprimer" aria-label="Supprimer {{ d.titreDocument }}">
@@ -140,4 +149,5 @@
   </div>
   {% endif %}
 </div>
+{% if traitements %}<script src="{% static 'js/document_traitement.js' %}" data-url="{% url 'DocumentApp:gestion_traitements' %}" defer></script>{% endif %}
 {% endblock %}

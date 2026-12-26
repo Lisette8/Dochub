@@ -27,6 +27,7 @@
 {% include "DocumentApp/_assistant_chat.html" %}
 
 {% if show_document_list %}
+<h2>Tous les documents</h2>
 <div class="card" style="margin-bottom: 16px; padding: 14px 16px;">
   <form method="get" class="filtres" role="search">
     <div class="field" style="margin-bottom: 0; flex: 2 1 240px;">
@@ -109,6 +110,9 @@
           <td class="nowrap cell-hint">{{ document.created_at|date:"d/m/Y" }}</td>
           <td class="right nowrap">
             {% if document.fichier %}
+              <a class="icon-btn bordered" href="{% url 'DocumentApp:apercu' document.pk %}" title="Aperçu" aria-label="Aperçu de {{ document.titreDocument }}">
+                {% include "partials/icon.html" with name="eye" %}
+              </a>
               <a class="btn secondary" href="{% url 'DocumentApp:telecharger' document.pk %}" style="padding: 6px 14px; font-size: 0.82rem; height: auto;">
                 {% include "partials/icon.html" with name="download" %} Télécharger
               </a>
@@ -117,6 +121,17 @@
             {% endif %}
           </td>
         </tr>
+        {% if document.resume %}
+        <tr>
+          <td colspan="6">
+            <details>
+              <summary class="cell-hint">Résumé de « {{ document.titreDocument }} »</summary>
+              <p>{{ document.resume }}</p>
+              <span class="cell-hint">Résumé généré automatiquement par IA</span>
+            </details>
+          </td>
+        </tr>
+        {% endif %}
         {% empty %}
         <tr>
           <td colspan="6" class="empty">

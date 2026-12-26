@@ -93,6 +93,7 @@ https://trello.com/invite/b/6ac541effe3cc229de368ad4/ATTI38fcd34140db4ac2f1df675
 
 - [Guide de configuration (PDF)](docs/RAG_SETUP.pdf)
 - [Source modifiable du guide](docs/RAG_SETUP.md)
+- [Guide du module Documents (français)](docs/MODULE_DOCUMENTS.md)
 
 ## Module Statistiques — Sprint 1 (Meriem Dhrif)
 

@@ -7,7 +7,6 @@
     const common = window.RagCommon;
     const form = panel.querySelector(".dochub-assistant__form");
     const questionInput = form.querySelector("textarea[name=question]");
-    const thread = panel.querySelector(".dochub-assistant__thread");
     const replies = panel.querySelector(".dochub-assistant__replies");
     const loading = panel.querySelector(".dochub-assistant__loading");
     const loadingNote = panel.querySelector(".dochub-assistant__loading-note");
@@ -15,7 +14,12 @@
     const examplesTemplate = panel.querySelector(
       ".dochub-assistant__examples-template"
     );
+    const resetButton = panel.querySelector(".dochub-assistant__reset");
     const csrfToken = form.querySelector("[name=csrfmiddlewaretoken]").value;
+    // Last exchanges, sent with each question so that follow-ups are understood.
+    const historyLimit = 3;
+    let history = [];
+    let failedElements = [];
 
     function addText(parent, tagName, className, text) {
       const element = common.createElement(tagName, className, text);
@@ -204,9 +208,16 @@
           "dochub-assistant__generated-answer",
           result.answer
         );
-        (result.sources || []).forEach(function (source) {
-          addSource(block, source);
-        });
+        const sources = result.sources || [];
+        if (sources.length) {
+          const list = document.createElement("div");
+          sources.forEach(function (source) {
+            addSource(list, source);
+          });
+          const count = " les sources (" + sources.length + ")";
+          makeCollapsible(list, false, "Réduire" + count, "Afficher" + count);
+          block.appendChild(list);
+        }
         reply.appendChild(block);
       } else if (result.sections && result.sections.length) {
         result.sections.forEach(function (section) {
@@ -251,7 +262,23 @@
         terms
       );
       addAttribution(reply, result.generated === true);
+      makeCollapsible(reply, true, "Réduire la réponse", "Afficher la réponse");
       replies.appendChild(reply);
+    }
+
+    function makeCollapsible(container, open, openLabel, closedLabel) {
+      const details = document.createElement("details");
+      details.open = open;
+      const toggle = common.createElement(
+        "summary",
+        "dochub-assistant__toggle",
+        open ? openLabel : closedLabel
+      );
+      details.append(toggle, ...container.childNodes);
+      details.addEventListener("toggle", function () {
+        toggle.textContent = details.open ? openLabel : closedLabel;
+      });
+      container.appendChild(details);
     }
 
     function addError(message, retry) {
@@ -261,7 +288,77 @@
       if (retry) common.addRetryButton(reply, form);
       addAttribution(reply);
       replies.appendChild(reply);
+      return reply;
     }
+
+    function addQuestion(question) {
+      resetButton.hidden = false;
+      return addText(
+        replies,
+        "p",
+        "dochub-assistant__question",
+        question
+      );
+    }
+
+    function addExchangeResult(question, result) {
+      const understood = result.question || question;
+      if (understood !== question) {
+        addText(
+          replies,
+          "p",
+          "dochub-assistant__understood",
+          "Question comprise : " + understood
+        );
+      }
+      addResults(result, understood);
+      if (result.generated) {
+        history.push({ question: understood, answer: result.answer });
+        history = history.slice(-historyLimit);
+      }
+    }
+
+    // The server keeps the conversation until logout: show it again, with
+    // only the last answer open.
+    JSON.parse(
+      document.getElementById("dochub-conversation").textContent
+    ).forEach(function (exchange) {
+      replies.querySelectorAll(".dochub-assistant__reply > details").forEach(
+        function (details) {
+          details.open = false;
+        }
+      );
+      addQuestion(exchange.question);
+      addExchangeResult(exchange.question, exchange.result);
+    });
+
+    resetButton.addEventListener("click", async function () {
+      resetButton.disabled = true;
+      try {
+        const response = await fetch(panel.dataset.resetUrl, {
+          method: "POST",
+          headers: { "X-CSRFToken": csrfToken },
+        });
+        if (!response.ok) throw new Error("reset");
+      } catch (error) {
+        addError("La conversation n'a pas pu être effacée. Réessayez.");
+        return;
+      } finally {
+        resetButton.disabled = false;
+      }
+      history = [];
+      failedElements = [];
+      common.clearChildren(replies);
+      resetButton.hidden = true;
+      questionInput.value = "";
+      questionInput.focus();
+    });
+
+    questionInput.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      if (!submitButton.disabled) form.requestSubmit();
+    });
 
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
@@ -271,9 +368,13 @@
         return;
       }
 
-      const previousHeight = thread.getBoundingClientRect().height;
-      thread.style.minHeight = Math.max(previousHeight, 100) + "px";
-      common.clearChildren(replies);
+      failedElements.forEach(function (element) {
+        element.remove();
+      });
+      failedElements = [];
+      const questionElement = addQuestion(question);
+      questionElement.scrollIntoView({ block: "start" });
+      resetButton.disabled = true;
       loadingNote.hidden = true;
       loadingNote.textContent = "";
       loading.hidden = false;
@@ -293,7 +394,7 @@
               "Content-Type": "application/json",
               "X-CSRFToken": csrfToken,
             },
-            body: JSON.stringify({ question: question }),
+            body: JSON.stringify({ question: question, history: history }),
           },
           function () {
             loadingNote.textContent =
@@ -304,24 +405,31 @@
         const response = request.response;
         const result = request.data;
         if (!response.ok) {
-          addError(
-            result.message || "La recherche a échoué. Réessayez.",
-            true
-          );
+          failedElements = [
+            questionElement,
+            addError(
+              result.message || "La recherche a échoué. Réessayez.",
+              true
+            ),
+          ];
         } else {
-          addResults(result, question);
+          addExchangeResult(question, result);
+          questionInput.value = "";
         }
       } catch (error) {
-        addError(
-          error.timedOut
-            ? "La recherche prend trop de temps."
-            : "La recherche n'a pas pu aboutir. Vérifiez votre connexion.",
-          true
-        );
+        failedElements = [
+          questionElement,
+          addError(
+            error.timedOut
+              ? "La recherche prend trop de temps."
+              : "La recherche n'a pas pu aboutir. Vérifiez votre connexion.",
+            true
+          ),
+        ];
       } finally {
         loading.hidden = true;
         replies.setAttribute("aria-busy", "false");
-        thread.style.minHeight = "";
+        resetButton.disabled = false;
         common.setButtonBusy(submitButton, false, "Rechercher", "");
         questionInput.focus();
       }

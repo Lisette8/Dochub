@@ -1,6 +1,6 @@
 # DocHub RAG Setup Guide
 
-Developer handoff for configuring, running, and maintaining DocHub's retrieval-augmented document search.
+Developer handoff for configuring, running, and maintaining DocHub's retrieval-augmented document search. For a French overview of the whole Documents module, see [MODULE_DOCUMENTS.md](MODULE_DOCUMENTS.md).
 
 ## 1. What the RAG module does
 
@@ -9,11 +9,12 @@ DocHub extracts text from uploaded documents, splits it into passages without cr
 ### Request and indexing lifecycle
 
 1. A user with document-management access uploads or replaces a document in the DocHub document area.
-2. Django saves the document. A `post_save` signal waits until the database transaction commits, then extracts and indexes the file.
+2. Django saves the document. A `post_save` signal waits until the database transaction commits, then queues the file for extraction and indexing in a background thread (`DocumentApp/background.py`), one document at a time. The response does not wait for it.
 3. Supported files are parsed, chunked, embedded, and upserted into the configured Qdrant collection.
-4. When a document is deleted, its chunks are removed from Qdrant after the database transaction commits.
-5. The assistant embeds a question, searches Qdrant, applies score, identifier, and section ranking, loads nearby chunks for its best matches, and links sources back to current DocHub documents.
-6. If `LLM_API_KEY` is configured, the assistant sends the question and numbered source groups to the configured chat-completion API. Without a key or when the service is unavailable, it displays the existing retrieved excerpts instead.
+4. When a file is added or replaced, `summarize_document` saves a short summary written by the LLM from the first 6,000 characters. A failure is logged and an administrator can retry from the document page.
+5. When a document is deleted, its chunks are removed from Qdrant after the database transaction commits.
+6. The assistant embeds a question, searches Qdrant, applies score, identifier, and section ranking, loads nearby chunks for its best matches, and links sources back to current DocHub documents.
+7. If `LLM_API_KEY` is configured, the assistant sends the question and numbered source groups to the configured chat-completion API. Without a key or when the service is unavailable, it displays the existing retrieved excerpts instead.
 
 Relevant implementation: `DocumentApp/rag.py`, `DocumentApp/signals.py`, `DocumentApp/rag_search.py`, `DocumentApp/assistant_views.py`, and `rag/`.
 
@@ -79,6 +80,7 @@ The example's database settings are `DB_HOST=db`, `DB_PORT=1521`, and `DB_NAME=F
 | `LLM_API_KEY` | *(empty)* | Optional API key. Leave empty to use retrieval-only excerpt fallback. |
 | `LLM_MODEL` | `qwen/qwen3.8-27b` | Chat-completion model name. |
 | `LLM_TIMEOUT` | `30` | Request timeout in seconds. |
+| `USER_SHOW_DOCUMENT_LIST` | `false` | Shows the document list to users below the assistant. The code defaults to `true` when the variable is absent. |
 
 The values above come from `.env.example`. The code also has fallback defaults when a setting is omitted; keep the example file as the source of the team's intended development configuration. The hybrid schema has a named `dense` cosine vector and a named `sparse` BM25 vector with Qdrant IDF. An existing collection with the old dense-only schema is rejected without modification. Set `QDRANT_COLLECTION` to a new collection name (the example uses `dochub_documents_hybrid`) before indexing; the application does not migrate or delete an existing collection.
 
@@ -86,7 +88,7 @@ The values above come from `.env.example`. The code also has fallback defaults w
 
 The chunker recognizes Markdown headings (`#` through `###`), numbered headings, and named headings such as chapters, articles, sections, parts, and annexes. For PDFs, standalone text larger than the page's typical font or set in a bold font is used as a heading signal. A label followed by content on the same line (for example, `Stories : US-14`) is not promoted to a heading just because it is bold. Parent/child headings are recorded as a path, such as `2.3 Sprint 3 > Livrables`. Repeated page headers, page numbers, table rows, and ordinary sequential numbered lists are not section boundaries. When the text is ambiguous, it is left unclassified.
 
-When a table's rows and columns are detectable from tab or pipe delimiters, all cells in a row remain together in one chunk. PDF extraction uses positioned text to join wrapped cell lines into their row. Column headers are repeated in chunks that contain table rows, including detectable table continuations at the top of the next page. If the extraction does not provide enough structure to identify a table, the existing paragraph/sentence chunking is retained.
+When a table's rows and columns are detectable from tab or pipe delimiters, all cells in a row remain together in one chunk. In PDFs, tables drawn with borders are read cell by cell with PDFium: each row becomes one tab-separated line, a code wrapped in its cell (`US-` / `60`) is rejoined, a merged cell is repeated on each of its rows, and an empty cell is written `-`. Other PDF tables use positioned text to join wrapped cell lines into their row. Column headers are repeated in chunks that contain table rows, including detectable table continuations at the top of the next page. If the extraction does not provide enough structure to identify a table, the existing paragraph/sentence chunking is retained.
 
 A recognized heading starts a new chunk group; overlap stays within that section. Its `section` path is stored in the point payload and remains active across following pages until another heading appears. Section context is prepended to the dense and sparse embedding input where it is not already present in the chunk. The displayed excerpt omits that duplicated heading and the assistant shows the section beside the page number.
 
@@ -95,6 +97,12 @@ Questions containing a reference such as `Sprint 3`, `Article 5`, `section 2.4`,
 ## 3.2 Assistant context and generated answers
 
 For an ordinary question, the assistant keeps its existing three-source selection. It continues past duplicate matches until it has three distinct source groups. For a question combining a section/code reference with other content terms, it balances matches from the requested section or code with the best hybrid-ranked passages, with a small lexical preference for rarer query terms, and can provide up to eight groups. The first group keeps its contiguous section context; subsequent groups use a short excerpt and include an adjacent chunk only when a sentence or table line crosses the chunk boundary. A source group uses document ID, section path, and `chunk_index`, so noncontiguous sections with the same title are not joined. Contiguous subsections sharing a parent are included in the same group. Chunks are restored to index order, repeated overlap text is removed, and expanded context is capped at approximately 3,000 characters without cutting a table row. If a match has no section, only its immediately preceding and following chunks are considered. Source metadata includes its title, section, page list, and document link; only the number, title, section, page, and text are sent to the LLM.
+
+Unless a question names an explicit code or clearly expects one answer or an explanation (`quelle est`, `comment`, `explique`, ...), the assistant also looks for a complete list. It compares every table row of the three best documents with the question's words, keeps the matching rows of the best document (up to 6,000 characters), and puts them first among the sources. A shortened list states how many rows were kept, and code ranges such as `US-56 à US-58` are written out for the model.
+
+When a question quotes the exact title of a document, the search is limited to that document and ignores the score threshold.
+
+The page keeps the last three exchanges and sends them with each question. The last 20 exchanges are also kept in the Django session, without the source texts, so that the conversation is shown again on every page until logout or `POST /documents/assistant/reset/`. `rewrite_question` in `rag/llm.py` turns a follow-up into a standalone question before the search. If that call fails, the question is searched as typed.
 
 The LLM client sends an OpenAI-compatible `POST /chat/completions` request with a source-only system prompt that asks it to answer in the question's language (including French or English), cross-reference sources with citations, and note when their coverage may be incomplete. It uses temperature `0.1` and a maximum of 800 output tokens. The prompt budget reserves room for that output; if necessary, the last sources are removed until the input is within the approximate 5,000-token request budget. Groq Qwen models receive `reasoning_effort=none`; `openai/gpt-oss` models receive `reasoning_effort=low` and `include_reasoning=false`. The client does not log keys, questions, source passages, or answers.
 
@@ -138,13 +146,17 @@ PDF indexing requires extractable text. Image-only/scanned PDFs need OCR, which 
 
 ### Reindex existing DocHub records
 
-Use this after configuring RAG for the first time, changing chunking settings or heading detection, or recovering an index:
+Use this after configuring RAG for the first time, changing chunking settings, table or heading detection, or recovering an index:
 
 ```bash
 docker compose exec web python manage.py reindex_rag
 ```
 
 The command prints a success/error summary and logs failures per document. It can be rerun: document chunk IDs are deterministic, current chunks are upserted, and stale chunks are removed only for each successfully reindexed document. Documents not processed by this command are not deleted or rewritten in Qdrant. The collection and vector schema are unchanged. Inspect both the command output and web logs; a completed command can still report individual failures.
+
+Index writes wait up to 60 seconds. If a slow connection still times out, use smaller batches: `docker compose exec -e RAG_BATCH_SIZE=16 web python manage.py reindex_rag`.
+
+Use one collection per database. Points are keyed by document ID, so two developers sharing a collection would overwrite each other's documents.
 
 To inspect matching passages and their scores while tuning search thresholds:
 
@@ -161,7 +173,7 @@ Sign in to DocHub and open <http://localhost:8000/documents/assistant/> to test 
 docker compose logs -f web
 
 # Run the document/RAG app tests
-docker compose exec web python manage.py test DocumentApp
+docker compose exec web python manage.py test DocumentApp --settings=insighthub.settings_test
 
 # Apply migrations after pulling code
 docker compose exec web python manage.py migrate
@@ -196,4 +208,4 @@ For local development or tests without Oracle, the project supports SQLite with 
 - **Backfill and diagnostics:** `DocumentApp/management/commands/reindex_rag.py` and `rag_probe.py`
 - **Configuration template:** `.env.example`
 
-When modifying ingestion or ranking, run `docker compose exec web python manage.py test DocumentApp` and verify a real indexed document against the configured Qdrant cluster.
+When modifying ingestion or ranking, run `docker compose exec web python manage.py test DocumentApp --settings=insighthub.settings_test` and verify a real indexed document against the configured Qdrant cluster.

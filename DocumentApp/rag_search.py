@@ -55,6 +55,20 @@ ASSISTANT_SOURCE_LIMIT = 3
 ASSISTANT_CROSS_SOURCE_LIMIT = 8
 ASSISTANT_SOURCE_TEXT_LIMIT = 3000
 ASSISTANT_SHORT_SOURCE_TEXT_LIMIT = 800
+ASSISTANT_LISTING_TEXT_LIMIT = 6000
+LISTING_DOCUMENT_LIMIT = 3
+QUOTED_TITLE_PATTERN = re.compile(r'[«“"]\s*([^«»“”"]{2,200}?)\s*[»”"]')
+# Applied to lowercase text without accents.
+LISTING_QUESTION_PATTERN = re.compile(
+    r"\b(?:quel(?:le)?s|sont|tous|toutes|liste[rz]?|enumere[rz]?|combien|"
+    r"are|all|every|list|how many|which \w+s)\b"
+)
+# Questions about one thing or asking for an explanation. Any other wording,
+# such as "les stories de X" or plain keywords, may expect a list.
+SINGLE_ANSWER_PATTERN = re.compile(
+    r"\b(?:quel(?:le)?|qui|comment|pourquoi|quand|est-ce|resume[rz]?|explique[rz]?|"
+    r"compare[rz]?|difference|what|who|when|where|why|how|which|explain|summari[sz]e)\b"
+)
 CURRENCY_MARKER_PATTERN = re.compile(
     r"[$€£]|\b(?:TND|DT|EUR|USD|GBP|dinars?)\b",
     re.IGNORECASE,
@@ -729,6 +743,139 @@ def _cross_source_candidates(
     return ordered
 
 
+def _expand_code_ranges(text: str) -> str:
+    """Write "AB-08 à AB-10" as "AB-08, AB-09, AB-10": models misread ranges."""
+
+    def expand(match: re.Match[str]) -> str:
+        start, end = match.group("start"), match.group("end")
+        if not 0 < int(end) - int(start) <= 100:
+            return match.group()
+        prefix = match.group("letters") + match.group("separator")
+        return ", ".join(
+            f"{prefix}{number:0{len(start)}d}"
+            for number in range(int(start), int(end) + 1)
+        )
+
+    return CODE_RANGE_PATTERN.sub(expand, text)
+
+
+def _word_stems(text: str) -> set[str]:
+    """Return normalized words without their plural mark."""
+    return {
+        _normalize_section_word(word).rstrip("sx")
+        for word in re.findall(r"[^\W_]+", text, re.UNICODE)
+    }
+
+
+def _table_rows(chunks: list[dict[str, Any]]) -> dict[str, tuple[str, Any]]:
+    """Map each distinct table row of a document to its header and page."""
+    rows: dict[str, tuple[str, Any]] = {}
+    for chunk in sorted(
+        chunks, key=lambda item: _payload_integer(item, "chunk_index") or 0
+    ):
+        header: str | None = None
+        for line in str(chunk.get("text") or "").splitlines():
+            line = line.strip()
+            if "\t" not in line and line.count("|") < 2:
+                header = None
+            elif header is None:
+                header = line  # The chunker repeats the header above each group.
+            elif line != header and not re.fullmatch(r"[\s|:-]+", line):
+                rows.setdefault(line, (header, chunk.get("page")))
+    return rows
+
+
+def _listing_source(
+    query: str,
+    candidates: list[dict[str, Any]],
+    chunks_by_document: dict[int, list[dict[str, Any]]],
+) -> dict[str, Any] | None:
+    """Gather the table rows answering a question that asks for a complete list.
+
+    Passage search only returns the closest passages, so a list spread over
+    many pages would be partial. All rows of the best documents are compared
+    with the words of the question instead.
+    """
+    if extract_codes(query):
+        return None  # A question about a given code already targets its row.
+    question = _normalize_section_word(query)
+    if SINGLE_ANSWER_PATTERN.search(question) and not LISTING_QUESTION_PATTERN.search(
+        question
+    ):
+        return None
+    terms = _word_stems(" ".join(_query_content_terms(query)))
+    best: tuple[tuple[int, float], dict[str, Any], dict, dict] | None = None
+    # shortcut: rows come from one document, merge several if lists span documents
+    documents = {
+        candidate["document_id"]: candidate for candidate in reversed(candidates)
+    }
+    ranked_ids = list(
+        dict.fromkeys(candidate["document_id"] for candidate in candidates)
+    )
+    for document_id in ranked_ids[:LISTING_DOCUMENT_LIMIT]:
+        if document_id not in chunks_by_document:
+            chunks_by_document[document_id] = qdrant_admin.document_chunks(document_id)
+        rows = _table_rows(chunks_by_document[document_id])
+        matches = {row: terms & _word_stems(row) for row in rows}
+        weights = {
+            term: log((len(rows) + 1) / (frequency + 1))
+            for term in terms
+            if (frequency := sum(term in found for found in matches.values()))
+        }
+        scores = {
+            row: score
+            for row, found in matches.items()
+            if (score := sum(weights[term] for term in found)) > 0
+        }
+        if not scores:
+            continue
+        top_row = max(scores, key=scores.__getitem__)
+        rank = (len(matches[top_row]), scores[top_row])
+        if best is None or rank > best[0]:
+            best = (rank, documents[document_id], rows, scores)
+    if best is None:
+        return None
+
+    (_, top_score), candidate, rows, scores = best
+    relevant = [row for row in scores if scores[row] >= 0.4 * top_score]
+    if len(relevant) < 2:
+        return None
+    kept: set[str] = set()
+    length = 0
+    for row in sorted(relevant, key=scores.__getitem__, reverse=True):
+        if length + len(row) > ASSISTANT_LISTING_TEXT_LIMIT:
+            break
+        kept.add(row)
+        length += len(row) + 1
+    if not kept:
+        return None
+
+    lines: list[str] = []
+    pages: list[Any] = []
+    previous_header: str | None = None
+    for row in relevant:
+        if row not in kept:
+            continue
+        header, page = rows[row]
+        if header != previous_header:
+            lines.extend(["", header] if lines else [header])
+            previous_header = header
+        lines.append(row)
+        if page is not None and page not in pages:
+            pages.append(page)
+    if len(kept) < len(relevant):
+        lines.append(f"(Liste incomplète : {len(kept)} lignes sur {len(relevant)})")
+    return {
+        "document_id": candidate["document_id"],
+        "title": candidate["title"],
+        "section": None,
+        "page": pages,
+        "link": candidate["url"],
+        "url": candidate["url"],
+        "text": "\n".join(lines),
+    }
+
+
 def _short_excerpt(text: str, query: str) -> str:
     if len(text) <= ASSISTANT_SHORT_SOURCE_TEXT_LIMIT:
         return text
@@ -1031,9 +1178,11 @@ def context_sources(
     query: str = "",
     source_limit: int = ASSISTANT_SOURCE_LIMIT,
     short_following: bool = False,
+    chunks_by_document: dict[int, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """Expand distinct retrieval matches into bounded, contiguous source groups."""
-    chunks_by_document: dict[int, list[dict[str, Any]]] = {}
+    if chunks_by_document is None:
+        chunks_by_document = {}
     sources: list[dict[str, Any]] = []
     source_chunk_indices: list[set[int]] = []
     source_runs: set[tuple[int, str, int, int]] = set()
@@ -1124,6 +1273,18 @@ def context_sources(
     return sources
 
 
+def _cited_document_ids(query: str) -> list[int]:
+    """Return the documents whose exact title is quoted in the question."""
+    titles = [match.group(1) for match in QUOTED_TITLE_PATTERN.finditer(query)]
+    return [
+        document_id
+        for title in titles
+        for document_id in Document.objects.filter(
+            titreDocument__iexact=title
+        ).values_list("pk", flat=True)
+    ]
+
+
 def search_passages(
     query: str,
     ignore_threshold: bool = False,
@@ -1131,6 +1292,7 @@ def search_passages(
     top_k: int | None = None,
     type_document: str | None = None,
     thematique: str | None = None,
+    document_ids: list[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Return ranked candidates without changing their original cosine scores.
 
@@ -1174,6 +1336,13 @@ def search_passages(
             models.FieldCondition(
                 key="thematique",
                 match=models.MatchValue(value=thematique),
+            )
+        )
+    if document_ids:
+        conditions.append(
+            models.FieldCondition(
+                key="document_id",
+                match=models.MatchAny(any=document_ids),
             )
         )
     query_filter = models.Filter(must=conditions) if conditions else None
@@ -1274,7 +1443,14 @@ def search_passages(
 
 def search_documents(query: str, *, include_sources: bool = False) -> dict[str, Any]:
     """Return matching passages grouped by their current DocHub document."""
-    candidates = search_passages(query)
+    cited_ids = _cited_document_ids(query)
+    if cited_ids:
+        # The document is chosen by its title: a low score must not hide it.
+        candidates = search_passages(
+            query, ignore_threshold=True, document_ids=cited_ids
+        )
+    else:
+        candidates = search_passages(query)
     identifiers = extract_identifiers(query)
     requested_sprints = identifiers["sprints"]
     grouped_matches: dict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -1373,16 +1549,31 @@ def search_documents(query: str, *, include_sources: bool = False) -> dict[str, 
         "sections": sections,
     }
     if include_sources:
-        cross_source_candidates = _cross_source_candidates(query, candidates)
+        chunks_by_document: dict[int, list[dict[str, Any]]] = {}
+        # The words of a cited title say nothing about the passages to choose.
+        topic = QUOTED_TITLE_PATTERN.sub(" ", query) if cited_ids else query
+        listing = _listing_source(topic, candidates, chunks_by_document)
+        cross_source_candidates = _cross_source_candidates(topic, candidates)
         if cross_source_candidates is None:
-            result["sources"] = context_sources(candidates, query=query)
+            result["sources"] = context_sources(
+                candidates,
+                query=query,
+                chunks_by_document=chunks_by_document,
+            )
         else:
             result["sources"] = context_sources(
                 cross_source_candidates,
                 query=query,
                 source_limit=ASSISTANT_CROSS_SOURCE_LIMIT,
                 short_following=True,
+                chunks_by_document=chunks_by_document,
             )
+        if listing is not None:
+            sources = [listing, *result["sources"]][:ASSISTANT_CROSS_SOURCE_LIMIT]
+            for number, source in enumerate(sources, start=1):
+                source["number"] = number
+                source["text"] = _expand_code_ranges(source["text"])
+            result["sources"] = sources
     return result
 
 

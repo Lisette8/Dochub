@@ -328,6 +328,10 @@ def _embedding_text(chunk: dict[str, Any]) -> str:
     return f"{section}\n\n{text}"
 
 
+# Seconds. Sending vectors is slow; searches keep the client's short default.
+QDRANT_WRITE_TIMEOUT = 60
+
+
 class QdrantIndexer:
     """Create embeddings locally and store searchable chunks in Qdrant."""
 
@@ -449,6 +453,7 @@ class QdrantIndexer:
                 collection_name=self.collection_name,
                 points=points,
                 wait=True,
+                timeout=QDRANT_WRITE_TIMEOUT,
             )
             indexed += len(points)
         return indexed
@@ -481,6 +486,7 @@ class QdrantIndexer:
                 )
             ),
             wait=True,
+            timeout=QDRANT_WRITE_TIMEOUT,
         )
         return indexed
 
@@ -502,6 +508,7 @@ class QdrantIndexer:
                 )
             ),
             wait=True,
+            timeout=QDRANT_WRITE_TIMEOUT,
         )
 
     def search(

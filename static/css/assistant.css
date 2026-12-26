@@ -19,6 +19,18 @@
 .dochub-assistant__loading-note { margin: 10px 0; font: 500 .76rem/1.5 var(--mono); letter-spacing: .06em; color: #B9C3FF; }
 .dochub-assistant__replies { display: grid; gap: 18px; }
 .dochub-assistant__reply { min-width: 0; }
+.dochub-assistant__question {
+  justify-self: end; max-width: 85%; margin: 0; padding: 10px 14px;
+  border-radius: 12px 12px 2px 12px; background: var(--bleu); color: #fff;
+  white-space: pre-wrap; scroll-margin-top: 90px;
+}
+.dochub-assistant__understood { margin: -8px 0 0; text-align: right; font-size: .82rem; color: #B9C3FF; }
+.dochub-assistant__reset { margin-top: 12px; }
+.dochub-assistant__toggle { width: fit-content; margin-bottom: 12px; cursor: pointer; font-size: .88rem; color: #B9C3FF; }
+.dochub-assistant__toggle:hover { color: #fff; }
+.dochub-assistant__answer-section .dochub-assistant__toggle { margin: 12px 0 0; color: var(--bleu); }
+.dochub-assistant__answer-section .dochub-assistant__toggle:hover { color: var(--encre); }
+.dochub-assistant__reset:disabled { opacity: .65; cursor: wait; }
 .dochub-assistant__summary {
   margin: 0 0 14px; font: 500 .74rem/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #B9C3FF;
 }
@@ -110,6 +122,7 @@
 .dochub-assistant__form .btn:hover { background: #3A4FC4; border-color: #3A4FC4; }
 .dochub-assistant__form textarea:focus,
 .dochub-assistant__example:focus-visible,
+.dochub-assistant__toggle:focus-visible,
 .dochub-assistant__others > summary:focus-visible {
   outline: 2px solid #8C9BFF;
   outline-offset: 2px;
