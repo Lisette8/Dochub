@@ -1,0 +1,33 @@
+<script>
+  (function () {
+    var zone = document.querySelector("[data-df-suivi]");
+    if (!zone || !document.querySelector("[data-df-en-cours]")) { return; }
+    var depart = null, delai = 2500;
+    function signature(d) {
+      return JSON.stringify([d.generation, d.ressources.map(function (r) { return [r.id, r.libelle, r.en_cours]; })]);
+    }
+    function saisie() {
+      var champs = document.querySelectorAll("[data-df-liste] li, details[open] [data-df-modifie]");
+      return champs.length > 0;
+    }
+    function verifier() {
+      fetch(zone.dataset.dfSuivi, {headers: {"Accept": "application/json"}, credentials: "same-origin"})
+        .then(function (r) { if (!r.ok) { throw new Error(); } return r.json(); })
+        .then(function (d) {
+          var etape = document.querySelector("[data-df-etape]");
+          if (etape && d.message) { etape.textContent = d.message; }
+          var courant = signature(d), actif = d.generation || d.ressources.some(function (r) { return r.en_cours; });
+          if (depart === null) { depart = courant; }
+          if ((courant !== depart || !actif) && !saisie()) { window.location.reload(); return; }
+          delai = Math.min(delai * 1.2, 10000);
+          setTimeout(verifier, delai);
+        })
+        .catch(function () { setTimeout(verifier, 10000); });
+    }
+    document.addEventListener("input", function (e) {
+      var f = e.target.closest(".df-config-form");
+      if (f) { f.setAttribute("data-df-modifie", ""); }
+    });
+    setTimeout(verifier, 1500);
+  })();
+</script>

@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     'profils',
     'detecteur',
     'notifications',
+    "defis",
 ]
 
 MIDDLEWARE = [
@@ -111,6 +112,7 @@ if env("DB_ENGINE", default="oracle") == "sqlite":
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
         }
     }
 else:
@@ -275,6 +277,24 @@ DETECTEUR_REGLES = {
     "echecs": {"fenetre": env.int("DETECTEUR_ECHECS_FENETRE", default=300), "seuil": env.int("DETECTEUR_ECHECS_SEUIL", default=5)},
     "evenement": {"fenetre": env.int("DETECTEUR_AFFLUX_FENETRE", default=60), "seuil": env.int("DETECTEUR_AFFLUX_SEUIL", default=30)},
 }
+DEFIS_ASYNCHRONE = env.bool("DEFIS_ASYNCHRONE", default=True) and sys.argv[1:2] != ["test"]
+DEFIS_STOCKAGE = env("DEFIS_STOCKAGE", default="") or BASE_DIR / "stockage_prive"
+DEFIS_TAILLE_MAX_MO = env.int("DEFIS_TAILLE_MAX_MO", default=20)
+DEFIS_ANTIVIRUS = env("DEFIS_ANTIVIRUS", default="clamscan")
+DEFIS_IA_ACTIVE = env.bool("DEFIS_IA_ACTIVE", default=True) and sys.argv[1:2] != ["test"]
+DEFIS_IA_CLE = env("DEFIS_IA_CLE", default="").strip()
+_DEFIS_GROQ = DEFIS_IA_CLE.startswith("gsk_")
+DEFIS_IA_URL = env("DEFIS_IA_URL", default="") or (
+    "https://api.groq.com/openai/v1" if _DEFIS_GROQ else "https://generativelanguage.googleapis.com/v1beta/openai/"
+)
+DEFIS_IA_MODELE = env("DEFIS_IA_MODELE", default="") or ("openai/gpt-oss-120b" if _DEFIS_GROQ else "gemini-3.5-flash-lite")
+DEFIS_IA_DELAI = env.int("DEFIS_IA_DELAI", default=120)
+DEFIS_IA_CARACTERES = env.int("DEFIS_IA_CARACTERES", default=7000 if _DEFIS_GROQ else 24000)
+DEFIS_IA_LOT = env.int("DEFIS_IA_LOT", default=2 if _DEFIS_GROQ else 4)
+DEFIS_IA_JETONS = env.int("DEFIS_IA_JETONS", default=3500 if _DEFIS_GROQ else 0)
+DEFIS_IA_REFLEXION = env("DEFIS_IA_REFLEXION", default="low" if _DEFIS_GROQ else "")
+DEFIS_IA_CORRECTION = env.bool("DEFIS_IA_CORRECTION", default=True)
+DEFIS_SEUIL_CONFIANCE = env.int("DEFIS_SEUIL_CONFIANCE", default=70)
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY", default="")
 GOOGLE_MAPS_MAP_ID = env("GOOGLE_MAPS_MAP_ID", default="DEMO_MAP_ID")
 

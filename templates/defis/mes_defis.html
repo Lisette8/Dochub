@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load evenements_extras %}
+{% block title %}Mes défis — Événements — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <header class="ev-ph"><div><div class="ev-kick">Mes événements</div><h1>Mes <em>défis</em></h1></div></header>
+  <div class="ev-classeur">
+    {% include "evenements/_onglets.html" with onglet="defis" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        {% for g in groupes %}
+        <section class="ev-carte {{ g.evenement|couleur }}" aria-labelledby="evt-{{ g.evenement.pk }}">
+          <div class="ev-carte-tete">
+            <div class="ev-carte-tete-gauche">{% include "evenements/_ephemeride.html" with date=g.evenement.date_evenement petit=True %}<h2 id="evt-{{ g.evenement.pk }}">{{ g.evenement.titre }}</h2></div>
+            <a class="ev-btn secondaire petit" href="{% url 'defis:evenement' g.evenement.pk %}">Ouvrir</a>
+          </div>
+          <div class="ev-carte-corps">
+            <div class="df-progres"><span class="ev-kick">{{ g.termines }} sur {{ g.total }}</span><span class="df-jauge" aria-hidden="true"><span style="width: {{ g.part }}%"></span></span></div>
+            <ul class="df-liste">{% for l in g.lignes %}{% include "defis/_ligne_defi.html" with court=True %}{% endfor %}</ul>
+          </div>
+        </section>
+        {% empty %}
+        <div class="ev-vide">{% include "partials/icon.html" with name="star" %} Aucun défi pour vos événements.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

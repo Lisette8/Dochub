@@ -1,0 +1,16 @@
+{% load defis_extras %}
+<li class="df-defi sans-case{% if l.conseil %} conseille{% elif l.code == 'termine' or l.code == 'corrige' %} publie{% endif %}">
+  <div class="df-defi-corps">
+    <h3>{{ l.defi.titre }}</h3>
+    <div class="df-meta"><span class="dt-etat {{ l.code|ton_etat }}">{{ l.libelle }}</span>{% if l.conseil %}<span class="dt-etat info">{{ l.conseil }}</span>{% endif %}{% include "defis/_badges_defi.html" with defi=l.defi %}{% if l.defi.tentatives_max > 1 %}<span>{{ l.restantes }} tentative{{ l.restantes|pluralize }} restante{{ l.restantes|pluralize }}</span>{% endif %}</div>
+    {% if not court %}<p class="df-note">{{ l.defi.consigne|truncatechars:200 }}</p>{% endif %}
+  </div>
+  <div class="df-actions">
+    {% if l.tentative and l.tentative.statut == "CORRIGEE" %}<span class="df-minuteur">{{ l.tentative.points|nombre }} / {{ l.tentative.points_max }}</span>{% endif %}
+    {% if l.tentative and not l.en_cours %}<a class="ev-btn secondaire petit" href="{% url 'defis:resultat' l.tentative.pk %}">Résultat</a>{% endif %}
+    {% if l.en_cours %}<a class="ev-btn petit" href="{% url 'defis:repondre' l.tentative.pk %}">Reprendre</a>
+    {% elif l.peut_commencer %}<form method="post" action="{% url 'defis:commencer' l.defi.pk %}">{% csrf_token %}<button type="submit" class="ev-btn petit">{% if l.tentative %}Recommencer{% else %}Commencer{% endif %}</button></form>
+    {% elif l.acces == "attente" %}<span class="ev-tampon m droit">{% if l.debut %}Dès le {{ l.debut|date:"d/m H:i" }}{% else %}À venir{% endif %}</span>
+    {% elif l.acces == "ferme" and not l.tentative %}<span class="ev-tampon m droit">Fermé</span>{% endif %}
+  </div>
+</li>

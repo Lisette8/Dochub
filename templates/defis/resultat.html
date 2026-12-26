@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load defis_extras %}
+{% block title %}Résultat — {{ defi.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'defis:mes_defis' %}">Défis</a> <span aria-hidden="true">›</span>
+    {% if retour_possible %}<a href="{% url 'defis:evenement' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>{% endif %}
+    <span aria-current="page">Résultat</span>
+  </nav>
+  <header class="ev-ph">
+    <div>
+      <div class="ev-kick">{{ defi.get_type_display }} · {{ defi.get_difficulte_display }} · Tentative {{ tentative.numero }}</div>
+      <h1>{{ defi.titre }}</h1>
+    </div>
+    <div class="ev-ph-actions">
+      {% if retour_possible %}<a class="ev-btn secondaire" href="{% url 'defis:evenement' evenement.pk %}">Tous les défis</a>{% endif %}
+      {% if encore %}<form method="post" action="{% url 'defis:commencer' defi.pk %}">{% csrf_token %}<button type="submit" class="ev-btn">{% include "partials/icon.html" with name="rotate" %} Nouvelle tentative · {{ restantes }}</button></form>{% endif %}
+    </div>
+  </header>
+  <section class="ev-carte df-score" aria-label="Score">
+    {% if corrigee %}
+      <strong>{{ tentative.points|nombre }} <small>/ {{ tentative.points_max }}</small></strong>
+      <div class="df-meta"><span class="dt-etat ok">Corrigé</span><span>{{ tentative.taux }} %</span><span>Soumis le {{ tentative.soumise_le|date:"d/m/Y H:i" }}</span></div>
+    {% elif en_correction %}
+      <span class="df-attente" role="status" data-df-correction>Correction en cours</span>
+    {% else %}
+      <div class="df-meta"><span class="dt-etat attention">À vérifier</span><span>Soumis le {{ tentative.soumise_le|date:"d/m/Y H:i" }}</span></div>
+    {% endif %}
+  </section>
+  <section class="ev-carte" aria-labelledby="reponses-titre" dir="{% if defi.langue == 'ar' %}rtl{% else %}ltr{% endif %}">
+    <div class="ev-carte-tete"><h2 id="reponses-titre">Mes réponses</h2></div>
+    {% for l in lignes %}
+    <article class="df-corrige">
+      <div class="df-corrige-tete"><h3>{{ l.question.ordre }}. {{ l.question.enonce }}</h3><span>{% if corrigee %}{{ l.points|nombre }} / {% endif %}{{ l.question.points }} pt{{ l.question.points|pluralize }}</span></div>
+      <div class="df-bloc"><span class="ev-kick">Ma réponse</span>{% if l.reponse|length > 1 %}<ul>{% for t in l.reponse %}<li>{{ t }}</li>{% endfor %}</ul>{% elif l.reponse %}<p>{{ l.reponse.0 }}</p>{% else %}<p>Aucune réponse</p>{% endif %}</div>
+      {% if l.retour %}<div class="df-bloc retour"><span class="ev-kick">Retour{% if l.assistee %} · correction assistée par l'IA{% endif %}</span><p>{{ l.retour }}</p></div>{% endif %}
+      {% if l.solution %}<div class="df-bloc attendu"><span class="ev-kick">Réponse attendue</span>{% if l.solution|length > 1 %}<ul>{% for t in l.solution %}<li>{{ t }}</li>{% endfor %}</ul>{% else %}<p>{{ l.solution.0 }}</p>{% endif %}{% if l.explication %}<p>{{ l.explication }}</p>{% endif %}</div>{% endif %}
+    </article>
+    {% endfor %}
+    {% if corrigee and not encore and defi.explication %}<div class="df-contexte">{{ defi.explication|linebreaks }}</div>{% endif %}
+  </section>
+  {% include "defis/_references.html" %}
+</div>
+<script>
+  if (document.querySelector("[data-df-correction]")) { setTimeout(function () { window.location.reload(); }, 5000); }
+</script>
+{% endblock %}

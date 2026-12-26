@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load defis_extras %}
+{% block title %}Résultats — {{ evenement.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  {% include "defis/_entete_gestion.html" with page="Résultats" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        <section class="ev-kpis" aria-label="Indicateurs">
+          <div class="ev-kpi encre"><span class="ev-kick">Participants</span><strong>{{ stats.commences }}</strong><small>sur {{ stats.inscrits }} inscrit{{ stats.inscrits|pluralize }}</small></div>
+          <div class="ev-kpi bleu"><span class="ev-kick">Soumissions</span><strong>{{ stats.soumissions }}</strong><small>{{ stats.a_verifier }} à vérifier</small></div>
+          <div class="ev-kpi"><span class="ev-kick">Complétion</span><strong>{% if stats.completion is None %}–{% else %}{{ stats.completion }} %{% endif %}</strong><small>des tentatives commencées</small></div>
+          <div class="ev-kpi vert"><span class="ev-kick">Score moyen</span><strong>{% if stats.score_moyen is None %}–{% else %}{{ stats.score_moyen }} %{% endif %}</strong><small>tentatives corrigées</small></div>
+        </section>
+        <section class="ev-carte" aria-labelledby="distribution-titre">
+          <div class="ev-carte-tete"><h2 id="distribution-titre">Répartition des scores</h2></div>
+          {% if stats.score_moyen is None %}<div class="ev-vide">{% include "partials/icon.html" with name="chart" %} Aucun résultat corrigé.</div>
+          {% else %}<ul class="df-distribution">{% for d in stats.distribution %}<li><span>{{ d.libelle }}</span><span class="df-jauge" aria-hidden="true"><span style="width: {{ d.part }}%"></span></span><b>{{ d.nombre }}</b></li>{% endfor %}</ul>{% endif %}
+        </section>
+        <section class="ev-carte" aria-labelledby="difficiles-titre">
+          <div class="ev-carte-tete"><h2 id="difficiles-titre">Questions les plus difficiles</h2></div>
+          {% if stats.difficiles %}
+          <div class="ev-tableau-wrap"><table class="ev-tableau"><thead><tr><th scope="col">Question</th><th scope="col">Défi</th><th scope="col" class="droite">Réponses</th><th scope="col" class="droite">Réussite</th></tr></thead>
+            <tbody>{% for d in stats.difficiles %}<tr><td>{{ d.question.enonce|truncatechars:110 }}</td><td><a href="{% url 'defis:defi_apercu' d.question.defi_id %}">{{ d.question.defi.titre|truncatechars:50 }}</a></td><td class="droite">{{ d.reponses }}</td><td class="droite">{{ d.reussite }} %</td></tr>{% endfor %}</tbody></table></div>
+          {% else %}<div class="ev-vide">{% include "partials/icon.html" with name="check" %} Aucune question en difficulté.</div>{% endif %}
+        </section>
+        {% if config.classement %}
+        <section class="ev-carte" aria-labelledby="classement-titre">
+          <div class="ev-carte-tete"><h2 id="classement-titre">Classement</h2><a class="ev-btn secondaire petit" href="{% url 'defis:classement' evenement.pk %}">Ouvrir</a></div>
+          {% if classement %}{% include "defis/_classement.html" with lignes=classement avec_temps=config.classement_temps %}{% else %}<div class="ev-vide">{% include "partials/icon.html" with name="chart" %} Aucun résultat pour le moment.</div>{% endif %}
+        </section>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

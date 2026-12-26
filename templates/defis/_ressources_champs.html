@@ -1,0 +1,134 @@
+<div class="df-ajout" data-df-ajout data-taille-max="{{ taille_max_ressource }}">
+  {% if erreurs_ressources %}
+    <div class="ev-alerte annule" role="alert" id="df-erreurs">
+      {% include "partials/icon.html" with name="alert" %}
+      <div>{% for e in erreurs_ressources %}<div>{{ e }}</div>{% endfor %}</div>
+    </div>
+  {% endif %}
+  <label class="df-depot">
+    {% include "partials/icon.html" with name="file" %}
+    <span><strong>Choisir des fichiers</strong><small>PDF · DOC · DOCX · PPT · PPTX · TXT — {{ taille_max_ressource }} Mo max.</small></span>
+    <input type="file" name="ressource_fichier" multiple accept="{{ accept_ressource }}">
+  </label>
+  <div class="df-lien">
+    <div class="ev-champ">
+      <label for="df-url">Lien</label>
+      <input type="url" id="df-url" name="ressource_lien" maxlength="1000" autocomplete="off" placeholder="https://">
+    </div>
+    <button type="button" class="ev-btn secondaire" data-df-ajouter-lien>{% include "partials/icon.html" with name="plus" %} Ajouter le lien</button>
+  </div>
+  <ul class="df-choisies" data-df-liste aria-live="polite" aria-label="Ressources sélectionnées">{% for r in ressources_attente %}<li class="df-choisie">
+      <div class="df-choisie-tete">
+        {% include "defis/_icone_ressource.html" with type=r.type %}
+        <span><strong>{{ r.titre }}</strong><small>{{ r.get_type_display }}{% if r.nom_original %} · {{ r.nom_original }}{% endif %}</small></span>
+        <input type="hidden" name="ressource_attente" value="{{ r.pk }}">
+        <button type="button" class="ev-btn icone petit" data-df-retirer aria-label="Retirer « {{ r.titre }} »">{% include "partials/icon.html" with name="x" %}</button>
+      </div>
+    </li>{% endfor %}</ul>
+  <template data-df-modele="fichier">
+    <li class="df-choisie">
+      <div class="df-choisie-tete">
+        {% include "partials/icon.html" with name="file" %}
+        <span><strong data-nom></strong><small data-info></small></span>
+        <button type="button" class="ev-btn icone petit" data-df-retirer aria-label="Retirer">{% include "partials/icon.html" with name="x" %}</button>
+      </div>
+      <div class="df-choisie-champs">
+        <label>Titre<input type="text" name="ressource_fichier_titre" maxlength="200"></label>
+        <label>Description<input type="text" name="ressource_fichier_description" maxlength="2000"></label>
+      </div>
+    </li>
+  </template>
+  <template data-df-modele="lien">
+    <li class="df-choisie">
+      <div class="df-choisie-tete">
+        {% include "partials/icon.html" with name="link" %}
+        <span><strong data-nom></strong><small data-info></small></span>
+        <input type="hidden" name="ressource_lien">
+        <button type="button" class="ev-btn icone petit" data-df-retirer aria-label="Retirer">{% include "partials/icon.html" with name="x" %}</button>
+      </div>
+      <div class="df-choisie-champs">
+        <label>Type<select name="ressource_lien_type"><option value="">Automatique</option>{% for code, libelle in types_ressource %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</select></label>
+        <label>Titre<input type="text" name="ressource_lien_titre" maxlength="200"></label>
+        <label>Description<input type="text" name="ressource_lien_description" maxlength="2000"></label>
+      </div>
+    </li>
+  </template>
+</div>
+<script>
+  (function () {
+    document.querySelectorAll("[data-df-ajout]").forEach(function (zone) {
+      var champ = zone.querySelector("input[type=file]"), depot = zone.querySelector(".df-depot");
+      var url = zone.querySelector("#df-url"), liste = zone.querySelector("[data-df-liste]"), formulaire = zone.closest("form");
+      var formats = champ.accept.split(",").filter(function (f) { return f.charAt(0) === "."; });
+      var max = parseInt(zone.dataset.tailleMax, 10) * 1024 * 1024;
+      var fichiers = [];
+      url.removeAttribute("name");
+
+      function synchroniser() {
+        var transfert = new DataTransfer();
+        fichiers.forEach(function (f) { transfert.items.add(f.fichier); });
+        champ.files = transfert.files;
+      }
+
+      function modele(nom) {
+        return zone.querySelector('[data-df-modele="' + nom + '"]').content.firstElementChild.cloneNode(true);
+      }
+
+      function poids(octets) {
+        return octets < 1048576 ? Math.max(1, Math.round(octets / 1024)) + " Ko" : (octets / 1048576).toFixed(1).replace(".", ",") + " Mo";
+      }
+
+      function ajouter(nouveaux) {
+        Array.prototype.forEach.call(nouveaux, function (fichier) {
+          var ligne = modele("fichier"), point = fichier.name.lastIndexOf(".");
+          var refus = formats.indexOf(fichier.name.slice(point).toLowerCase()) < 0 ? "Format refusé" : fichier.size > max ? "Fichier trop lourd" : fichier.size ? "" : "Fichier vide";
+          ligne.querySelector("[data-nom]").textContent = fichier.name;
+          ligne.querySelector("[data-info]").textContent = refus || poids(fichier.size);
+          if (refus) {
+            ligne.classList.add("refusee");
+            ligne.querySelector(".df-choisie-champs").remove();
+          } else {
+            fichiers.push({fichier: fichier, ligne: ligne});
+          }
+          liste.appendChild(ligne);
+        });
+        fichiers.sort(function (a, b) { return a.ligne.compareDocumentPosition(b.ligne) & 4 ? -1 : 1; });
+        synchroniser();
+      }
+
+      function ajouterLien() {
+        var valeur = url.value.trim();
+        if (!valeur) { return true; }
+        if (!/^https?:\/\//i.test(valeur)) { valeur = "https://" + valeur; }
+        try { new URL(valeur); } catch (e) { url.setCustomValidity("Lien incorrect."); url.reportValidity(); return false; }
+        var ligne = modele("lien");
+        ligne.querySelector("[data-nom]").textContent = valeur;
+        ligne.querySelector("[name=ressource_lien]").value = valeur;
+        liste.appendChild(ligne);
+        url.value = "";
+        return true;
+      }
+
+      champ.addEventListener("change", function () { ajouter(champ.files); });
+      ["dragover", "dragleave", "drop"].forEach(function (nom) {
+        depot.addEventListener(nom, function (e) {
+          e.preventDefault();
+          depot.classList.toggle("survol", nom === "dragover");
+          if (nom === "drop") { ajouter(e.dataTransfer.files); }
+        });
+      });
+      url.addEventListener("input", function () { url.setCustomValidity(""); });
+      url.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); ajouterLien(); } });
+      zone.querySelector("[data-df-ajouter-lien]").addEventListener("click", ajouterLien);
+      liste.addEventListener("click", function (e) {
+        var bouton = e.target.closest("[data-df-retirer]");
+        if (!bouton) { return; }
+        var ligne = bouton.closest("li");
+        fichiers = fichiers.filter(function (f) { return f.ligne !== ligne; });
+        ligne.remove();
+        synchroniser();
+      });
+      formulaire.addEventListener("submit", function (e) { if (!ajouterLien()) { e.preventDefault(); } }, true);
+    });
+  })();
+</script>

@@ -1,0 +1,21 @@
+{% load evenements_extras %}
+<nav class="ev-fil" aria-label="Fil d'Ariane">
+  <a href="{% url 'evenements:gestion' %}">Gestion</a> <span aria-hidden="true">›</span>
+  <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
+  {% if page %}<a href="{% url 'defis:studio' evenement.pk %}">AI Challenge Studio</a> <span aria-hidden="true">›</span>
+  <span aria-current="page">{{ page }}</span>{% else %}<span aria-current="page">AI Challenge Studio</span>{% endif %}
+</nav>
+<header class="ev-ph ev-ph-evt {{ evenement|couleur }}">
+  <div class="ev-ph-evt-gauche">
+    {% include "evenements/_ephemeride.html" with date=evenement.date_evenement %}
+    <div>
+      <div class="ev-cat"><span class="ev-point" aria-hidden="true"></span>{{ evenement.categorie_libelle }} · <span class="ev-etape-texte">{{ evenement|cycle_libelle }}</span></div>
+      <h1>AI Challenge <em>Studio</em></h1>
+      <p class="ev-ph-sous">{{ evenement.titre }}</p>
+    </div>
+  </div>
+  <div class="ev-ph-actions">
+    <a class="ev-btn secondaire" href="{% url 'evenements:detail' evenement.pk %}">{% include "partials/icon.html" with name="eye" %} Voir la fiche</a>
+    {% if onglet != "ressources" %}<a class="ev-btn" href="{% url 'defis:ressources' evenement.pk %}#ajouter">{% include "partials/icon.html" with name="plus" %} Ajouter des ressources</a>{% endif %}
+  </div>
+</header>

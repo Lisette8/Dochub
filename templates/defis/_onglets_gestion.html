@@ -1,0 +1,6 @@
+<nav class="ev-onglets" aria-label="Gestion des défis">
+  <a href="{% url 'defis:studio' evenement.pk %}"{% if onglet == 'studio' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="sparkle" %}Défis{% if nb_defis %}<span class="ev-onglet-nb">{{ nb_defis }}</span>{% endif %}</a>
+  <a href="{% url 'defis:ressources' evenement.pk %}"{% if onglet == 'ressources' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="file" %}Ressources{% if nb_ressources %}<span class="ev-onglet-nb">{{ nb_ressources }}</span>{% endif %}</a>
+  <a href="{% url 'defis:verifications' evenement.pk %}"{% if onglet == 'verifications' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="edit" %}À vérifier{% if nb_verifications %}<span class="ev-onglet-nb">{{ nb_verifications }}</span>{% endif %}</a>
+  <a href="{% url 'defis:resultats' evenement.pk %}"{% if onglet == 'resultats' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="chart" %}Résultats</a>
+</nav>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load evenements_extras %}
+{% load evenements_extras defis_extras %}
 {% block title %}{{ evenement.titre }} — Événements — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% endblock %}
 {% block nav_evenements %}active{% endblock %}
@@ -55,6 +55,7 @@
         <div class="ev-affiche-actions">
           <a class="ev-btn clair petit" href="{% url 'evenements:participants' evenement.pk %}">{% include "partials/icon.html" with name="users" %} Participants</a>
           <a class="ev-btn clair petit" href="{% url 'evenements:modifier' evenement.pk %}">{% include "partials/icon.html" with name="edit" %} Modifier</a>
+          {% if evenement|gerable:user %}<a class="ev-btn clair petit" href="{% url 'defis:ressources' evenement.pk %}#ajouter">{% include "partials/icon.html" with name="plus" %} Ajouter des ressources</a>{% endif %}
         </div>
       {% endif %}
     </div>
@@ -231,6 +232,8 @@
       </section>
 
       {% include "detecteur/_question.html" %}
+
+      {% defis_fiche evenement user %}
 
       {% if evenement.date_evenement and evenement.est_publie and not evenement.est_termine %}
         <section class="ev-carte ev-carte-mini" aria-labelledby="agenda-titre">

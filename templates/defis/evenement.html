@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load evenements_extras %}
+{% block title %}Défis — {{ evenement.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'defis:mes_defis' %}">Défis</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'evenements:detail' evenement.pk %}">{{ evenement.titre|truncatechars:60 }}</a> <span aria-hidden="true">›</span>
+    <span aria-current="page">Défis</span>
+  </nav>
+  <header class="ev-ph ev-ph-evt {{ evenement|couleur }}">
+    <div class="ev-ph-evt-gauche">
+      {% include "evenements/_ephemeride.html" with date=evenement.date_evenement %}
+      <div><div class="ev-kick">{{ evenement.categorie_libelle }}</div><h1>Défis de <em>l'événement</em></h1><p class="ev-ph-sous">{{ evenement.titre }}</p></div>
+    </div>
+    <div class="ev-ph-actions">{% if classement %}<a class="ev-btn secondaire" href="{% url 'defis:classement' evenement.pk %}">{% include "partials/icon.html" with name="chart" %} Classement</a>{% endif %}</div>
+  </header>
+  {% if lignes %}<ul class="df-liste">{% for l in lignes %}{% include "defis/_ligne_defi.html" %}{% endfor %}</ul>
+  {% else %}<div class="ev-vide">{% include "partials/icon.html" with name="star" %} Aucun défi publié.</div>{% endif %}
+  {% if pseudo_actif %}
+  <section class="ev-carte" aria-labelledby="pseudo-titre">
+    <div class="ev-carte-tete"><h2 id="pseudo-titre">Mon pseudonyme</h2></div>
+    <form method="post" action="{% url 'defis:pseudonyme' evenement.pk %}" class="df-lien">
+      {% csrf_token %}
+      <div class="ev-champ"><label for="pseudonyme">Nom affiché dans le classement</label><input type="text" id="pseudonyme" name="pseudonyme" minlength="3" maxlength="40" required autocomplete="off" value="{{ profil.pseudonyme }}"></div>
+      <button type="submit" class="ev-btn secondaire">Enregistrer</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

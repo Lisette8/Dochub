@@ -44,6 +44,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
+from defis.creation import CreationDefis
 from detecteur import service as detecteur
 from detecteur.models import AnalyseInscription, EvaluationParticipant, TentativeInscription
 from users.permissions import admin_required
@@ -874,13 +875,17 @@ def _statut_demande(request, evenement):
 def creer(request):
     """Création d'un événement depuis l'interface DocHub (EV-01)."""
     form = EvenementForm(request.POST or None, request.FILES or None, utilisateur=request.user)
+    defis = CreationDefis(request)
     if request.method == "POST":
         form.instance.statut = _statut_demande(request, form.instance)
-        if form.is_valid():
+        if not (form.is_valid() and defis.est_valide()):
+            defis.conserver()
+        else:
             evenement = form.save(commit=False)
             evenement.cree_par = request.user
             evenement.save()
             form.save_m2m()
+            defis.appliquer(evenement)
             services.notifier_collaboration(evenement, evenement.co_organisateurs.all(), request.user)
             geocodage.completer_position(evenement)
             semantique.indexer_en_arriere_plan(evenement.pk)
@@ -899,6 +904,7 @@ def creer(request):
         "carte_centre": settings.EVENEMENTS_CARTE_CENTRE,
         "visio_api": visio.plateformes_configurees(),
         **_contexte_creneaux(),
+        **defis.contexte(),
     })
 
 

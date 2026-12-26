@@ -1,0 +1,11 @@
+<div class="card">
+  <h2>Mon compte</h2>
+  <p class="sub">Informations de connexion</p>
+  <dl class="info-list">
+    <div><dt>Nom</dt><dd>{{ user.get_full_name }}</dd></div>
+    <div><dt>E-mail</dt><dd>{{ user.email }}</dd></div>
+    <div><dt>Rôle</dt><dd>{% include "users/_badges.html" with compte=user badge="role" %}</dd></div>
+    <div><dt>Statut</dt><dd>{% include "users/_badges.html" with compte=user badge="statut" %}</dd></div>
+    <div><dt>Membre depuis</dt><dd>{{ user.date_joined|date:"d/m/Y" }}</dd></div>
+  </dl>
+</div>

@@ -7,6 +7,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("documents/", include("DocumentApp.urls")),
     path("evenements/revue/", include("detecteur.urls")),
+    path("evenements/defis/", include("defis.urls")),
     path("notifications/", include("notifications.urls")),
     path("evenements/", include("evenements.urls")),
     path("support/", include("support.urls")),

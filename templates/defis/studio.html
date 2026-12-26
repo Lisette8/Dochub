@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% load defis_extras %}
+{% block title %}AI Challenge Studio — {{ evenement.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page ev-form">
+  {% include "defis/_entete_gestion.html" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        {% if not conseille and not brouillons and not publies %}
+          <div class="ev-alerte warn" role="status">{% include "partials/icon.html" with name="info" %}<div><strong>Défis non recommandés</strong> — {{ raison }}</div></div>
+        {% endif %}
+        {% if not ia_configuree %}
+          <div class="ev-alerte annule" role="status">{% include "partials/icon.html" with name="alert" %}<div><strong>Service d'IA non configuré</strong> — la clé DEFIS_IA_CLE est absente du fichier .env.</div></div>
+        {% endif %}
+
+        <section class="ev-carte df-generation" aria-labelledby="generation-titre" data-df-suivi="{% url 'defis:etat' evenement.pk %}">
+          <div>
+            <h2 id="generation-titre">Génération</h2>
+            <div class="df-meta">
+              <span class="dt-etat {% if config.active %}ok{% else %}neutre{% endif %}">{% if config.active %}Défis activés{% else %}Défis désactivés{% endif %}</span>
+              <span>{{ exploitables }} ressource{{ exploitables|pluralize }} exploitable{{ exploitables|pluralize }} sur {{ nb_ressources }}</span>
+              {% if not exploitables and suffisant %}<span class="dt-etat attention">Description seule · confiance limitée</span>{% endif %}
+              {% if not suffisant %}<span class="dt-etat alerte">Contenu insuffisant</span>{% endif %}
+              {% if en_analyse %}<span class="dt-etat info" data-df-en-cours>{{ en_analyse }} analyse{{ en_analyse|pluralize }} en cours</span>{% endif %}
+            </div>
+            {% if config.en_generation %}<p><span class="df-attente" data-df-en-cours role="status">Génération en cours<span data-df-etape>{{ config.generation_message }}</span></span></p>
+            {% elif config.generation_interrompue %}<p><span class="dt-etat alerte">Génération interrompue</span></p>
+            {% elif config.generation == "NON_ADAPTE" %}<p><span class="dt-etat attention">Défis non recommandés</span> {{ config.generation_message }}</p>
+            {% elif config.generation == "ECHEC" %}<p><span class="dt-etat alerte">Échec</span> {{ config.generation_message }}</p>
+            {% elif config.generation == "TERMINEE" %}<p><span class="dt-etat ok">Terminé</span> {{ config.generation_message }}</p>{% endif %}
+          </div>
+          {% if not config.en_generation and config.active %}
+          <div class="df-actions">
+            {% if brouillons %}
+            <form method="post" action="{% url 'defis:generer' evenement.pk %}" data-confirm="Les brouillons actuels seront remplacés. Les défis publiés ne changent pas." data-confirm-titre="Tout régénérer ?" data-confirm-ok="Tout régénérer">{% csrf_token %}<input type="hidden" name="remplacer" value="1"><input type="hidden" name="force" value="1"><button type="submit" class="ev-btn secondaire"{% if not ia_configuree or not suffisant or en_analyse %} disabled{% endif %}>{% include "partials/icon.html" with name="rotate" %} Tout régénérer</button></form>
+            {% endif %}
+            <form method="post" action="{% url 'defis:generer' evenement.pk %}">{% csrf_token %}{% if config.generation == "NON_ADAPTE" %}<input type="hidden" name="force" value="1">{% endif %}<button type="submit" class="ev-btn"{% if not ia_configuree or not suffisant or en_analyse %} disabled{% endif %}>{% include "partials/icon.html" with name="sparkle" %} {% if config.generation == "NON_ADAPTE" %}Générer quand même{% else %}Générer les challenges avec l'IA{% endif %}</button></form>
+          </div>
+          {% endif %}
+        </section>
+
+        <details class="ev-carte df-config"{% if ouvrir_configuration %} open{% endif %}>
+          <summary><h2>Configuration</h2><span class="df-meta">{{ config.nombre }} défi{{ config.nombre|pluralize }} · {{ config.get_difficulte_display }} · {{ config.get_langue_display }} · {{ config.get_moment_display }}</span>{% include "partials/icon.html" with name="chevron-right" %}</summary>
+          <form method="post" action="{% url 'defis:configurer' evenement.pk %}" class="df-config-form">
+            {% csrf_token %}
+            <label class="ev-interrupteur" for="{{ form.active.id_for_label }}">{{ form.active }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> {{ form.active.label }}</label>
+            <div class="ev-champ{% if form.types.errors %} has-error{% endif %}">
+              <span class="ev-libelle">{{ form.types.label }}</span>
+              <div class="df-puces">{{ form.types }}</div>
+              {% for e in form.types.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="df-champs">
+              {% for champ in form %}{% if champ.name == "nombre" or champ.name == "difficulte" or champ.name == "langue" or champ.name == "duree" or champ.name == "tentatives_max" or champ.name == "public_cible" %}
+              <div class="ev-champ{% if champ.name == 'public_cible' %} demi{% endif %}{% if champ.errors %} has-error{% endif %}"><label for="{{ champ.id_for_label }}">{{ champ.label }}</label>{{ champ }}{% for e in champ.errors %}<div class="field-error">{{ e }}</div>{% endfor %}</div>
+              {% endif %}{% endfor %}
+              <div class="ev-champ large{% if form.objectifs.errors %} has-error{% endif %}"><label for="{{ form.objectifs.id_for_label }}">{{ form.objectifs.label }}</label>{{ form.objectifs }}{% for e in form.objectifs.errors %}<div class="field-error">{{ e }}</div>{% endfor %}</div>
+              <div class="ev-champ large"><span class="ev-libelle">{{ form.moment.label }}</span><div class="df-puces">{{ form.moment }}</div></div>
+            </div>
+            <div class="df-interrupteurs">
+              {% for champ in form %}{% if champ.name == "duree_limitee" or champ.name == "adaptation" or champ.name == "classement" or champ.name == "classement_temps" %}
+              <label class="ev-interrupteur" for="{{ champ.id_for_label }}">{{ champ }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> {{ champ.label }}</label>
+              {% endif %}{% endfor %}
+            </div>
+            <div class="df-champs"><div class="ev-champ demi"><label for="{{ form.classement_visibilite.id_for_label }}">{{ form.classement_visibilite.label }}</label>{{ form.classement_visibilite }}</div></div>
+            <div class="df-actions">
+              <button type="submit" class="ev-btn secondaire">{% include "partials/icon.html" with name="check" %} Enregistrer</button>
+              {% if not config.en_generation and ia_configuree and suffisant and not en_analyse %}<button type="submit" name="suite" value="generer" class="ev-btn">{% include "partials/icon.html" with name="sparkle" %} Enregistrer et générer</button>{% endif %}
+            </div>
+          </form>
+        </details>
+
+        <section class="ev-carte" aria-labelledby="brouillons-titre">
+          <div class="ev-carte-tete"><h2 id="brouillons-titre">Brouillons</h2><span class="ev-kick">{{ brouillons|length }} à relire</span></div>
+          {% if brouillons %}
+          <form method="post" action="{% url 'defis:publier' evenement.pk %}" id="df-publier" class="df-barre df-barre-publier">
+            {% csrf_token %}
+            <label><input type="checkbox" data-df-tout> Tout sélectionner</label>
+            <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="send" %} Publier les challenges sélectionnés</button>
+          </form>
+          <ul class="df-liste">
+            {% for defi in brouillons %}
+            <li class="df-defi">
+              <input type="checkbox" name="defi" value="{{ defi.pk }}" form="df-publier" aria-label="Sélectionner « {{ defi.titre }} »">
+              <div class="df-defi-corps">
+                <h3><a href="{% url 'defis:defi_apercu' defi.pk %}">{{ defi.titre }}</a></h3>
+                <div class="df-meta"><span class="dt-etat neutre">Brouillon</span><span class="dt-etat {% if defi.confiance >= 75 %}ok{% elif defi.confiance >= 45 %}attention{% else %}alerte{% endif %}">Confiance {{ defi.niveau_confiance }}</span>{% if defi.description_seule %}<span class="dt-etat attention">Description seule</span>{% endif %}{% include "defis/_badges_defi.html" with gestion=True %}</div>
+                <p class="df-note">{{ defi.consigne|truncatechars:180 }}</p>
+              </div>
+              <div class="df-actions">
+                <a class="ev-btn secondaire petit" href="{% url 'defis:defi_apercu' defi.pk %}">Aperçu</a>
+                <a class="ev-btn secondaire petit" href="{% url 'defis:defi_modifier' defi.pk %}">Modifier</a>
+                <details class="ev-deplier">
+                  <summary class="ev-btn icone petit" aria-label="Plus d'actions pour « {{ defi.titre }} »"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
+                  <div class="ev-deplier-panneau">
+                    {% if ia_configuree and not config.en_generation %}{% include "defis/_bouton_action.html" with action="regenerer" libelle="Régénérer" confirmer="Le contenu actuel de ce brouillon sera remplacé." %}{% endif %}
+                    {% include "defis/_bouton_action.html" with action="dupliquer" libelle="Dupliquer" %}
+                    {% include "defis/_bouton_action.html" with action="refuser" libelle="Refuser" %}
+                    {% include "defis/_bouton_action.html" with action="supprimer" libelle="Supprimer" classe="rouge" confirmer="Ce brouillon sera définitivement supprimé." %}
+                  </div>
+                </details>
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}<div class="ev-vide">{% include "partials/icon.html" with name="edit" %} Aucun brouillon.</div>{% endif %}
+        </section>
+
+        <section class="ev-carte" aria-labelledby="publies-titre">
+          <div class="ev-carte-tete"><h2 id="publies-titre">Publiés</h2><span class="ev-kick">{{ publies|length }} défi{{ publies|length|pluralize }}</span></div>
+          {% if publies %}
+          <ul class="df-liste">
+            {% for defi in publies %}
+            <li class="df-defi sans-case {{ defi.statut|lower }}">
+              <div class="df-defi-corps">
+                <h3><a href="{% url 'defis:defi_apercu' defi.pk %}">{{ defi.titre }}</a></h3>
+                <div class="df-meta"><span class="dt-etat {% if defi.est_publie %}ok{% else %}neutre{% endif %}">{{ defi.get_statut_display }}</span>{% if defi.publie_le %}<span>Publié le {{ defi.publie_le|date:"d/m/Y H:i" }}</span>{% endif %}{% include "defis/_badges_defi.html" with gestion=True %}</div>
+              </div>
+              <div class="df-actions">
+                {% if defi.est_publie %}{% include "defis/_bouton_action.html" with action="desactiver" libelle="Désactiver" confirmer="Les participants ne pourront plus y accéder. Leurs résultats sont conservés." %}
+                {% else %}{% include "defis/_bouton_action.html" with action="reactiver" libelle="Réactiver" %}{% include "defis/_bouton_action.html" with action="archiver" libelle="Archiver" %}{% endif %}
+                {% include "defis/_bouton_action.html" with action="version" libelle="Nouvelle version" %}
+                {% include "defis/_bouton_action.html" with action="dupliquer" libelle="Dupliquer" %}
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}<div class="ev-vide">{% include "partials/icon.html" with name="send" %} Aucun défi publié.</div>{% endif %}
+        </section>
+
+        {% if refuses or archives %}
+        <section class="ev-carte">
+          <details class="df-repli">
+            <summary>Refusés et archivés · {{ nb_ranges }}</summary>
+            <ul class="df-liste">
+              {% for defi in refuses %}
+              <li class="df-defi sans-case refuse"><div class="df-defi-corps"><h3><a href="{% url 'defis:defi_apercu' defi.pk %}">{{ defi.titre }}</a></h3><div class="df-meta"><span class="dt-etat neutre">Refusé</span>{% include "defis/_badges_defi.html" with gestion=True %}</div></div>
+                <div class="df-actions">{% include "defis/_bouton_action.html" with action="reprendre" libelle="Reprendre" %}{% include "defis/_bouton_action.html" with action="supprimer" libelle="Supprimer" classe="rouge" confirmer="Ce défi sera définitivement supprimé." %}</div></li>
+              {% endfor %}
+              {% for defi in archives %}
+              <li class="df-defi sans-case archive"><div class="df-defi-corps"><h3><a href="{% url 'defis:defi_apercu' defi.pk %}">{{ defi.titre }}</a></h3><div class="df-meta"><span class="dt-etat neutre">Archivé</span>{% include "defis/_badges_defi.html" with gestion=True %}</div></div>
+                <div class="df-actions">{% include "defis/_bouton_action.html" with action="dupliquer" libelle="Dupliquer" %}</div></li>
+              {% endfor %}
+            </ul>
+          </details>
+        </section>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  (function () {
+    var tout = document.querySelector("[data-df-tout]");
+    if (!tout) { return; }
+    var cases = document.querySelectorAll('input[name="defi"][form="df-publier"]');
+    tout.addEventListener("change", function () { cases.forEach(function (c) { c.checked = tout.checked; }); });
+    cases.forEach(function (c) { c.addEventListener("change", function () { tout.checked = Array.prototype.every.call(cases, function (x) { return x.checked; }); }); });
+  })();
+</script>
+{% include "defis/_suivi.html" %}
+{% endblock %}

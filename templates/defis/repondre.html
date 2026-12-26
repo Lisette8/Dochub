@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}{{ defi.titre }} — Défis — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  <nav class="ev-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'defis:mes_defis' %}">Défis</a> <span aria-hidden="true">›</span>
+    <a href="{% url 'defis:evenement' evenement.pk %}">{{ evenement.titre|truncatechars:50 }}</a> <span aria-hidden="true">›</span>
+    <span aria-current="page">{{ defi.titre|truncatechars:60 }}</span>
+  </nav>
+  <header class="ev-ph">
+    <div>
+      <div class="ev-kick">{{ defi.get_type_display }} · {{ defi.get_difficulte_display }}{% if defi.tentatives_max > 1 %} · Tentative {{ tentative.numero }} sur {{ defi.tentatives_max }}{% endif %}</div>
+      <h1>{{ defi.titre }}</h1>
+    </div>
+    {% if restant is not None %}<div class="ev-ph-actions"><span class="df-minuteur" role="timer" data-df-restant="{{ restant }}">{% include "partials/icon.html" with name="clock" %}<span></span></span></div>{% endif %}
+  </header>
+  <section class="ev-carte" dir="{% if defi.langue == 'ar' %}rtl{% else %}ltr{% endif %}" lang="{{ defi.langue }}">
+    <form method="post" action="{% url 'defis:soumettre' tentative.pk %}" class="ev-carte-corps df-suite" id="df-reponses" data-enregistrer="{% url 'defis:enregistrer' tentative.pk %}">
+      {% csrf_token %}
+      <div>{{ defi.consigne|linebreaks }}</div>
+      {% if defi.contexte %}<div class="df-contexte">{{ defi.contexte|linebreaks }}</div>{% endif %}
+      <div class="df-progres" data-df-progres hidden><span class="ev-kick" data-df-position></span><span class="df-jauge" aria-hidden="true"><span style="width: 0"></span></span></div>
+      {% for vue in questions %}{% include "defis/_question.html" %}{% endfor %}
+      <div class="df-pied">
+        <span class="df-sauvegarde" role="status" data-df-sauvegarde></span>
+        <div>
+          <button type="button" class="ev-btn secondaire" data-df-precedent hidden>Précédent</button>
+          <button type="button" class="ev-btn" data-df-suivant hidden>Suivant</button>
+          <button type="submit" class="ev-btn" data-df-soumettre>{% include "partials/icon.html" with name="send" %} Soumettre</button>
+        </div>
+      </div>
+    </form>
+  </section>
+</div>
+<script>
+  (function () {
+    var form = document.getElementById("df-reponses"), etapes = form.querySelectorAll("[data-df-question]");
+    var precedent = form.querySelector("[data-df-precedent]"), suivant = form.querySelector("[data-df-suivant]"), envoyer = form.querySelector("[data-df-soumettre]");
+    var progres = form.querySelector("[data-df-progres]"), etat = form.querySelector("[data-df-sauvegarde]");
+    var position = 0, attente = null, modifie = false, envoi = false, file = Promise.resolve();
+
+    function afficher(focus) {
+      etapes.forEach(function (e, i) { e.hidden = i !== position; });
+      precedent.hidden = position === 0;
+      suivant.hidden = position === etapes.length - 1;
+      envoyer.hidden = position !== etapes.length - 1;
+      form.querySelector("[data-df-position]").textContent = "Étape " + (position + 1) + " sur " + etapes.length;
+      progres.querySelector(".df-jauge > span").style.width = Math.round((position + 1) * 100 / etapes.length) + "%";
+      if (focus) {
+        var champ = etapes[position].querySelector("input:not([type=hidden]), select, textarea, button");
+        if (champ) { champ.focus({preventScroll: true}); }
+        progres.scrollIntoView({block: "nearest"});
+      }
+    }
+
+    function signaler(texte, erreur) {
+      etat.textContent = texte;
+      etat.classList.toggle("erreur", !!erreur);
+    }
+
+    function enregistrer() {
+      clearTimeout(attente);
+      if (!modifie || envoi) { return; }
+      modifie = false;
+      signaler("Enregistrement…");
+      file = file.then(function () {
+        return fetch(form.dataset.enregistrer, {method: "POST", body: new FormData(form), credentials: "same-origin"}).then(function (r) {
+          if (r.status === 409) { window.location.reload(); return; }
+          if (!r.ok) { throw new Error(); }
+          signaler("Réponses enregistrées");
+        }).catch(function () {
+          modifie = true;
+          signaler("Non enregistré, nouvel essai", true);
+          clearTimeout(attente);
+          attente = setTimeout(enregistrer, 5000);
+        });
+      });
+    }
+
+    function changer() {
+      modifie = true;
+      clearTimeout(attente);
+      attente = setTimeout(enregistrer, 900);
+    }
+
+    if (etapes.length > 1) { progres.hidden = false; afficher(false); }
+    precedent.addEventListener("click", function () { position -= 1; afficher(true); enregistrer(); });
+    suivant.addEventListener("click", function () { position += 1; afficher(true); enregistrer(); });
+    form.addEventListener("input", changer);
+    form.addEventListener("change", changer);
+    form.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && e.target.matches("input:not([type=hidden])") && position < etapes.length - 1) { e.preventDefault(); suivant.click(); }
+    });
+    form.addEventListener("click", function (e) {
+      var bouton = e.target.closest("[data-df-pas]");
+      if (!bouton) { return; }
+      var ligne = bouton.closest("li"), liste = ligne.parentNode;
+      if (bouton.dataset.dfPas === "-1" && ligne.previousElementSibling) { liste.insertBefore(ligne, ligne.previousElementSibling); }
+      if (bouton.dataset.dfPas === "1" && ligne.nextElementSibling) { liste.insertBefore(ligne.nextElementSibling, ligne); }
+      liste.querySelectorAll("input[type=hidden]").forEach(function (c, i) { c.value = i + 1; });
+      bouton.focus();
+      changer();
+    });
+    form.addEventListener("submit", function (e) {
+      if (envoi) { e.preventDefault(); return; }
+      envoi = true;
+      clearTimeout(attente);
+    });
+    window.addEventListener("pagehide", function () {
+      if (modifie && !envoi) { navigator.sendBeacon(form.dataset.enregistrer, new FormData(form)); }
+    });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) { window.location.reload(); } });
+
+    var minuteur = document.querySelector("[data-df-restant]");
+    if (minuteur) {
+      var fin = Date.now() + parseInt(minuteur.dataset.dfRestant, 10) * 1000, texte = minuteur.querySelector("span");
+      var tic = function () {
+        var s = Math.max(0, Math.round((fin - Date.now()) / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+        texte.textContent = (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+        minuteur.classList.toggle("urgent", s <= 60);
+        if (s === 0 && !envoi) { form.requestSubmit(); return; }
+        setTimeout(tic, 1000);
+      };
+      tic();
+    }
+  })();
+</script>
+{% endblock %}

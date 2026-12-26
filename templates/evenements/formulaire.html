@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load evenements_extras static %}
 {% block title %}{% if evenement %}Modifier l'événement{% else %}Nouvel événement{% endif %} — Insight Hub{% endblock %}
-{% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% if not evenement %}{% include "defis/_styles.html" %}{% endif %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
 
 {% block content %}
@@ -50,6 +50,13 @@
           <li><a href="#{% if champ.name == 'mode' %}bloc-mode{% elif champ.name == 'categorie' %}bloc-categorie{% elif champ.name == 'planning_hybride' %}bloc-planning{% else %}{{ champ.id_for_label }}{% endif %}">{% if champ.name == 'planning_hybride' %}Programme hybride{% else %}{{ champ.label }}{% endif %} : {{ e }}</a></li>
         {% endfor %}{% endfor %}
       </ul>
+    </div>
+  {% endif %}
+
+  {% if erreurs_ressources or defis_form.errors %}
+    <div class="ev-erreurs" role="alert">
+      <strong>{% include "partials/icon.html" with name="alert" %} Vérifiez la section « Ressources et défis ».</strong>
+      <ul>{% for e in erreurs_ressources %}<li><a href="#section-5">{{ e }}</a></li>{% endfor %}{% for champ in defis_form %}{% for e in champ.errors %}<li><a href="#{{ champ.id_for_label }}">{{ champ.label }} : {{ e }}</a></li>{% endfor %}{% endfor %}</ul>
     </div>
   {% endif %}
 
@@ -255,6 +262,31 @@
             </div>
           {% endif %}{% endfor %}
         </section>
+
+        {% if not evenement %}
+        <section class="ev-carte ev-section" aria-labelledby="section-5">
+          <h2 class="ev-section-titre" id="section-5"><span class="ev-section-num" aria-hidden="true">V.</span> Ressources et défis</h2>
+          {% include "defis/_ressources_champs.html" %}
+          <label class="ev-interrupteur" for="{{ defis_form.defis_active.id_for_label }}">{{ defis_form.defis_active }}<span class="ev-interrupteur-piste" aria-hidden="true"></span> {{ defis_form.defis_active.label }}</label>
+          <div class="df-activation" data-df-activation>
+            {% for champ in defis_form %}{% if champ.name != "defis_active" %}
+              <div class="ev-champ{% if champ.errors %} has-error{% endif %}">
+                <label for="{{ champ.id_for_label }}">{{ champ.label }}</label>
+                {{ champ }}
+                {% for e in champ.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+              </div>
+            {% endif %}{% endfor %}
+          </div>
+        </section>
+          <script>
+            (function () {
+              var bouton = document.getElementById("{{ defis_form.defis_active.id_for_label }}"), zone = document.querySelector("[data-df-activation]");
+              function maj() { zone.hidden = !bouton.checked; }
+              bouton.addEventListener("change", maj);
+              maj();
+            })();
+          </script>
+        {% endif %}
 
         <div class="ev-form-actions">
           <a class="ev-btn secondaire" href="{% if evenement %}{% url 'evenements:detail' evenement.pk %}{% else %}{% url 'evenements:gestion' %}{% endif %}">Fermer</a>

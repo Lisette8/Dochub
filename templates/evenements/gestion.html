@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load evenements_extras %}
+{% load evenements_extras defis_extras %}
 {% block title %}Gestion des événements — Insight Hub{% endblock %}
 {% block extra_css %}{% include "evenements/_styles.html" %}{% endblock %}
 {% block nav_admin_evenements %}active{% endblock %}
@@ -136,6 +136,10 @@
                         <summary class="ev-btn icone petit" aria-label="Plus d'actions pour « {{ evt.titre }} »" title="Plus d'actions"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
                         <div class="ev-deplier-panneau">
                           <a class="ev-menu-ligne" href="{% url 'evenements:detail' evt.pk %}">{% include "partials/icon.html" with name="eye" %} Voir la fiche</a>
+                          {% if evt|gerable:user %}
+                            <a class="ev-menu-ligne" href="{% url 'defis:ressources' evt.pk %}#ajouter">{% include "partials/icon.html" with name="plus" %} Ajouter des ressources</a>
+                            <a class="ev-menu-ligne" href="{% url 'defis:studio' evt.pk %}">{% include "partials/icon.html" with name="sparkle" %} AI Challenge Studio</a>
+                          {% endif %}
                           {% if evt.est_annule %}
                             <form method="post" action="{% url 'evenements:retablir' evt.pk %}"
                                   data-confirm="L'événement sera de nouveau publié et les inscrits seront prévenus."
