@@ -246,7 +246,33 @@ class AdminTicketDetailView(AdminRequiredMixin, DetailView):
         context["commentaires"] = self.object.commentaires.select_related("auteur")
         context["form_reponse"] = AdminCommentaireForm()
         context["admins"] = User.objects.filter(role=User.Role.ADMIN)
+        context["ia_cle"] = ia.active()
         return context
+
+
+class AdminTicketPropositionView(AdminRequiredMixin, View):
+    """US63 : brouillon de réponse écrit par l'IA ; l'admin le relit, le modifie puis l'envoie lui-même."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        ticket = get_object_or_404(Ticket, pk=pk)
+        # Notes internes exclues : l'IA ne doit jamais pouvoir les recopier dans une réponse publique
+        recents = ticket.commentaires.filter(interne=False).order_by("-created_at")[:6]
+        messages_publics = [(c.auteur_id == ticket.auteur_id, c.contenu[:500]) for c in reversed(list(recents))]
+        try:
+            extraits = ia.extraits_documents(f"{ticket.titre} {ticket.description[:1000]}")
+        except Exception:  # Qdrant indisponible : on propose quand même une réponse, sans documents
+            logger.warning("Recherche documentaire impossible pour le ticket %s", pk, exc_info=True)
+            extraits = []
+        try:
+            reponse = ia.proposer_reponse(ticket, messages_publics, extraits)
+        except ia.IAIndisponible:
+            return JsonResponse({"message": "Proposition indisponible pour le moment."}, status=503)
+        return JsonResponse({
+            "reponse": reponse,
+            "sources": [{"titre": e["titre"], "url": e["url"]} for e in extraits],
+        })
 
 
 class AdminTicketReplyView(AdminRequiredMixin, View):

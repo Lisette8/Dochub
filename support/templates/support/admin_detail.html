@@ -112,10 +112,50 @@
     <div class="cell-hint" style="margin-top:-8px; margin-bottom:12px; font-size:0.8rem;">
       Votre réponse doit comporter entre 2 et 3000 caractères.
     </div>
+    <div id="ia-reponse-info" class="cell-hint" aria-live="polite" style="margin-bottom:12px; font-size:0.8rem;"></div>
     <div class="form-actions">
+      {% if ia_cle %}
+      <button type="button" class="btn secondary" id="ia-reponse-btn">✨ Proposer une réponse</button>
+      {% endif %}
       <button type="submit" class="btn">{% include "partials/icon.html" with name="check" %} Envoyer la réponse</button>
     </div>
   </form>
+  {% if ia_cle %}
+  <script>
+  (function() {
+    var btn = document.getElementById("ia-reponse-btn");
+    var zone = document.getElementById("commentaire-contenu");
+    var info = document.getElementById("ia-reponse-info");
+    btn.addEventListener("click", function() {
+      if (zone.value.trim() && !confirm("Remplacer le texte déjà saisi par la proposition de l'IA ?")) return;
+      btn.disabled = true;
+      info.textContent = "Rédaction en cours…";
+      fetch("{% url 'support:gestion_proposition' ticket.pk %}", {
+        method: "POST",
+        headers: {"X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value}
+      })
+        .then(function(r) { return r.ok ? r.json() : Promise.reject(); })
+        .then(function(s) {
+          zone.value = s.reponse;
+          info.replaceChildren(document.createTextNode("✨ Brouillon généré par l'IA : relisez-le et modifiez-le avant l'envoi."));
+          if (s.sources.length) {
+            info.appendChild(document.createTextNode(" Sources : "));
+            s.sources.forEach(function(d, i) {
+              if (i) info.appendChild(document.createTextNode(", "));
+              var a = document.createElement("a");
+              a.href = d.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = d.titre;
+              info.appendChild(a);
+            });
+          } else {
+            info.appendChild(document.createTextNode(" Aucun document pertinent trouvé."));
+          }
+        })
+        .catch(function() { info.textContent = "Proposition indisponible pour le moment."; })
+        .finally(function() { btn.disabled = false; });
+    });
+  })();
+  </script>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}
