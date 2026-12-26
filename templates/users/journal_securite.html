@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Journal de sécurité — Insight Hub{% endblock %}
+{% block nav_users %}active{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Journal de sécurité</h1>
+    <p><a href="{% url 'users:user_list' %}">← Utilisateurs et rôles</a> · Connexions et actions sensibles</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn secondary" href="{% querystring analyser='1' page=None %}">{% include "partials/icon.html" with name="sparkle" %} Analyser la sécurité (IA)</a>
+    <a class="btn" href="{% url 'users:security_log_export' %}{% if request.META.QUERY_STRING %}?{{ request.META.QUERY_STRING }}{% endif %}">{% include "partials/icon.html" with name="download" %} Exporter CSV</a>
+  </div>
+</div>
+
+{% if alertes_bruteforce %}
+<div class="alert" role="alert" style="margin-bottom:16px;">
+  <strong>Alerte brute-force (24 dernières heures) :</strong>
+  <ul style="margin:6px 0 0 18px;">
+    {% for a in alertes_bruteforce %}
+      <li>{% if a.type == "compte" %}Compte{% else %}Adresse IP{% endif %} <strong>{{ a.cible }}</strong> : {{ a.occurrences }} échecs de connexion (dernier le {{ a.dernier|date:"d/m/Y H:i" }}).</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if analyse_ia %}
+<div class="card" style="margin-bottom:16px; padding:16px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+    <h2 style="margin:0;">Analyste Sécurité IA</h2>
+    <span class="badge {% if analyse_ia.source == 'groq' %}ok{% endif %}">{% if analyse_ia.source == 'groq' %}Groq IA{% else %}Analyse locale{% endif %}</span>
+  </div>
+  <p style="margin:0 0 8px 0;">{{ analyse_ia.texte|linebreaksbr }}</p>
+  {% if analyse_ia.anomalies %}
+  <ul class="cell-hint" style="margin:0; padding-left:18px;">
+    {% for item in analyse_ia.anomalies %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card" style="margin-bottom:16px; padding:14px 16px;">
+  <form method="get" class="filtres" role="search" style="margin-bottom:12px;">
+    <div class="field" style="margin-bottom:0; flex:1 1 320px;">
+      <label for="copilot-q">Copilote Audit (question en français)</label>
+      <input type="search" id="copilot-q" name="copilot_q" value="{{ copilot_q }}" maxlength="{{ q_max }}" placeholder="Ex : échecs de connexion cette semaine, mot de passe modifié aujourd'hui…">
+    </div>
+    <div class="form-actions">
+      <button class="btn secondary" type="submit">Interpréter</button>
+    </div>
+  </form>
+  {% if copilot_explication %}
+    <p class="cell-hint" style="margin:0 0 12px 0;">{{ copilot_explication }}</p>
+  {% endif %}
+
+  <form method="get" class="filtres" role="search">
+    <div class="field" style="margin-bottom:0; flex:2 1 200px;">
+      <label for="log-q">Recherche</label>
+      <input type="search" id="log-q" name="q" value="{{ params.q }}" maxlength="{{ q_max }}" placeholder="E-mail, nom ou détail…" aria-label="E-mail, nom ou détail">
+    </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 180px;">
+      <label for="log-utilisateur">Compte</label>
+      <select id="log-utilisateur" name="utilisateur" data-autosubmit>
+        <option value="">Tous les comptes</option>
+        {% for u in utilisateurs %}<option value="{{ u.pk }}"{% if u.pk|stringformat:"s" == params.utilisateur %} selected{% endif %}>{{ u.get_full_name }} ({{ u.email }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 180px;">
+      <label for="log-action">Type d'action</label>
+      <select id="log-action" name="action" data-autosubmit>
+        <option value="">Toutes les actions</option>
+        {% for value, label in actions %}<option value="{{ value }}"{% if value == params.action %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 140px;">
+      <label for="log-debut">Du</label>
+      <input type="date" id="log-debut" name="date_debut" value="{{ params.date_debut }}">
+    </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 140px;">
+      <label for="log-fin">Au</label>
+      <input type="date" id="log-fin" name="date_fin" value="{{ params.date_fin }}">
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Filtrer</button>
+      {% if filtered %}
+        <a class="btn secondary" href="{% url 'users:security_log' %}">Réinitialiser</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<div class="card table-card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Action</th>
+          <th>Compte concerné</th>
+          <th>Effectué par</th>
+          <th>IP</th>
+          <th>Détails</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in page %}
+        <tr>
+          <td class="nowrap cell-hint">{{ e.cree_le|date:"d/m/Y" }}<br>{{ e.cree_le|date:"H:i:s" }}</td>
+          <td>
+            <span class="badge {% if e.action == 'CONNEXION_ECHOUEE' %}warn{% elif e.action == 'CONNEXION_REUSSIE' %}ok{% endif %}">{{ e.action_label }}</span>
+          </td>
+          <td>
+            {% if e.utilisateur %}
+              <a href="{% url 'users:user_update' e.utilisateur.pk %}">{{ e.utilisateur.get_full_name }}</a><br>
+              <span class="cell-hint">{{ e.email_cible|default:e.utilisateur.email }}</span>
+            {% else %}
+              <span class="cell-hint">{{ e.email_cible|default:"—" }}</span>
+            {% endif %}
+          </td>
+          <td class="cell-hint">{% if e.auteur %}{{ e.auteur.get_full_name }}{% else %}—{% endif %}</td>
+          <td class="nowrap cell-hint">{{ e.adresse_ip|default:"—" }}</td>
+          <td class="cell-hint">{{ e.details|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="empty">Aucun événement enregistré pour ces critères.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.num_pages > 1 %}
+  <div class="pager">
+    {% if page.has_previous %}<a class="btn secondary" href="{% querystring page=page.previous_page_number %}">Précédent</a>{% endif %}
+    <span>Page {{ page.number }} sur {{ page.paginator.num_pages }} · {{ page.paginator.count }} entrées</span>
+    {% if page.has_next %}<a class="btn secondary" href="{% querystring page=page.next_page_number %}">Suivant</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<script>
+  document.querySelectorAll("[data-autosubmit]").forEach(function (s) {
+    s.addEventListener("change", function () { s.form.submit(); });
+  });
+</script>
+{% endblock %}

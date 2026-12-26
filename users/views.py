@@ -17,7 +17,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from . import double_auth
 from .compte_forms import VerificationDoubleAuthForm
 from .forms import ActivationForm, LoginForm, RegisterForm
-from .models import User
+from .journal import enregistrer_evenement
+from .models import JournalSecurite, User
 from .permissions import IsAdmin
 from .serializers import AdminCreateUserSerializer, TokenAvecCodeSerializer, UserSerializer
 
@@ -73,6 +74,12 @@ def verification_2fa(request):
             appliquer_souvenir(request, attente["souvenir"])
             return redirect(attente["suite"])
         attente["essais"] += 1
+        enregistrer_evenement(
+            JournalSecurite.Action.CONNEXION_ECHOUEE,
+            request=request,
+            utilisateur=user,
+            details="Code de double authentification incorrect",
+        )
         restants = settings.TOTP_TENTATIVES - attente["essais"]
         if restants <= 0:
             del request.session[SESSION_ATTENTE_2FA]
@@ -111,8 +118,16 @@ class ActivateView(auth_views.PasswordResetConfirmView):
     reset_url_token = "definir-mot-de-passe"
 
     def form_valid(self, form):
+        response = super().form_valid(form)
+        enregistrer_evenement(
+            JournalSecurite.Action.MOT_DE_PASSE_MODIFIE,
+            request=self.request,
+            utilisateur=form.user,
+            auteur=form.user,
+            details="Activation du compte",
+        )
         messages.success(self.request, "Mot de passe enregistré. Vous pouvez maintenant vous connecter.")
-        return super().form_valid(form)
+        return response
 
 
 @login_required
@@ -158,4 +173,10 @@ class UserListCreateAPI(generics.ListCreateAPIView):
         serializer = AdminCreateUserSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = create_account_by_admin(request, **serializer.validated_data)
+        enregistrer_evenement(
+            JournalSecurite.Action.ACTION_ADMIN,
+            request=request,
+            utilisateur=user,
+            details=f"Création du compte via API ({user.get_role_display()})",
+        )
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
