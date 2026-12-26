@@ -14,7 +14,7 @@ from . import rag_search
 from .models import Document
 from .rag import index_document
 from .views import AdminRequiredMixin
-from rag.embedder import CollectionDimensionMismatch
+from rag.embedder import CollectionSchemaMismatch
 
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,7 @@ def _admin_search_response(
             "title": passage["title"],
             "url": passage["url"],
             "page": passage["page"],
+            "section": passage.get("section"),
             "chunk_index": passage["chunk_index"],
             "total_chunks": passage["total_chunks"],
             "type_document": passage["type_document"],
@@ -86,6 +87,7 @@ def _admin_search_response(
                 passage["title"],
                 question,
                 limit=800,
+                section=passage.get("section"),
             ),
             "score": passage["score"],
             "ranking_score": passage["ranking_score"],
@@ -214,7 +216,7 @@ class QdrantCollectionsView(AdminRequiredMixin, View):
             try:
                 active_status = qdrant_admin.ensure_active_collection()
                 expected_dimension = active_status["expected_dimension"]
-            except CollectionDimensionMismatch as exc:
+            except CollectionSchemaMismatch as exc:
                 dimension_warning = str(exc)
 
             collections = [
@@ -471,10 +473,21 @@ class QdrantCollectionDetailView(AdminRequiredMixin, View):
             messages.error(request, "Saisissez une requête à rechercher.")
         else:
             try:
-                results = qdrant_admin.search(name, query, top_k=5)
+                results = qdrant_admin.search(name, query, top_k=50)
+                results.sort(
+                    key=lambda result: rag_search.section_ranking_order(
+                        query,
+                        (result.get("payload") or {}).get("section"),
+                        str((result.get("payload") or {}).get("text") or ""),
+                        float(result["score"]),
+                    ),
+                    reverse=True,
+                )
+                results = results[:5]
                 results = [
                     {
                         "score": result["score"],
+                        "section": (result.get("payload") or {}).get("section"),
                         "text": _safe_payload_text(result.get("payload") or {}),
                     }
                     for result in results

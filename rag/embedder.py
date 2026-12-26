@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import environ
-from fastembed import TextEmbedding
+from fastembed import SparseTextEmbedding, TextEmbedding
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
@@ -26,7 +26,14 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 environ.Env.read_env(PROJECT_ROOT / ".env")
 DEFAULT_DOCUMENTS_DIR = "./data/documents"
-DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+DEFAULT_EMBEDDING_MODEL = (
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+)
+DEFAULT_SPARSE_EMBEDDING_MODEL = "Qdrant/bm25"
+DENSE_VECTOR_NAME = "dense"
+SPARSE_VECTOR_NAME = "sparse"
+DEFAULT_COLLECTION_NAME = "dochub_documents_hybrid"
+RRF_K = 60
 PAYLOAD_INDEXES = {
     "document_id": models.PayloadSchemaType.INTEGER,
     "chunk_index": models.PayloadSchemaType.INTEGER,
@@ -35,8 +42,12 @@ PAYLOAD_INDEXES = {
 }
 
 
-class CollectionDimensionMismatch(ValueError):
-    """Raised when an existing collection cannot hold configured embeddings."""
+class CollectionSchemaMismatch(ValueError):
+    """Raised when a collection does not use DocHub's hybrid vector schema."""
+
+
+class CollectionDimensionMismatch(CollectionSchemaMismatch):
+    """Raised when an existing dense vector has the wrong dimension."""
 
 
 def _vector_sizes(vectors: Any) -> list[int]:
@@ -45,6 +56,23 @@ def _vector_sizes(vectors: Any) -> list[int]:
     if isinstance(vectors, dict):
         return [config.size for config in vectors.values()]
     return []
+
+
+def _vector_configs(vectors: Any) -> Mapping[str | None, Any]:
+    if isinstance(vectors, models.VectorParams):
+        return {None: vectors}
+    if isinstance(vectors, Mapping):
+        return vectors
+    return {}
+
+
+def _sparse_vector_configs(vectors: Any) -> Mapping[str, Any]:
+    return vectors if isinstance(vectors, Mapping) else {}
+
+
+def _modifier_value(params: Any) -> Any:
+    modifier = getattr(params, "modifier", None)
+    return getattr(modifier, "value", modifier)
 
 
 def _is_collection_exists_error(exc: Exception) -> bool:
@@ -120,21 +148,48 @@ def ensure_qdrant_collection(
     collection_name: str,
     model_name: str,
 ) -> int:
-    """Ensure a cosine collection exists and matches the embedding model size."""
+    """Ensure the configured collection uses the expected dense+sparse schema."""
     vector_size = client.get_embedding_size(model_name)
 
     def validate_existing_collection() -> Any:
         info = client.get_collection(collection_name=collection_name)
-        actual_sizes = _vector_sizes(info.config.params.vectors)
-        if vector_size not in actual_sizes:
-            actual_display = ", ".join(str(size) for size in actual_sizes) or "inconnue"
+        params = info.config.params
+        vectors = _vector_configs(params.vectors)
+        sparse_vectors = _sparse_vector_configs(
+            getattr(params, "sparse_vectors", None)
+        )
+        dense = vectors.get(DENSE_VECTOR_NAME)
+        sparse = sparse_vectors.get(SPARSE_VECTOR_NAME)
+        if dense is not None and dense.size != vector_size:
             message = (
                 f"La collection Qdrant « {collection_name} » utilise la dimension "
-                f"{actual_display}, mais le modèle « {model_name} » produit des "
-                f"vecteurs de dimension {vector_size}. La collection n’a pas été modifiée."
+                f"{dense.size}, mais le modèle « {model_name} » produit des vecteurs "
+                f"de dimension {vector_size}. La collection n’a pas été modifiée. "
+                "Configurez QDRANT_COLLECTION avec le nom d’une nouvelle collection "
+                "hybride."
             )
             logger.error(message)
             raise CollectionDimensionMismatch(message)
+        if (
+            set(vectors) != {DENSE_VECTOR_NAME}
+            or dense is None
+            or dense.distance != models.Distance.COSINE
+            or set(sparse_vectors) != {SPARSE_VECTOR_NAME}
+            or sparse is None
+            or _modifier_value(sparse) != models.Modifier.IDF.value
+        ):
+            actual_sizes = _vector_sizes(params.vectors)
+            actual_display = ", ".join(str(size) for size in actual_sizes) or "inconnue"
+            message = (
+                f"La collection Qdrant « {collection_name} » n’utilise pas le schéma "
+                f"hybride DocHub requis (dense nommé « {DENSE_VECTOR_NAME} », "
+                f"{vector_size} dimensions, cosine; sparse nommé « {SPARSE_VECTOR_NAME} », "
+                f"BM25 avec IDF). Sa dimension dense actuelle est {actual_display}. "
+                "La collection n’a pas été modifiée. Configurez QDRANT_COLLECTION "
+                "avec le nom d’une nouvelle collection hybride."
+            )
+            logger.error(message)
+            raise CollectionSchemaMismatch(message)
         return info
 
     if client.collection_exists(collection_name=collection_name):
@@ -146,10 +201,17 @@ def ensure_qdrant_collection(
     try:
         client.create_collection(
             collection_name=collection_name,
-            vectors_config=models.VectorParams(
-                size=vector_size,
-                distance=models.Distance.COSINE,
-            ),
+            vectors_config={
+                DENSE_VECTOR_NAME: models.VectorParams(
+                    size=vector_size,
+                    distance=models.Distance.COSINE,
+                )
+            },
+            sparse_vectors_config={
+                SPARSE_VECTOR_NAME: models.SparseVectorParams(
+                    modifier=models.Modifier.IDF,
+                )
+            },
         )
     except Exception as exc:
         if not _is_collection_exists_error(exc):
@@ -184,9 +246,9 @@ def _positive_int(value: str, setting: str) -> int:
 
 def get_chunk_settings() -> tuple[int, int]:
     """Return validated chunk size and overlap from the environment."""
-    chunk_size = _positive_int(os.getenv("RAG_CHUNK_SIZE", "800"), "RAG_CHUNK_SIZE")
+    chunk_size = _positive_int(os.getenv("RAG_CHUNK_SIZE", "400"), "RAG_CHUNK_SIZE")
     try:
-        chunk_overlap = int(os.getenv("RAG_CHUNK_OVERLAP", "150"))
+        chunk_overlap = int(os.getenv("RAG_CHUNK_OVERLAP", "80"))
     except ValueError as exc:
         raise ValueError("RAG_CHUNK_OVERLAP must be an integer") from exc
     if chunk_overlap < 0 or chunk_overlap >= chunk_size:
@@ -234,6 +296,38 @@ def get_embedding_model(model_name: str | None = None) -> TextEmbedding:
     return _cached_embedding_model(configured_model)
 
 
+@lru_cache(maxsize=1)
+def get_sparse_embedding_model() -> SparseTextEmbedding:
+    """Return the cached French BM25 sparse embedding model."""
+    return SparseTextEmbedding(
+        model_name=DEFAULT_SPARSE_EMBEDDING_MODEL,
+        language="french",
+    )
+
+
+def _embedding_text(chunk: dict[str, Any]) -> str:
+    """Prefix section context for vectors without changing the displayed payload."""
+    text = str(chunk["text"])
+    metadata = chunk["metadata"]
+    section = metadata.get("section")
+    if not isinstance(section, str) or not section.strip():
+        return text
+
+    section = section.strip()
+    if text.startswith(section):
+        return text
+
+    title = metadata.get("title")
+    if isinstance(title, str) and title:
+        title_prefix = f"{title}\n\n"
+        if text.startswith(title_prefix):
+            remainder = text[len(title_prefix):]
+            if remainder.startswith(section):
+                return text
+            return f"{title_prefix}{section}\n\n{remainder}"
+    return f"{section}\n\n{text}"
+
+
 class QdrantIndexer:
     """Create embeddings locally and store searchable chunks in Qdrant."""
 
@@ -251,7 +345,7 @@ class QdrantIndexer:
         self.url = (url or os.getenv("QDRANT_URL", "")).strip()
         self.api_key = api_key if api_key is not None else os.getenv("QDRANT_API_KEY") or None
         self.collection_name = collection_name or os.getenv(
-            "QDRANT_COLLECTION", "dochub_documents"
+            "QDRANT_COLLECTION", DEFAULT_COLLECTION_NAME
         )
         self.model_name = model_name or os.getenv(
             "RAG_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL
@@ -265,6 +359,7 @@ class QdrantIndexer:
         self.retries = _positive_int(str(retries), "retries")
         self.client = create_qdrant_client(self.url, self.api_key)
         self.embedding_model = get_embedding_model(self.model_name)
+        self.sparse_embedding_model = get_sparse_embedding_model()
 
     def ensure_collection(self) -> None:
         """Create the configured collection with the model's vector dimensions."""
@@ -304,6 +399,28 @@ class QdrantIndexer:
                     time.sleep(delay)
         return embeddings
 
+    def embed_sparse_texts(self, texts: list[str]) -> list[models.SparseVector]:
+        """Create French BM25 vectors for document chunks."""
+        embeddings = list(self.sparse_embedding_model.embed(texts))
+        return [
+            models.SparseVector(
+                indices=[int(value) for value in embedding.indices],
+                values=[float(value) for value in embedding.values],
+            )
+            for embedding in embeddings
+        ]
+
+    def embed_sparse_query(self, query: str) -> models.SparseVector:
+        """Create a French BM25 query vector using FastEmbed's query tokenizer."""
+        embeddings = list(self.sparse_embedding_model.query_embed(query))
+        if not embeddings:
+            raise ValueError("Le modèle BM25 n’a renvoyé aucun embedding.")
+        embedding = embeddings[0]
+        return models.SparseVector(
+            indices=[int(value) for value in embedding.indices],
+            values=[float(value) for value in embedding.values],
+        )
+
     def upsert_chunks(self, chunks: list[dict[str, Any]]) -> int:
         """Embed and upsert chunks, returning the number of indexed points."""
         if not chunks:
@@ -312,14 +429,21 @@ class QdrantIndexer:
         indexed = 0
         for batch_start in range(0, len(chunks), self.batch_size):
             batch = chunks[batch_start : batch_start + self.batch_size]
-            vectors = self.embed_texts([chunk["text"] for chunk in batch])
+            embedding_texts = [_embedding_text(chunk) for chunk in batch]
+            vectors = self.embed_texts(embedding_texts)
+            sparse_vectors = self.embed_sparse_texts(embedding_texts)
             points = [
                 models.PointStruct(
                     id=chunk["id"],
-                    vector=vector,
+                    vector={
+                        DENSE_VECTOR_NAME: vector,
+                        SPARSE_VECTOR_NAME: sparse_vector,
+                    },
                     payload={"text": chunk["text"], **chunk["metadata"]},
                 )
-                for chunk, vector in zip(batch, vectors, strict=True)
+                for chunk, vector, sparse_vector in zip(
+                    batch, vectors, sparse_vectors, strict=True
+                )
             ]
             self.client.upsert(
                 collection_name=self.collection_name,
@@ -364,6 +488,7 @@ class QdrantIndexer:
         """Delete every indexed chunk belonging to a document."""
         if not self.client.collection_exists(collection_name=self.collection_name):
             return
+        self.ensure_collection()
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=models.FilterSelector(
@@ -389,22 +514,54 @@ class QdrantIndexer:
         if top_k <= 0:
             raise ValueError("top_k must be greater than zero")
         self.ensure_collection()
-        vector = self.embed_texts([query])[0]
-        response = self.client.query_points(
+        dense_vector = self.embed_texts([query])[0]
+        sparse_vector = self.embed_sparse_query(query)
+        dense_response = self.client.query_points(
             collection_name=self.collection_name,
-            query=vector,
+            query=dense_vector,
+            using=DENSE_VECTOR_NAME,
             query_filter=filter,
             limit=top_k,
             with_payload=True,
         )
-        return [
-            {
+        sparse_response = self.client.query_points(
+            collection_name=self.collection_name,
+            query=sparse_vector,
+            using=SPARSE_VECTOR_NAME,
+            query_filter=filter,
+            limit=top_k,
+            with_payload=True,
+        )
+        ranked: dict[Any, dict[str, Any]] = {}
+        for rank, point in enumerate(dense_response.points, start=1):
+            ranked[point.id] = {
                 "id": point.id,
-                "score": point.score,
+                "score": float(point.score),
+                "dense_score": float(point.score),
+                "sparse_score": None,
+                "rrf_score": 1 / (RRF_K + rank),
                 "payload": point.payload or {},
             }
-            for point in response.points
-        ]
+        for rank, point in enumerate(sparse_response.points, start=1):
+            result = ranked.setdefault(
+                point.id,
+                {
+                    "id": point.id,
+                    "score": 0.0,
+                    "dense_score": None,
+                    "sparse_score": None,
+                    "rrf_score": 0.0,
+                    "payload": point.payload or {},
+                },
+            )
+            result["sparse_score"] = float(point.score)
+            result["rrf_score"] += 1 / (RRF_K + rank)
+
+        return sorted(
+            ranked.values(),
+            key=lambda result: result["rrf_score"],
+            reverse=True,
+        )[:top_k]
 
 
 def run_ingestion(directory: str | Path | None = None) -> dict[str, int]:

@@ -2,7 +2,7 @@ import json
 import os
 import re
 import uuid
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -14,13 +14,21 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from pypdf import PdfWriter
 from qdrant_client import models
+from reportlab.pdfgen import canvas
 
 from users.testing import make_user
 
 from . import qdrant_admin
 from .models import Document
 from .rag import index_document
-from rag.embedder import CollectionDimensionMismatch, QdrantIndexer
+from rag.embedder import (
+    CollectionDimensionMismatch,
+    CollectionSchemaMismatch,
+    DEFAULT_COLLECTION_NAME,
+    DEFAULT_EMBEDDING_MODEL,
+    QdrantIndexer,
+    get_chunk_settings,
+)
 
 
 User = get_user_model()
@@ -119,6 +127,7 @@ class DocumentPermissionTests(TestCase):
         self.assertNotContains(response, "Ouvrir en grand")
         rendered = response.content.decode("utf-8")
         self.assertEqual(rendered.count("assistant.js"), 1)
+        self.assertIn("assistant.js?v=2", rendered)
         self.assertEqual(rendered.count("assistant.css"), 1)
         self.assertEqual(rendered.count("spinner.css"), 1)
         self.assertIn('role="status"', rendered)
@@ -156,7 +165,7 @@ class RagSearchTests(TestCase):
         }
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_groups_and_sorts_passages_and_marks_only_the_best(self, search, in_bulk):
         from . import rag_search
 
@@ -188,7 +197,7 @@ class RagSearchTests(TestCase):
         self.assertNotIn("extracted_at", json.dumps(result))
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_summary_singular_and_relevance_thresholds(self, search, in_bulk):
         from . import rag_search
 
@@ -241,6 +250,19 @@ class RagSearchTests(TestCase):
         self.assertTrue(result[1].isalpha())
         self.assertTrue(result[-2].isalpha())
 
+    def test_clean_passage_removes_section_heading_from_displayed_text(self):
+        from .rag_search import clean_passage_text
+
+        self.assertEqual(
+            clean_passage_text(
+                "Guide\n\n2.2 Sprint 2 : Plan\n\nStories : US-14 et US-21.",
+                "Guide",
+                "stories sprint 2",
+                section="2.2 Sprint 2 : Plan",
+            ),
+            "Stories : US-14 et US-21.",
+        )
+
     def test_featured_passage_text_can_be_truncated_to_600_characters(self):
         from .rag_search import clean_passage_text
 
@@ -251,7 +273,7 @@ class RagSearchTests(TestCase):
         self.assertIn("recherche", result)
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search", return_value=[])
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search", return_value=[])
     def test_empty_status_contains_expected_message(self, search, in_bulk):
         from .rag_search import EMPTY_MESSAGE, search_documents
 
@@ -285,7 +307,7 @@ class RagSearchTests(TestCase):
         self.assertNotIn(14, stories)
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_identifier_ranking_boosts_requested_sprint_and_preserves_no_sprint(
         self, search, in_bulk
     ):
@@ -313,7 +335,295 @@ class RagSearchTests(TestCase):
         self.assertEqual(search.call_args.kwargs["top_k"], 50)
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_requested_sprint_prefers_its_section_over_mentions_in_other_sections(
+        self, search, in_bulk
+    ):
+        from rag.chunker import chunk_text
+        from .rag_search import search_passages
+
+        chunks = chunk_text(
+            "1.1 Sprint 1 : Plan\nStories : US-01, US-02.\n\n"
+            "2.2 Sprint 2 : Plan\n"
+            "Les fonctions d'IA sont reportées au Sprint 3. "
+            "Stories : US-14, US-21.\n\f"
+            "Suite du Sprint 2 : US-22 est aussi planifiée.\n\n"
+            "3.1 Sprint 3 : Plan\nStories : US-31, US-32.",
+            {"source": "sprints.pdf", "page_count": 2},
+            chunk_size=200,
+            chunk_overlap=20,
+        )
+        search.return_value = [
+            {
+                "score": 0.95,
+                "rrf_score": (
+                    0.05
+                    if "US-14" in chunk["text"]
+                    else 0.04
+                    if "US-01" in chunk["text"] or "US-31" in chunk["text"]
+                    else 0.03
+                ),
+                "payload": {
+                    "document_id": 1,
+                    "text": chunk["text"],
+                    **chunk["metadata"],
+                },
+            }
+            for chunk in reversed(chunks)
+        ]
+        in_bulk.return_value = {1: self._document(1, "Planning")}
+
+        for sprint, section, story in (
+            (1, "1.1 Sprint 1 : Plan", "US-01"),
+            (2, "2.2 Sprint 2 : Plan", "US-14"),
+            (3, "3.1 Sprint 3 : Plan", "US-31"),
+        ):
+            with self.subTest(sprint=sprint):
+                results = search_passages(
+                    f"Quels sont les User Stories du Sprint {sprint} ?"
+                )
+                self.assertEqual(results[0]["section"], section)
+                self.assertIn(story, results[0]["text"])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_article_and_chapter_references_rank_the_matching_section_first(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents, search_passages
+
+        search.return_value = [
+            {
+                "score": 0.9,
+                "payload": {
+                    "document_id": 1,
+                    "text": "Article 4\n\nRenvoi à l'Article 5.",
+                    "section": "Article 4",
+                },
+            },
+            {
+                "score": 0.8,
+                "payload": {
+                    "document_id": 1,
+                    "text": "Article 5\n\nRègle de l'article cinq.",
+                    "section": "Article 5",
+                },
+            },
+            {
+                "score": 0.99,
+                "payload": {
+                    "document_id": 1,
+                    "text": "Article 3\n\nRègle distincte.",
+                    "section": "Article 3",
+                },
+            },
+            {
+                "score": 0.95,
+                "payload": {
+                    "document_id": 1,
+                    "text": "Chapitre 2\n\nCours du chapitre deux.",
+                    "section": "Chapitre 2",
+                },
+            },
+        ]
+        in_bulk.return_value = {1: self._document(1, "Règlement et cours")}
+
+        articles = search_passages("Que dit l'Article 5 ?")
+        chapters = search_passages("Que contient le Chapitre 2 ?")
+
+        self.assertEqual(
+            [passage["section"] for passage in articles],
+            ["Article 5", "Article 4", "Chapitre 2", "Article 3"],
+        )
+        self.assertEqual(chapters[0]["section"], "Chapitre 2")
+        assistant_result = search_documents("Que dit l'Article 5 ?")
+        self.assertEqual(assistant_result["answer"]["section"], "Article 5")
+        self.assertEqual(
+            assistant_result["documents"][0]["passages"][0]["section"],
+            "Article 5",
+        )
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_section_part_annex_phase_and_step_references_are_ranked(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_passages
+
+        references = (
+            ("Section 3", "Section 3", "Section 2"),
+            ("Partie II", "Partie II", "Partie I"),
+            ("Annexe A", "Annexe A", "Annexe B"),
+            ("Phase 2", "Phase 2", "Phase 1"),
+            ("Étape 4", "Étape 4", "Étape 3"),
+        )
+        in_bulk.return_value = {
+            1: self._document(1, "Document"),
+            2: self._document(2, "Document"),
+        }
+        for query, matching_section, other_section in references:
+            with self.subTest(query=query):
+                search.return_value = [
+                    {
+                        "score": 0.99,
+                        "payload": {
+                            "document_id": 1,
+                            "text": f"{other_section}\n\nTexte associé.",
+                            "section": other_section,
+                        },
+                    },
+                    {
+                        "score": 0.80,
+                        "payload": {
+                            "document_id": 2,
+                            "text": f"{matching_section}\n\nTexte associé.",
+                            "section": matching_section,
+                        },
+                    },
+                ]
+
+                passages = search_passages(f"Que contient {query} ?")
+
+                self.assertEqual(passages[0]["section"], matching_section)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_generic_codes_match_both_prefix_and_number_and_expand_ranges(
+        self, search, in_bulk
+    ):
+        from .rag_search import (
+            extract_codes,
+            search_passages,
+            section_ranking_order,
+        )
+
+        self.assertIn(("US", 5), extract_codes("US-01 à US-13"))
+        self.assertNotIn(("US", 14), extract_codes("US-01 à US-13"))
+        self.assertEqual(extract_codes("page 12; mai 2024"), set())
+
+        search.return_value = [
+            self._match(1, 0.90, "Guide\n\nREF-13 : autre référence."),
+            self._match(2, 0.85, "Guide\n\nUS-12 : autre identifiant."),
+            self._match(3, 0.65, "Guide\n\nREF-12 : référence demandée."),
+        ]
+        in_bulk.return_value = {
+            document_id: self._document(document_id, "Guide")
+            for document_id in (1, 2, 3)
+        }
+        with patch.dict(
+            os.environ,
+            {
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+                "RAG_ID_POOL": "50",
+                "RAG_MIN_SCORE": "0.30",
+            },
+        ):
+            self.assertGreater(
+                section_ranking_order("REF-12", None, "REF-12", 0.7),
+                section_ranking_order("REF-12", None, "REF-13", 0.9),
+            )
+            passages = search_passages("REF-12")
+
+        self.assertEqual(passages[0]["document_id"], 3)
+        self.assertEqual(passages[0]["exact_requested_value"], True)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_multiple_chapter_references_rank_each_requested_chapter_first(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_passages
+
+        search.return_value = [
+            self._match(1, 0.99, "Cours\n\nChapitre 4 : Autre contenu.", page=4),
+            self._match(2, 0.70, "Cours\n\nChapitre 3 : Contenu demandé.", page=3),
+            self._match(3, 0.68, "Cours\n\nChapitre 2 : Contenu demandé.", page=2),
+        ]
+        for match, section in zip(
+            search.return_value,
+            ("Chapitre 4", "Chapitre 3", "Chapitre 2"),
+            strict=True,
+        ):
+            match["payload"]["section"] = section
+        in_bulk.return_value = {
+            document_id: self._document(document_id, "Cours")
+            for document_id in (1, 2, 3)
+        }
+        with patch.dict(
+            os.environ,
+            {
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+                "RAG_ID_POOL": "50",
+                "RAG_MIN_SCORE": "0.30",
+            },
+        ):
+            passages = search_passages("Compare le chapitre 2 et le chapitre 3")
+
+        self.assertEqual(
+            {passage["section"] for passage in passages[:2]},
+            {"Chapitre 2", "Chapitre 3"},
+        )
+
+    def test_section_references_reject_ordinary_words_and_keep_decimals(self):
+        from .rag_search import _section_references
+
+        for value in (
+            "cette partie d'un contrat",
+            "l'article a été modifié",
+            "l'Article A a été modifié",
+            "une étape à suivre",
+            "Annexe a",
+            "Partie ii",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(_section_references(value), set())
+
+        self.assertIn(("annexe", "A"), _section_references("Annexe A"))
+        self.assertIn(("partie", "II"), _section_references("Partie II"))
+        self.assertIn(("chapitre", "2"), _section_references("chapitre 2"))
+        self.assertIn(("section", "2.4"), _section_references("section 2.4"))
+        self.assertIn(("article", "5.2"), _section_references("article 5.2"))
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_section_title_words_give_a_small_advantage_without_excluding_passages(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_passages
+
+        search.return_value = [
+            {
+                **self._match(1, 0.54, "Texte général."),
+                "rrf_score": 0.54,
+                "payload": {
+                    **self._match(1, 0.54, "Texte général.")["payload"],
+                    "section": "Historique",
+                },
+            },
+            {
+                **self._match(2, 0.535, "Texte de procédure."),
+                "rrf_score": 0.535,
+                "payload": {
+                    **self._match(2, 0.535, "Texte de procédure.")["payload"],
+                    "section": "Procédure d'accès",
+                },
+            },
+        ]
+        in_bulk.return_value = {
+            1: self._document(1, "Document un"),
+            2: self._document(2, "Document deux"),
+        }
+
+        passages = search_passages("Quelle procédure décrit les accès ?")
+
+        self.assertEqual(len(passages), 2)
+        self.assertEqual(passages[0]["section"], "Procédure d'accès")
+
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_story_identifier_ranking_boosts_matching_passage(self, search, in_bulk):
         from .rag_search import search_documents
 
@@ -334,7 +644,7 @@ class RagSearchTests(TestCase):
         )
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_questions_without_identifiers_keep_three_times_top_k_pool(
         self, search, in_bulk
     ):
@@ -348,7 +658,7 @@ class RagSearchTests(TestCase):
         self.assertEqual(search.call_args.kwargs["top_k"], 36)
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_identifier_question_threshold_uses_original_cosine_score(
         self, search, in_bulk
     ):
@@ -367,20 +677,21 @@ class RagSearchTests(TestCase):
 
         self.assertEqual(
             [document["document_id"] for document in result["documents"]],
-            [2],
+            [1, 2],
         )
-        self.assertEqual(result["documents"][0]["passages"][0]["score"], 0.31)
+        self.assertEqual(result["documents"][0]["passages"][0]["score"], 0.29)
+        self.assertTrue(result["documents"][0]["passages"][0]["below_threshold"])
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk", return_value={})
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_all_candidates_below_threshold_returns_empty_answer(
         self, search, in_bulk
     ):
         from .rag_search import search_documents
 
-        search.return_value = [self._match(1, 0.29, "Doc un\n\nSprint 1.")]
+        search.return_value = [self._match(1, 0.29, "Doc un\n\nContenu sans nombre.")]
         with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
-            result = search_documents("Sprint 1")
+            result = search_documents("Question hors sujet")
 
         self.assertEqual(result["status"], "empty")
         self.assertIsNone(result["answer"])
@@ -388,21 +699,154 @@ class RagSearchTests(TestCase):
         in_bulk.assert_called_once_with([])
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_search_passages_can_ignore_minimum_score(self, search, in_bulk):
         from .rag_search import search_passages
 
-        search.return_value = [self._match(1, 0.29, "Doc un\n\nSprint 1.")]
+        search.return_value = [self._match(1, 0.29, "Doc un\n\nContenu sans nombre.")]
         in_bulk.return_value = {1: self._document(1, "Doc un")}
         with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
-            passages = search_passages("Sprint 1", ignore_threshold=True)
+            passages = search_passages(
+                "Question sans résultat", ignore_threshold=True
+            )
 
         self.assertEqual(len(passages), 1)
         self.assertEqual(passages[0]["score"], 0.29)
         self.assertTrue(passages[0]["below_threshold"])
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_french_question_uses_dense_threshold_not_rrf_score(self, search, in_bulk):
+        from .rag_search import search_passages
+
+        search.return_value = [
+            {
+                **self._match(1, 0.42, "Une procédure de sécurité bien décrite."),
+                "rrf_score": 0.001,
+            },
+            {
+                **self._match(2, 0.29, "Un passage sans rapport."),
+                "rrf_score": 1.0,
+            },
+        ]
+        in_bulk.return_value = {1: self._document(1, "Procédure")}
+
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            passages = search_passages("Où trouver la procédure de sécurité ?")
+
+        self.assertEqual([passage["document_id"] for passage in passages], [1])
+        self.assertEqual(passages[0]["score"], 0.42)
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_exact_story_year_and_amount_match_below_threshold(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_passages
+
+        cases = [
+            ("Quel passage concerne US-24 ?", "Guide\n\nUS-24 : règle attendue.", "US-25 : autre règle."),
+            ("Que s'est-il passé en 2024 ?", "Guide\n\nBilan de l’année 2024.", "Bilan de l’année 2025."),
+            ("Quel est le montant 1 250,50 ?", "Guide\n\nMontant : 1 250,50 euros.", "Montant : 1 250,00 euros."),
+        ]
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            for query, matching_text, other_text in cases:
+                with self.subTest(query=query):
+                    search.return_value = [
+                        self._match(1, 0.10, matching_text),
+                        self._match(2, 0.10, other_text),
+                    ]
+                    in_bulk.return_value = {
+                        1: self._document(1, "Guide"),
+                        2: self._document(2, "Autre"),
+                    }
+
+                    passages = search_passages(query)
+
+                    self.assertEqual(
+                        [passage["document_id"] for passage in passages],
+                        [1],
+                    )
+                    self.assertTrue(passages[0]["below_threshold"])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk", return_value={})
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_off_topic_sparse_rank_cannot_bypass_dense_threshold(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            {
+                **self._match(1, 0.02, "Un texte sans rapport avec la question."),
+                "rrf_score": 0.5,
+            }
+        ]
+        with patch.dict(os.environ, {"RAG_MIN_SCORE": "0.30"}):
+            result = search_documents("Comment réinitialiser mon vélo ?")
+
+        self.assertEqual(result["status"], "empty")
+        self.assertEqual(result["documents"], [])
+        in_bulk.assert_called_once_with([])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk", return_value={})
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_short_isolated_number_does_not_bypass_relevance_threshold(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_documents
+
+        search.return_value = [
+            self._match(1, 0.10, "Recette 3 : couscous avec des épices.")
+        ]
+        with patch.dict(
+            os.environ,
+            {
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_SEARCH_TOP_K": "12",
+                "RAG_ID_POOL": "50",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+            },
+        ):
+            result = search_documents("Donne-moi 3 recettes de couscous")
+
+        self.assertEqual(result["status"], "empty")
+        self.assertEqual(result["message"], "Aucun contenu pertinent trouvé dans les documents.")
+        in_bulk.assert_called_once_with([])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
+    def test_exact_decimal_section_reference_remains_eligible_below_threshold(
+        self, search, in_bulk
+    ):
+        from .rag_search import search_passages
+
+        search.return_value = [
+            self._match(1, 0.10, "Article 5.2\n\nRègle correspondante."),
+            self._match(2, 0.10, "Article 5.3\n\nAutre règle."),
+        ]
+        search.return_value[0]["payload"]["section"] = "Article 5.2"
+        search.return_value[1]["payload"]["section"] = "Article 5.3"
+        in_bulk.return_value = {1: self._document(1, "Règlement")}
+
+        with patch.dict(
+            os.environ,
+            {
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_ID_POOL": "50",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+            },
+        ):
+            passages = search_passages("Que dit l'article 5.2 ?")
+
+        self.assertEqual([passage["section"] for passage in passages], ["Article 5.2"])
+        self.assertTrue(passages[0]["exact_requested_value"])
+        self.assertTrue(passages[0]["below_threshold"])
+
+    @patch("DocumentApp.rag_search.Document.objects.in_bulk")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_search_passages_transmits_top_k_and_payload_filters(self, search, in_bulk):
         from .rag_search import search_passages
 
@@ -429,7 +873,7 @@ class RagSearchTests(TestCase):
         )
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_sprint_sections_preserve_question_order_and_missing_sprint(
         self, search, in_bulk
     ):
@@ -454,7 +898,7 @@ class RagSearchTests(TestCase):
         self.assertEqual(len(result["sections"][1]["passages"]), 2)
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_threshold_applies_to_sprint_sections(self, search, in_bulk):
         from .rag_search import search_documents
 
@@ -470,7 +914,7 @@ class RagSearchTests(TestCase):
         self.assertEqual(len(result["sections"][1]["passages"]), 1)
 
     @patch("DocumentApp.rag_search.Document.objects.in_bulk")
-    @patch("DocumentApp.rag_search.qdrant_admin.search")
+    @patch("DocumentApp.rag_search.qdrant_admin.hybrid_search")
     def test_single_sprint_question_has_no_sections(self, search, in_bulk):
         from .rag_search import search_documents
 
@@ -482,8 +926,927 @@ class RagSearchTests(TestCase):
         self.assertEqual(result["sections"], [])
 
 
+class RagContextSourceTests(TestCase):
+    def setUp(self):
+        environment = patch.dict(
+            os.environ,
+            {
+                "QDRANT_URL": "https://qdrant.invalid",
+                "QDRANT_API_KEY": "test-qdrant-key",
+                "QDRANT_COLLECTION": "assistant-test-collection",
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_ID_POOL": "50",
+                "RAG_SEARCH_TOP_K": "12",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "LLM_API_KEY": "test-llm-key",
+                "LLM_MODEL": "qwen/qwen3.8-27b",
+                "LLM_TIMEOUT": "2",
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def _candidate(self, chunk_index, text, section="Sprint 3", page=None):
+        return {
+            "document_id": 27,
+            "chunk_index": chunk_index,
+            "title": "Guide",
+            "url": "/documents/27/telecharger/",
+            "section": section,
+            "page": page,
+            "text": text,
+        }
+
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_three_contiguous_chunks_are_one_source_without_overlap_duplicates(
+        self,
+        document_chunks,
+    ):
+        from .rag_search import context_sources
+
+        payloads = [
+            {
+                "document_id": 27,
+                "chunk_index": 4,
+                "section": "Sprint 3",
+                "page": 2,
+                "text": "Guide\n\nSprint 3\n\nObjectif. Résumé partagé",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 5,
+                "section": "Sprint 3",
+                "page": 3,
+                "text": (
+                    "Guide\n\nSprint 3\n\nRésumé partagé\nStories :\n"
+                    "- US-19\n- US-24"
+                ),
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 6,
+                "section": "Sprint 3",
+                "page": 3,
+                "text": "Guide\n\nSprint 3\n\n- US-24\nCritères de validation.",
+            },
+        ]
+        document_chunks.return_value = payloads
+        candidates = [
+            self._candidate(5, payloads[1]["text"], page=3),
+            self._candidate(4, payloads[0]["text"], page=2),
+            self._candidate(6, payloads[2]["text"], page=3),
+        ]
+
+        sources = context_sources(candidates)
+
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0]["number"], 1)
+        self.assertEqual(sources[0]["title"], "Guide")
+        self.assertEqual(sources[0]["section"], "Sprint 3")
+        self.assertEqual(sources[0]["page"], [2, 3])
+        self.assertEqual(sources[0]["link"], "/documents/27/telecharger/")
+        self.assertIn("- US-19\n- US-24", sources[0]["text"])
+        self.assertEqual(sources[0]["text"].count("Résumé partagé"), 1)
+        self.assertEqual(sources[0]["text"].count("US-24"), 1)
+        document_chunks.assert_called_once_with(27)
+
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_contiguous_subsections_with_the_same_parent_share_one_source(
+        self,
+        document_chunks,
+    ):
+        from .rag_search import context_sources
+
+        payloads = [
+            {
+                "document_id": 27,
+                "chunk_index": 1,
+                "section": "2.3 Sprint 3",
+                "page": 12,
+                "text": "Guide\n\n2.3 Sprint 3\n\nObjectif de sprint.",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 2,
+                "section": "2.3 Sprint 3 > Objectif",
+                "page": 12,
+                "text": (
+                    "Guide\n\n2.3 Sprint 3 > Objectif\n\n"
+                    "La version 1.0 est complète."
+                ),
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 3,
+                "section": "2.3 Sprint 3 > Livrables",
+                "page": 13,
+                "text": (
+                    "Guide\n\n2.3 Sprint 3 > Livrables\n\n"
+                    "Stories : US-04, US-15 et US-19."
+                ),
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 4,
+                "section": "2.4 Répartition",
+                "page": 14,
+                "text": "Guide\n\n2.4 Répartition\n\nDonnées de charge.",
+            },
+        ]
+        document_chunks.return_value = payloads
+
+        sources = context_sources(
+            [
+                self._candidate(
+                    3,
+                    payloads[2]["text"],
+                    "2.3 Sprint 3 > Livrables",
+                    13,
+                )
+            ]
+        )
+
+        self.assertEqual(len(sources), 1)
+        self.assertIn("La version 1.0 est complète.", sources[0]["text"])
+        self.assertIn("Stories : US-04, US-15 et US-19.", sources[0]["text"])
+        self.assertNotIn("Données de charge.", sources[0]["text"])
+        self.assertEqual(sources[0]["page"], [12, 13])
+
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_same_section_title_in_noncontiguous_runs_stays_separate(
+        self,
+        document_chunks,
+    ):
+        from .rag_search import context_sources
+
+        payloads = [
+            {
+                "document_id": 27,
+                "chunk_index": 1,
+                "section": "Sprint 3",
+                "page": 1,
+                "text": "Guide\n\nSprint 3\n\nPremier objectif.",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 2,
+                "section": "Sprint 4",
+                "page": 2,
+                "text": "Guide\n\nSprint 4\n\nAutre section.",
+            },
+            {
+                "document_id": 27,
+                "chunk_index": 3,
+                "section": "Sprint 3",
+                "page": 3,
+                "text": "Guide\n\nSprint 3\n\nDeuxième objectif.",
+            },
+        ]
+        document_chunks.return_value = payloads
+
+        sources = context_sources(
+            [
+                self._candidate(1, payloads[0]["text"], page=1),
+                self._candidate(3, payloads[2]["text"], page=3),
+            ]
+        )
+
+        self.assertEqual(len(sources), 2)
+        self.assertIn("Premier objectif", sources[0]["text"])
+        self.assertNotIn("Autre section", sources[0]["text"])
+        self.assertNotIn("Deuxième objectif", sources[0]["text"])
+        self.assertIn("Deuxième objectif", sources[1]["text"])
+        self.assertNotIn("Premier objectif", sources[1]["text"])
+
+    @patch("DocumentApp.rag_search.qdrant_admin.document_chunks")
+    def test_passage_without_section_uses_only_adjacent_chunks(self, document_chunks):
+        from .rag_search import context_sources
+
+        document_chunks.return_value = [
+            {
+                "document_id": 27,
+                "chunk_index": index,
+                "page": index + 1,
+                "text": f"Guide\n\nContenu du chunk {index} suffisamment long.",
+            }
+            for index in range(5)
+        ]
+
+        sources = context_sources(
+            [self._candidate(2, "Guide\n\nContenu du chunk 2 suffisamment long.", None, 3)]
+        )
+
+        self.assertEqual(
+            sources[0]["text"],
+            (
+                "Contenu du chunk 1 suffisamment long.\n\n"
+                "Contenu du chunk 2 suffisamment long.\n\n"
+                "Contenu du chunk 3 suffisamment long."
+            ),
+        )
+        self.assertEqual(sources[0]["page"], [2, 3, 4])
+
+
+class LLMClientTests(TestCase):
+    def setUp(self):
+        environment = patch.dict(
+            os.environ,
+            {
+                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "LLM_API_KEY": "test-llm-key",
+                "LLM_MODEL": "qwen/qwen3.8-27b",
+                "LLM_TIMEOUT": "2",
+                "QDRANT_URL": "https://qdrant.invalid",
+                "QDRANT_API_KEY": "test-qdrant-key",
+                "QDRANT_COLLECTION": "assistant-test-collection",
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_SEARCH_TOP_K": "12",
+                "RAG_ID_POOL": "50",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def _response(self, content="Réponse [1]", finish_reason="stop"):
+        from httpx import Response
+
+        return Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": content},
+                        "finish_reason": finish_reason,
+                    }
+                ]
+            },
+        )
+
+    def test_openai_compatible_request_uses_configured_groq_options(self):
+        from rag import llm
+
+        source = {"number": 1, "title": "Guide", "text": "Contenu source."}
+        with patch("rag.llm.httpx.post", return_value=self._response()) as post:
+            answer, included = llm.generate_answer("Question", [source])
+
+        self.assertEqual(answer, "Réponse [1]")
+        self.assertEqual(included, [source])
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-llm-key")
+        self.assertEqual(kwargs["headers"]["User-Agent"], "InsightHub")
+        self.assertEqual(kwargs["timeout"], 2.0)
+        self.assertEqual(kwargs["json"]["temperature"], 0.1)
+        self.assertEqual(kwargs["json"]["max_tokens"], 800)
+        self.assertEqual(kwargs["json"]["reasoning_effort"], "none")
+        self.assertEqual(kwargs["json"]["model"], "qwen/qwen3.8-27b")
+
+    def test_gpt_oss_request_disables_reasoning_in_the_response(self):
+        from rag import llm
+
+        with patch.dict(
+            os.environ,
+            {
+                "LLM_BASE_URL": "https://api.openai.com/v1",
+                "LLM_MODEL": "openai/gpt-oss-20b",
+            },
+        ), patch("rag.llm.httpx.post", return_value=self._response()) as post:
+            llm.generate_answer(
+                "Question",
+                [{"number": 1, "title": "Guide", "text": "Contenu."}],
+            )
+
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["reasoning_effort"], "low")
+        self.assertFalse(payload["include_reasoning"])
+
+    def test_missing_key_timeout_and_rate_limit_raise_sanitized_errors(self):
+        import httpx
+
+        from rag import llm
+
+        with patch.dict(os.environ, {"LLM_API_KEY": ""}), patch(
+            "rag.llm.httpx.post"
+        ) as post:
+            with self.assertRaises(llm.LLMUnavailable):
+                llm.generate_answer("question privée", [])
+        post.assert_not_called()
+
+        with patch(
+            "rag.llm.httpx.post",
+            side_effect=httpx.TimeoutException("test secret"),
+        ):
+            with self.assertRaises(llm.LLMUnavailable) as timeout_error:
+                llm.generate_answer("question privée", [])
+        self.assertNotIn("question privée", str(timeout_error.exception))
+        self.assertNotIn("test secret", str(timeout_error.exception))
+
+        with patch("rag.llm.httpx.post", return_value=httpx.Response(429)):
+            with self.assertRaises(llm.LLMUnavailable):
+                llm.generate_answer("Question", [])
+        with patch("rag.llm.httpx.post", return_value=httpx.Response(503)):
+            with self.assertRaises(llm.LLMUnavailable):
+                llm.generate_answer("Question", [])
+        with patch(
+            "rag.llm.httpx.post",
+            return_value=httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "  "}}]},
+            ),
+        ):
+            with self.assertRaises(llm.LLMUnavailable):
+                llm.generate_answer("Question", [])
+
+    def test_pii_is_masked_in_request_and_restored_in_answer(self):
+        from rag import llm
+
+        email = "personne@example.test"
+        phone = "+216 55 123 456"
+        second_phone = "06 12 34 56 78"
+        completion = (
+            "Contactez [EMAIL_1], [TEL_1] ou [TEL_2]. Le 2026-12-26, "
+            "le montant est 1 250 TND et l'identifiant US-24."
+        )
+        with patch("rag.llm.httpx.post", return_value=self._response(completion)) as post:
+            answer, _ = llm.generate_answer(
+                (
+                    f"Contact : {email}, {phone}, {second_phone}; "
+                    "date 2026-12-26; US-24."
+                ),
+                [
+                    {
+                        "number": 1,
+                        "title": "Guide",
+                        "text": (
+                            f"Contact : {email}, {phone}, {second_phone}; "
+                            "montant 1 250 TND."
+                        ),
+                    }
+                ],
+            )
+
+        submitted = post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertNotIn(email, submitted)
+        self.assertNotIn(phone, submitted)
+        self.assertNotIn(second_phone, submitted)
+        self.assertIn("[EMAIL_1]", submitted)
+        self.assertIn("[TEL_1]", submitted)
+        self.assertIn("[TEL_2]", submitted)
+        self.assertIn("2026-12-26", submitted)
+        self.assertIn("US-24", submitted)
+        self.assertIn(email, answer)
+        self.assertIn(phone, answer)
+        self.assertIn(second_phone, answer)
+        self.assertIn("2026-12-26", answer)
+        self.assertIn("1 250 TND", answer)
+        self.assertIn("US-24", answer)
+
+    def test_phone_masking_preserves_number_sequences_amounts_dates_and_ip_addresses(
+        self,
+    ):
+        from rag.llm import mask_sensitive_data
+
+        safe_values = (
+            "74 148 123 345",
+            "2020 2021 2022",
+            "12 500 000 habitants",
+            "192.168.1.1",
+            "2026-12-26",
+            "1 250 TND",
+        )
+        masked, replacements = mask_sensitive_data("; ".join(safe_values))
+        self.assertEqual(replacements, {})
+        for value in safe_values:
+            self.assertIn(value, masked)
+
+        phones = (
+            "+216 55 123 456",
+            "55 123 456",
+            "55123456",
+            "06 12 34 56 78",
+            "tél : 74 148 123 345",
+        )
+        masked, replacements = mask_sensitive_data("; ".join(phones))
+        self.assertEqual(len(replacements), len(phones))
+        for phone in phones:
+            self.assertNotIn(phone, masked)
+
+    def test_only_safe_source_fields_are_sent_to_the_llm(self):
+        from rag import llm
+
+        source = {
+            "number": 1,
+            "title": "Guide",
+            "section": "Chapitre 2",
+            "page": [2, 3],
+            "text": "Contenu source.",
+            "link": "/documents/27/telecharger/",
+            "url": "https://example.invalid/document",
+            "document_id": 27,
+        }
+        with patch("rag.llm.httpx.post", return_value=self._response()) as post:
+            _, included_sources = llm.generate_answer("Question", [source])
+
+        self.assertEqual(included_sources, [source])
+        user_message = post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertIn('"section":"Chapitre 2"', user_message)
+        self.assertIn('"text":"Contenu source."', user_message)
+        for private_field in ("link", "url", "document_id"):
+            self.assertNotIn(f'"{private_field}"', user_message)
+
+    def test_length_finish_reason_adds_visible_incomplete_warning(self):
+        from rag import llm
+
+        with patch(
+            "rag.llm.httpx.post",
+            return_value=self._response(
+                "Réponse coupée [1]",
+                finish_reason="length",
+            ),
+        ):
+            answer, _ = llm.generate_answer(
+                "Question",
+                [{"number": 1, "title": "Guide", "text": "Contenu."}],
+            )
+
+        self.assertIn("Réponse incomplète", answer)
+        self.assertIn("Réponse coupée [1]", answer)
+
+    def test_http_errors_log_only_status_and_grouped_citations_are_filtered(self):
+        import httpx
+
+        from rag import llm
+
+        source = {
+            "number": 1,
+            "title": "Guide",
+            "text": "Contenu privé du passage.",
+        }
+        with patch("rag.llm.httpx.post", return_value=httpx.Response(429)):
+            with self.assertLogs("rag.llm", level="WARNING") as rate_limit_logs:
+                with self.assertRaises(llm.LLMUnavailable) as error:
+                    llm.generate_answer("Question privée", [source])
+        self.assertEqual(error.exception.status_code, 429)
+        self.assertEqual(
+            str(error.exception),
+            "Quota atteint, réessayez dans une minute",
+        )
+        self.assertIn("http_status=429", "\n".join(rate_limit_logs.output))
+        for private_value in ("Question privée", "Contenu privé", "test-llm-key"):
+            self.assertNotIn(private_value, "\n".join(rate_limit_logs.output))
+
+        self.assertEqual(
+            llm.keep_valid_citations(
+                "Réponse [1, 9] et [8, 9].",
+                [source],
+            ),
+            "Réponse [1] et.",
+        )
+
+    def test_http_status_and_timeout_logs_exclude_request_content(self):
+        import httpx
+
+        from rag import llm
+
+        for status_code in (401, 503):
+            with self.subTest(status_code=status_code), patch(
+                "rag.llm.httpx.post",
+                return_value=httpx.Response(status_code),
+            ):
+                with self.assertLogs("rag.llm", level="WARNING") as logs:
+                    with self.assertRaises(llm.LLMUnavailable):
+                        llm.generate_answer(
+                            "question privée",
+                            [{"number": 1, "text": "passage privé"}],
+                        )
+                output = "\n".join(logs.output)
+                self.assertIn(f"http_status={status_code}", output)
+                self.assertNotIn("question privée", output)
+                self.assertNotIn("passage privé", output)
+                self.assertNotIn("test-llm-key", output)
+
+        with patch(
+            "rag.llm.httpx.post",
+            side_effect=httpx.TimeoutException("transport secret"),
+        ):
+            with self.assertLogs("rag.llm", level="WARNING") as timeout_logs:
+                with self.assertRaises(llm.LLMUnavailable):
+                    llm.generate_answer(
+                        "question privée",
+                        [{"number": 1, "text": "passage privé"}],
+                    )
+        timeout_output = "\n".join(timeout_logs.output)
+        self.assertIn("error_type=timeout", timeout_output)
+        self.assertNotIn("question privée", timeout_output)
+        self.assertNotIn("passage privé", timeout_output)
+        self.assertNotIn("transport secret", timeout_output)
+
+    def test_request_budget_drops_last_sources_and_invalid_citations_are_removed(self):
+        from rag import llm
+
+        sources = [
+            {"number": index, "title": f"Source {index}", "text": "x" * 7000}
+            for index in (1, 2, 3)
+        ]
+        with patch("rag.llm.httpx.post", return_value=self._response("Réponse [1] [3]")) as post:
+            answer, included = llm.generate_answer("Question", sources)
+
+        self.assertLess(len(included), len(sources))
+        self.assertNotIn('"number":3', post.call_args.kwargs["json"]["messages"][1]["content"])
+        self.assertEqual(llm.keep_valid_citations(answer, included), "Réponse [1]")
+
+
+class RagChunkerTests(TestCase):
+    def test_detects_named_markdown_and_numbered_headings_without_inventing_sections(self):
+        from rag.chunker import chunk_text
+
+        samples = (
+            (
+                "Article 5 : Responsabilité\nLe règlement expose la responsabilité.",
+                "Article 5 : Responsabilité",
+            ),
+            (
+                "Chapitre 2\nLe cours présente les notions fondamentales.",
+                "Chapitre 2",
+            ),
+            (
+                "## Procédure de validation\nLes étapes sont détaillées ici.",
+                "Procédure de validation",
+            ),
+            (
+                "3. Definition of Done\nLes critères de fin sont décrits ici.",
+                "3. Definition of Done",
+            ),
+            (
+                "Partie II : Responsabilités\nLes règles sont détaillées ici.",
+                "Partie II : Responsabilités",
+            ),
+            (
+                "Annexe A : Références\nLes documents associés sont listés ici.",
+                "Annexe A : Références",
+            ),
+        )
+        for text, expected_section in samples:
+            with self.subTest(expected_section=expected_section):
+                chunks = chunk_text(text, {"source": "document.txt"})
+                self.assertEqual(chunks[0]["metadata"]["section"], expected_section)
+
+        plain = chunk_text(
+            "Texte sans titre identifié, suffisamment long pour être indexé.",
+            {"source": "plain.txt"},
+        )
+        self.assertNotIn("section", plain[0]["metadata"])
+
+    def test_numbered_lists_tables_page_numbers_and_repeated_headers_are_not_sections(self):
+        from rag.chunker import chunk_text
+
+        text = (
+            "# Rapport général\n\n"
+            "1. Première tâche\n2. Deuxième tâche\n\n"
+            "4. Tâche isolée\nUne explication de la tâche suit.\n\n"
+            "| Article 5 | Valeur |\n| --- | --- |\n"
+            "3\nContenu conservé."
+            "\f# Rapport général\n\nSuite du document suffisamment longue."
+        )
+        chunks = chunk_text(
+            text,
+            {"source": "report.pdf", "page_count": 2},
+            chunk_size=200,
+            chunk_overlap=20,
+        )
+
+        self.assertTrue(chunks)
+        self.assertTrue(all("section" not in chunk["metadata"] for chunk in chunks))
+
+    def test_pdf_font_styled_headings_remain_active_until_the_next_heading(self):
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "course.pdf"
+            pdf = canvas.Canvas(str(path))
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 760, "Le texte introductif est suffisamment détaillé.")
+            pdf.setFont("Helvetica-Bold", 17)
+            pdf.drawString(40, 720, "Concepts fondamentaux")
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 700, "Le chapitre explique les concepts principaux.")
+            pdf.showPage()
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 760, "La suite du texte reste dans la section précédente.")
+            pdf.setFont("Helvetica-Bold", 17)
+            pdf.drawString(40, 720, "Exercices pratiques")
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 700, "Les exercices concluent le cours.")
+            pdf.save()
+
+            extracted = extract_text(path)
+            chunks = chunk_text(
+                extracted["text"],
+                extracted["metadata"],
+                chunk_size=200,
+                chunk_overlap=20,
+            )
+
+        sections_by_page = {
+            chunk["metadata"]["page"]: chunk["metadata"].get("section")
+            for chunk in chunks
+        }
+        self.assertEqual(sections_by_page[1], "Concepts fondamentaux")
+        self.assertEqual(sections_by_page[2], "Exercices pratiques")
+        continuation = next(
+            chunk for chunk in chunks if "La suite du texte" in chunk["text"]
+        )
+        self.assertEqual(
+            continuation["metadata"]["section"],
+            "Concepts fondamentaux",
+        )
+
+    def test_markdown_subheading_keeps_its_numbered_parent_section(self):
+        from rag.chunker import chunk_text
+
+        chunks = chunk_text(
+            "2.3 Sprint 3 : Plan\n"
+            "L'objectif de cette section décrit la livraison.\n"
+            "## Livrables\n"
+            "Stories : US-04, US-15 et US-19.",
+            {"source": "planning.md"},
+            chunk_size=200,
+            chunk_overlap=20,
+        )
+
+        self.assertEqual(
+            [chunk["metadata"]["section"] for chunk in chunks],
+            [
+                "2.3 Sprint 3 : Plan",
+                "2.3 Sprint 3 : Plan > Livrables",
+            ],
+        )
+        self.assertIn(
+            "2.3 Sprint 3 : Plan > Livrables",
+            chunks[1]["text"],
+        )
+
+    def test_pdf_font_size_levels_build_parent_and_subsection_path(self):
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "nested-headings.pdf"
+            pdf = canvas.Canvas(str(path))
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 780, "Introduction suffisamment longue.")
+            pdf.setFont("Helvetica-Bold", 18)
+            pdf.drawString(40, 750, "Objectif général")
+            pdf.setFont("Helvetica-Bold", 14)
+            pdf.drawString(40, 725, "Livrables")
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(40, 700, "Les livrables du chapitre sont listés.")
+            pdf.save()
+
+            extracted = extract_text(path)
+            chunks = chunk_text(
+                extracted["text"],
+                extracted["metadata"],
+                chunk_size=200,
+                chunk_overlap=20,
+            )
+
+        target = next(
+            chunk for chunk in chunks if "Les livrables du chapitre" in chunk["text"]
+        )
+        self.assertEqual(
+            target["metadata"]["section"],
+            "Objectif général > Livrables",
+        )
+
+    def test_bold_labels_stay_in_their_pdf_sections_and_context_is_sent_to_llm(
+        self,
+    ):
+        from httpx import Response
+
+        from DocumentApp.rag_search import context_sources
+        from rag import llm
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        pages = (
+            (
+                "2.2 Sprint 2 : Plan",
+                "Stories : US-14 et US-21.",
+                "Livrables de fin de sprint : modules métier.",
+            ),
+            (
+                "2.3 Sprint 3 : Plan",
+                "Stories : US-04, US-15 et US-19.",
+                "Livrables de fin de sprint : version finale.",
+            ),
+            (
+                "Article 5 : Responsabilité",
+                "Objet : préciser les responsabilités.",
+                "Sanctions : appliquer les mesures prévues.",
+            ),
+            (
+                "Chapitre 2 : Définitions",
+                "Définition : une notion du cours.",
+                "Exemples : deux cas pratiques.",
+            ),
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "headings.pdf"
+            pdf = canvas.Canvas(str(path))
+            for heading, first_label, second_label in pages:
+                pdf.setFont("Helvetica-Bold", 17)
+                pdf.drawString(40, 760, heading)
+                pdf.setFont("Helvetica-Bold", 10)
+                pdf.drawString(40, 730, first_label)
+                pdf.drawString(40, 710, second_label)
+                pdf.showPage()
+            pdf.save()
+
+            extracted = extract_text(path)
+            chunks = chunk_text(
+                extracted["text"],
+                extracted["metadata"],
+                chunk_size=400,
+                chunk_overlap=40,
+            )
+
+        payloads = []
+        for index, chunk in enumerate(chunks):
+            payloads.append(
+                {
+                    "document_id": 27,
+                    "chunk_index": index,
+                    "section": chunk["metadata"]["section"],
+                    "page": chunk["metadata"]["page"],
+                    "text": f"Guide\n\n{chunk['text']}",
+                }
+            )
+        self.assertEqual(
+            [chunk["metadata"]["section"] for chunk in chunks],
+            [page[0] for page in pages],
+        )
+        for label in (
+            "Stories :",
+            "Livrables de fin de sprint :",
+            "Objet :",
+            "Sanctions :",
+            "Définition :",
+            "Exemples :",
+        ):
+            self.assertNotIn(label, [chunk["metadata"]["section"] for chunk in chunks])
+
+        with patch(
+            "DocumentApp.rag_search.qdrant_admin.document_chunks",
+            return_value=payloads,
+        ), patch.dict(
+            os.environ,
+            {
+                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "LLM_API_KEY": "test-llm-key",
+                "LLM_MODEL": "qwen/qwen3.8-27b",
+                "LLM_TIMEOUT": "2",
+                "QDRANT_URL": "https://qdrant.invalid",
+                "QDRANT_API_KEY": "test-qdrant-key",
+                "QDRANT_COLLECTION": "assistant-test-collection",
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_SEARCH_TOP_K": "12",
+                "RAG_ID_POOL": "50",
+                "RAG_ID_BOOST": "0.15",
+                "RAG_ID_PENALTY": "0.15",
+            },
+        ), patch(
+            "rag.llm.httpx.post",
+            return_value=Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {"content": "Réponse courte [1]."},
+                            "finish_reason": "stop",
+                        }
+                    ]
+                },
+            ),
+        ) as post:
+            for index, (expected_labels, other_labels) in enumerate(
+                (
+                    ((pages[0][1], pages[0][2]), (pages[1][1], pages[1][2])),
+                    ((pages[1][1], pages[1][2]), (pages[0][1], pages[0][2])),
+                    ((pages[2][1], pages[2][2]), (pages[3][1], pages[3][2])),
+                    ((pages[3][1], pages[3][2]), (pages[2][1], pages[2][2])),
+                )
+            ):
+                chunk = chunks[index]
+                candidate = {
+                    "document_id": 27,
+                    "chunk_index": index,
+                    "title": "Guide",
+                    "url": "/documents/27/telecharger/",
+                    "section": chunk["metadata"]["section"],
+                    "page": chunk["metadata"]["page"],
+                    "text": payloads[index]["text"],
+                }
+                sources = context_sources([candidate])
+                llm.generate_answer("Question de test", sources)
+                request_message = post.call_args.kwargs["json"]["messages"][1]["content"]
+                for expected_content in expected_labels:
+                    self.assertIn(expected_content, request_message)
+                for other_content in other_labels:
+                    self.assertNotIn(other_content, request_message)
+
+    def test_pdf_table_row_that_looks_like_a_heading_is_not_marked_as_one(self):
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "table.pdf"
+            pdf = canvas.Canvas(str(path))
+            pdf.setFont("Helvetica", 11)
+            pdf.drawString(40, 760, "Une introduction générale.")
+            pdf.setFont("Helvetica-Bold", 10)
+            pdf.drawString(40, 720, "Article 5")
+            pdf.setFont("Helvetica", 10)
+            pdf.drawString(300, 720, "Valeur du tableau")
+            pdf.setFont("Helvetica-Bold", 17)
+            pdf.drawString(40, 680, "Règle principale")
+            pdf.setFont("Helvetica", 11)
+            pdf.drawString(40, 660, "Description suffisamment longue pour indexation.")
+            pdf.save()
+
+            extracted = extract_text(path)
+            chunks = chunk_text(extracted["text"], extracted["metadata"])
+
+        self.assertIn("Article 5\tValeur du tableau", extracted["text"])
+        article_chunks = [
+            chunk
+            for chunk in chunks
+            if "Article 5" in chunk["text"]
+        ]
+        self.assertEqual(len(article_chunks), 1)
+        self.assertNotEqual(article_chunks[0]["metadata"].get("section"), "Article 5")
+
+    def test_docx_and_html_table_cells_are_preserved_without_creating_headings(self):
+        from docx import Document as WordDocument
+
+        from rag.chunker import chunk_text
+        from rag.extractor import extract_text
+
+        with TemporaryDirectory() as directory:
+            docx_path = Path(directory) / "table.docx"
+            document = WordDocument()
+            document.add_paragraph("Introduction au règlement.")
+            cells = document.add_table(rows=1, cols=2).rows[0].cells
+            cells[0].text = "Article 5"
+            cells[1].text = "Valeur du tableau"
+            document.save(docx_path)
+
+            html_path = Path(directory) / "table.html"
+            html_path.write_text(
+                "<p>Introduction au règlement.</p>"
+                "<table><tr><td>Article 5</td><td>Valeur du tableau</td></tr></table>",
+                encoding="utf-8",
+            )
+
+            for path in (docx_path, html_path):
+                with self.subTest(file_type=path.suffix):
+                    extracted = extract_text(path)
+                    chunks = chunk_text(extracted["text"], extracted["metadata"])
+                    self.assertIn("Article 5\tValeur du tableau", extracted["text"])
+                    self.assertTrue(
+                        all(
+                            chunk["metadata"].get("section") != "Article 5"
+                            for chunk in chunks
+                        )
+                    )
+
+
 class AssistantChatTests(TestCase):
     def setUp(self):
+        environment = patch.dict(
+            os.environ,
+            {
+                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "LLM_API_KEY": "test-llm-key",
+                "LLM_MODEL": "qwen/qwen3.8-27b",
+                "LLM_TIMEOUT": "2",
+                "QDRANT_URL": "https://qdrant.invalid",
+                "QDRANT_API_KEY": "test-qdrant-key",
+                "QDRANT_COLLECTION": "assistant-test-collection",
+                "RAG_MIN_SCORE": "0.30",
+                "RAG_SEARCH_TOP_K": "12",
+                "RAG_ID_POOL": "50",
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
         self.user = make_user(email=f"assistant-{uuid.uuid4().hex}@test.invalid")
         self.client.force_login(self.user)
         self.ask_url = reverse("DocumentApp:assistant_ask")
@@ -611,7 +1974,11 @@ class AssistantChatTests(TestCase):
         self.assertEqual(response.json()["status"], "ok")
         self.assertIn("answer", response.json())
         self.assertIn("sections", response.json())
-        search.assert_called_once_with("Question non journalisée")
+        self.assertFalse(response.json()["generated"])
+        search.assert_called_once_with(
+            "Question non journalisée",
+            include_sources=True,
+        )
 
     @patch("DocumentApp.assistant_views.rag_search.search_documents")
     def test_ask_empty_response_has_null_answer_and_empty_sections(self, search):
@@ -624,15 +1991,231 @@ class AssistantChatTests(TestCase):
             "sections": [],
         }
 
-        response = self.client.post(
-            self.ask_url,
-            data=json.dumps({"question": "Question sans résultat"}),
-            content_type="application/json",
-        )
+        with patch(
+            "DocumentApp.assistant_views.llm.generate_answer"
+        ) as generate:
+            response = self.client.post(
+                self.ask_url,
+                data=json.dumps({"question": "Question sans résultat"}),
+                content_type="application/json",
+            )
 
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.json()["answer"])
         self.assertEqual(response.json()["sections"], [])
+        self.assertFalse(response.json()["generated"])
+        generate.assert_not_called()
+
+    @patch("DocumentApp.assistant_views.llm.generate_answer")
+    @patch("DocumentApp.assistant_views.rag_search.search_documents")
+    def test_ask_generates_answer_with_valid_numbered_sources(self, search, generate):
+        source = {
+            "number": 1,
+            "title": "Guide",
+            "section": "Sprint 3",
+            "page": [2, 3],
+            "link": "/documents/27/telecharger/",
+            "text": "Stories : US-24.",
+        }
+        search_result = {
+            "status": "ok",
+            "summary": "Un passage trouvé.",
+            "documents": [],
+            "answer": {"text": "Extrait existant."},
+            "sections": [],
+            "sources": [source],
+        }
+        search.return_value = search_result
+        generate.return_value = ("Les stories sont US-24 [1] [9].", [source])
+
+        response = self.client.post(
+            self.ask_url,
+            data=json.dumps({"question": "Quelles stories du Sprint 3 ?"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["answer"],
+            "Les stories sont US-24 [1].",
+        )
+        self.assertEqual(response.json()["sources"], [source])
+        self.assertTrue(response.json()["generated"])
+        generate.assert_called_once_with(
+            "Quelles stories du Sprint 3 ?",
+            [source],
+        )
+
+    def test_llm_unavailable_returns_existing_excerpts_with_warning(
+        self,
+    ):
+        from rag.llm import LLMUnavailable
+
+        fallback_answer = {
+            "document_id": 27,
+            "title": "Guide",
+            "text": "Extrait existant.",
+            "url": "/documents/27/telecharger/",
+        }
+        search_result = {
+            "status": "ok",
+            "summary": "Un passage trouvé.",
+            "documents": [],
+            "answer": fallback_answer,
+            "sections": [],
+            "sources": [
+                {
+                    "number": 1,
+                    "title": "Guide",
+                    "section": "Sprint 3",
+                    "page": [2],
+                    "link": "/documents/27/telecharger/",
+                    "text": "Stories : US-24.",
+                }
+            ],
+        }
+
+        with patch(
+            "DocumentApp.assistant_views.rag_search.search_documents",
+            return_value=search_result,
+        ), patch(
+            "DocumentApp.assistant_views.llm.generate_answer",
+            side_effect=LLMUnavailable("service secret"),
+        ) as generate:
+            response = self.client.post(
+                self.ask_url,
+                data=json.dumps({"question": "Quelles stories du Sprint 3 ?"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer"], fallback_answer)
+        self.assertFalse(response.json()["generated"])
+        self.assertIn("génération IA est indisponible", response.json()["warning"])
+        generate.assert_called_once()
+
+    def test_rate_limit_fallback_shows_quota_warning_with_retrieved_excerpts(self):
+        from rag.llm import LLMUnavailable
+
+        fallback_answer = {
+            "document_id": 27,
+            "title": "Guide",
+            "text": "Extrait conservé.",
+            "url": "/documents/27/telecharger/",
+        }
+        search_result = {
+            "status": "ok",
+            "summary": "Un passage trouvé.",
+            "documents": [],
+            "answer": fallback_answer,
+            "sections": [],
+            "sources": [
+                {
+                    "number": 1,
+                    "title": "Guide",
+                    "section": "Sprint 3",
+                    "page": [13],
+                    "link": "/documents/27/telecharger/",
+                    "text": "Stories : US-04.",
+                }
+            ],
+        }
+        with patch(
+            "DocumentApp.assistant_views.rag_search.search_documents",
+            return_value=search_result,
+        ), patch(
+            "DocumentApp.assistant_views.llm.generate_answer",
+            side_effect=LLMUnavailable(
+                "Quota atteint, réessayez dans une minute",
+                status_code=429,
+            ),
+        ):
+            response = self.client.post(
+                self.ask_url,
+                data=json.dumps({"question": "Quelles stories du Sprint 3 ?"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["generated"])
+        self.assertEqual(response.json()["answer"], fallback_answer)
+        self.assertEqual(
+            response.json()["warning"],
+            "Quota atteint, réessayez dans une minute",
+        )
+
+    def test_assistant_limits_each_user_to_ten_questions_per_minute(self):
+        from django.core.cache import cache
+
+        source = {
+            "number": 1,
+            "title": "Guide",
+            "section": "Sprint 3",
+            "page": [2],
+            "link": "/documents/27/telecharger/",
+            "text": "Stories : US-24.",
+        }
+        cache_key = f"dochub-assistant-llm:{self.user.pk}"
+        cache.delete(cache_key)
+        self.addCleanup(cache.delete, cache_key)
+        search_result = {
+            "status": "ok",
+            "summary": "Un passage trouvé.",
+            "documents": [],
+            "answer": None,
+            "sections": [],
+            "sources": [source],
+        }
+        with patch(
+            "DocumentApp.assistant_views.rag_search.search_documents",
+            return_value=search_result,
+        ) as search, patch(
+            "DocumentApp.assistant_views.llm.generate_answer",
+            side_effect=lambda question, sources: ("Réponse [1]", sources),
+        ) as generate:
+            responses = [
+                self.client.post(
+                    self.ask_url,
+                    data=json.dumps({"question": "Question"}),
+                    content_type="application/json",
+                )
+                for _ in range(11)
+            ]
+
+        self.assertEqual([response.status_code for response in responses[:10]], [200] * 10)
+        self.assertEqual(responses[10].status_code, 429)
+        self.assertEqual(search.call_count, 10)
+        self.assertEqual(generate.call_count, 10)
+
+    def test_demo_endpoint_is_admin_only_and_returns_generated_answer(self):
+        demo_url = reverse("DocumentApp:assistant_demo")
+        response = self.client.post(
+            demo_url,
+            data=json.dumps({"question": "Présente l'assistant."}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse("DocumentApp:liste"))
+
+        admin = make_user(
+            email=f"assistant-demo-admin-{uuid.uuid4().hex}@test.invalid",
+            role=User.Role.ADMIN,
+        )
+        self.client.force_login(admin)
+        with patch(
+            "DocumentApp.assistant_views.llm.generate_answer",
+            side_effect=lambda question, sources: ("Réponse courte [1].", sources),
+        ) as generate:
+            response = self.client.post(
+                demo_url,
+                data=json.dumps({"question": "Présente l'assistant."}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer"], "Réponse courte [1].")
+        self.assertTrue(response.json()["generated"])
+        generate.assert_called_once()
 
     @patch(
         "DocumentApp.assistant_views.rag_search.search_documents",
@@ -650,14 +2233,24 @@ class AssistantChatTests(TestCase):
         self.assertNotIn("Qdrant indisponible", response.content.decode("utf-8"))
 
     def test_assistant_javascript_does_not_assign_inner_html(self):
+        repository_root = Path(__file__).resolve().parents[1]
         javascript = (
-            Path(__file__).resolve().parents[1] / "static" / "js" / "assistant.js"
+            repository_root / "static" / "js" / "assistant.js"
+        ).read_text(encoding="utf-8")
+        common_javascript = (
+            repository_root / "static" / "js" / "rag_common.js"
         ).read_text(encoding="utf-8")
 
         self.assertIsNone(re.search(r"\binnerHTML\s*=", javascript))
         self.assertNotIn("Score :", javascript)
         self.assertNotIn("Très pertinent", javascript)
         self.assertNotIn("Meilleur résultat", javascript)
+        self.assertIn("passage.section", javascript)
+        self.assertIn("result.generated", javascript)
+        self.assertIn("result.sources", javascript)
+        self.assertIn("Réponse générée automatiquement par IA", javascript)
+        self.assertIn("dochub-assistant__warning", javascript)
+        self.assertIn("element.textContent = String(text)", common_javascript)
 
 
 class DocumentRagIntegrationTests(TestCase):
@@ -744,6 +2337,55 @@ class DocumentRagIntegrationTests(TestCase):
         )
         self.assertEqual(chunks[0]["metadata"]["file_type"], "markdown")
         self.assertIn("searchable chunk", chunks[0]["text"])
+
+    def test_reindexing_reuses_stable_point_ids(self):
+        content = (
+            b"# Guide\n\nThis document has enough text to create an indexed chunk."
+        )
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                document = Document.objects.create(
+                    titreDocument="Guide réindexé",
+                    fichier=SimpleUploadedFile("guide.md", content),
+                )
+                with patch("DocumentApp.rag.QdrantIndexer") as indexer_class:
+                    indexer_class.return_value.replace_document_chunks.return_value = 1
+                    index_document(document)
+                    first_ids = [
+                        chunk["id"]
+                        for chunk in indexer_class.return_value.replace_document_chunks.call_args.args[1]
+                    ]
+                    index_document(document)
+                    second_ids = [
+                        chunk["id"]
+                        for chunk in indexer_class.return_value.replace_document_chunks.call_args.args[1]
+                    ]
+
+        self.assertEqual(first_ids, second_ids)
+        self.assertEqual(
+            indexer_class.return_value.replace_document_chunks.call_count,
+            2,
+        )
+
+    def test_reindex_rag_command_processes_all_documents(self):
+        from django.core.management import call_command
+
+        documents = [
+            Document.objects.create(titreDocument="Premier document"),
+            Document.objects.create(titreDocument="Second document"),
+        ]
+        output = StringIO()
+
+        with patch(
+            "DocumentApp.management.commands.reindex_rag.index_document"
+        ) as index_mock:
+            call_command("reindex_rag", stdout=output)
+
+        self.assertCountEqual(
+            [call.args[0].pk for call in index_mock.call_args_list],
+            [document.pk for document in documents],
+        )
+        self.assertIn("2 réussite(s), 0 erreur(s)", output.getvalue())
 
     def test_index_document_without_file_deletes_existing_chunks_without_error(self):
         document = Document.objects.create(titreDocument="Sans fichier")
@@ -855,6 +2497,12 @@ class DocumentIndexingSignalTests(TestCase):
 
 class QdrantCollectionEnsureTests(TestCase):
     def setUp(self):
+        collection_environment = patch.dict(
+            os.environ,
+            {"QDRANT_COLLECTION": DEFAULT_COLLECTION_NAME},
+        )
+        collection_environment.start()
+        self.addCleanup(collection_environment.stop)
         self.client = MagicMock()
         self.client.collection_exists.return_value = False
         self.client.get_embedding_size.return_value = 384
@@ -862,8 +2510,48 @@ class QdrantCollectionEnsureTests(TestCase):
     def _indexer(self):
         with patch("rag.embedder.create_qdrant_client", return_value=self.client), patch(
             "rag.embedder.get_embedding_model"
+        ), patch(
+            "rag.embedder.get_sparse_embedding_model"
         ):
             return QdrantIndexer()
+
+    def _collection_config(self, size=384):
+        return SimpleNamespace(
+            params=SimpleNamespace(
+                vectors={
+                    "dense": models.VectorParams(
+                        size=size,
+                        distance=models.Distance.COSINE,
+                    )
+                },
+                sparse_vectors={
+                    "sparse": models.SparseVectorParams(
+                        modifier=models.Modifier.IDF,
+                    )
+                },
+            )
+        )
+
+    def test_french_rag_defaults(self):
+        from rag import embedder
+
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(get_chunk_settings(), (400, 80))
+            self.assertEqual(DEFAULT_EMBEDDING_MODEL, (
+                "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+            ))
+            self.assertEqual(DEFAULT_COLLECTION_NAME, "dochub_documents_hybrid")
+
+        embedder.get_sparse_embedding_model.cache_clear()
+        try:
+            with patch("rag.embedder.SparseTextEmbedding") as model_factory:
+                embedder.get_sparse_embedding_model()
+            model_factory.assert_called_once_with(
+                model_name="Qdrant/bm25",
+                language="french",
+            )
+        finally:
+            embedder.get_sparse_embedding_model.cache_clear()
 
     def test_collection_is_created_with_configured_model_dimension_and_cosine(self):
         indexer = self._indexer()
@@ -872,9 +2560,16 @@ class QdrantCollectionEnsureTests(TestCase):
 
         self.client.create_collection.assert_called_once()
         kwargs = self.client.create_collection.call_args.kwargs
-        self.assertEqual(kwargs["collection_name"], "dochub_documents")
-        self.assertEqual(kwargs["vectors_config"].size, 384)
-        self.assertEqual(kwargs["vectors_config"].distance, models.Distance.COSINE)
+        self.assertEqual(kwargs["collection_name"], "dochub_documents_hybrid")
+        self.assertEqual(kwargs["vectors_config"]["dense"].size, 384)
+        self.assertEqual(
+            kwargs["vectors_config"]["dense"].distance,
+            models.Distance.COSINE,
+        )
+        self.assertEqual(
+            kwargs["sparse_vectors_config"]["sparse"].modifier,
+            models.Modifier.IDF,
+        )
         index_schemas = {
             call.kwargs["field_name"]: call.kwargs["field_schema"]
             for call in self.client.create_payload_index.call_args_list
@@ -891,7 +2586,11 @@ class QdrantCollectionEnsureTests(TestCase):
 
     def test_first_chunk_upsert_automatically_creates_collection(self):
         indexer = self._indexer()
-        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]):
+        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]), patch.object(
+            indexer,
+            "embed_sparse_texts",
+            return_value=[models.SparseVector(indices=[1], values=[1.0])],
+        ):
             indexed = indexer.upsert_chunks(
                 [
                     {
@@ -905,19 +2604,68 @@ class QdrantCollectionEnsureTests(TestCase):
         self.assertEqual(indexed, 1)
         self.client.create_collection.assert_called_once()
         self.client.upsert.assert_called_once()
+        self.assertEqual(
+            set(self.client.upsert.call_args.kwargs["points"][0].vector),
+            {"dense", "sparse"},
+        )
+
+    def test_section_context_is_embedded_for_dense_and_sparse_without_payload_duplication(
+        self,
+    ):
+        indexer = self._indexer()
+        dense_texts = []
+        sparse_texts = []
+        chunks = [
+            {
+                "id": "point-1",
+                "text": (
+                    "Guide\n\n2.2 Sprint 2 : Plan\n\n"
+                    "Stories : US-14 et US-21."
+                ),
+                "metadata": {
+                    "document_id": 27,
+                    "title": "Guide",
+                    "section": "2.2 Sprint 2 : Plan",
+                },
+            },
+            {
+                "id": "point-2",
+                "text": "Guide\n\nLa suite continue.",
+                "metadata": {
+                    "document_id": 27,
+                    "title": "Guide",
+                    "section": "2.2 Sprint 2 : Plan",
+                },
+            },
+        ]
+        with patch.object(
+            indexer,
+            "embed_texts",
+            side_effect=lambda texts: dense_texts.extend(texts) or [[0.1] * 384] * 2,
+        ), patch.object(
+            indexer,
+            "embed_sparse_texts",
+            side_effect=lambda texts: sparse_texts.extend(texts)
+            or [models.SparseVector(indices=[1], values=[1.0])] * 2,
+        ):
+            indexer.upsert_chunks(chunks)
+
+        expected = [
+            chunks[0]["text"],
+            "Guide\n\n2.2 Sprint 2 : Plan\n\nLa suite continue.",
+        ]
+        self.assertEqual(dense_texts, expected)
+        self.assertEqual(sparse_texts, expected)
+        self.assertEqual(
+            self.client.upsert.call_args.kwargs["points"][0].payload["text"],
+            chunks[0]["text"],
+        )
 
     def test_existing_collection_is_not_recreated(self):
         self.client.collection_exists.return_value = True
         self.client.get_collection.return_value = SimpleNamespace(
             payload_schema={},
-            config=SimpleNamespace(
-                params=SimpleNamespace(
-                    vectors=models.VectorParams(
-                        size=384,
-                        distance=models.Distance.COSINE,
-                    )
-                )
-            )
+            config=self._collection_config(),
         )
         indexer = self._indexer()
 
@@ -925,7 +2673,7 @@ class QdrantCollectionEnsureTests(TestCase):
 
         self.client.create_collection.assert_not_called()
         self.client.get_collection.assert_called_once_with(
-            collection_name="dochub_documents"
+            collection_name="dochub_documents_hybrid"
         )
         self.assertEqual(self.client.create_payload_index.call_count, 4)
 
@@ -938,14 +2686,7 @@ class QdrantCollectionEnsureTests(TestCase):
                 "type_document": SimpleNamespace(data_type="keyword"),
                 "thematique": SimpleNamespace(data_type="keyword"),
             },
-            config=SimpleNamespace(
-                params=SimpleNamespace(
-                    vectors=models.VectorParams(
-                        size=384,
-                        distance=models.Distance.COSINE,
-                    )
-                )
-            ),
+            config=self._collection_config(),
         )
         indexer = self._indexer()
 
@@ -958,7 +2699,11 @@ class QdrantCollectionEnsureTests(TestCase):
         self.client.create_payload_index.side_effect = RuntimeError("index unavailable")
         self.client.get_collection.return_value = SimpleNamespace(payload_schema={})
         indexer = self._indexer()
-        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]):
+        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]), patch.object(
+            indexer,
+            "embed_sparse_texts",
+            return_value=[models.SparseVector(indices=[1], values=[1.0])],
+        ):
             with self.assertLogs("rag.embedder", level="ERROR") as logs:
                 indexed = indexer.upsert_chunks(
                     [
@@ -987,14 +2732,7 @@ class QdrantCollectionEnsureTests(TestCase):
             {},
         )
         self.client.get_collection.return_value = SimpleNamespace(
-            config=SimpleNamespace(
-                params=SimpleNamespace(
-                    vectors=models.VectorParams(
-                        size=384,
-                        distance=models.Distance.COSINE,
-                    )
-                )
-            )
+            config=self._collection_config(),
         )
         indexer = self._indexer()
 
@@ -1002,20 +2740,13 @@ class QdrantCollectionEnsureTests(TestCase):
 
         self.client.create_collection.assert_called_once()
         self.client.get_collection.assert_called_once_with(
-            collection_name="dochub_documents"
+            collection_name="dochub_documents_hybrid"
         )
 
     def test_existing_dimension_mismatch_is_logged_and_not_modified(self):
         self.client.collection_exists.return_value = True
         self.client.get_collection.return_value = SimpleNamespace(
-            config=SimpleNamespace(
-                params=SimpleNamespace(
-                    vectors=models.VectorParams(
-                        size=128,
-                        distance=models.Distance.COSINE,
-                    )
-                )
-            )
+            config=self._collection_config(size=128),
         )
         indexer = self._indexer()
 
@@ -1026,6 +2757,29 @@ class QdrantCollectionEnsureTests(TestCase):
         self.assertIn("dimension 128", "\n".join(logs.output))
         self.assertIn("dimension 384", "\n".join(logs.output))
         self.client.create_collection.assert_not_called()
+        self.client.create_payload_index.assert_not_called()
+
+    def test_existing_legacy_collection_is_rejected_without_modification(self):
+        self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            payload_schema={},
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors=models.VectorParams(
+                        size=384,
+                        distance=models.Distance.COSINE,
+                    ),
+                    sparse_vectors=None,
+                )
+            ),
+        )
+        indexer = self._indexer()
+
+        with self.assertRaisesRegex(CollectionSchemaMismatch, "nouvelle collection"):
+            indexer.ensure_collection()
+
+        self.client.create_collection.assert_not_called()
+        self.client.create_payload_index.assert_not_called()
 
     def test_document_deletion_only_removes_chunks_without_creating_a_collection(self):
         indexer = self._indexer()
@@ -1033,13 +2787,17 @@ class QdrantCollectionEnsureTests(TestCase):
         indexer.delete_document(27)
 
         self.client.collection_exists.assert_called_once_with(
-            collection_name="dochub_documents"
+            collection_name="dochub_documents_hybrid"
         )
         self.client.create_collection.assert_not_called()
         self.client.delete.assert_not_called()
 
     def test_document_deletion_filters_only_the_target_document_chunks(self):
         self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            payload_schema={},
+            config=self._collection_config(),
+        )
         indexer = self._indexer()
 
         indexer.delete_document(27)
@@ -1051,9 +2809,77 @@ class QdrantCollectionEnsureTests(TestCase):
             27,
         )
 
+    def test_replacing_chunks_removes_only_stale_chunks_for_the_target_document(self):
+        self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            payload_schema={},
+            config=self._collection_config(),
+        )
+        indexer = self._indexer()
+        with patch.object(indexer, "embed_texts", return_value=[[0.1] * 384]), patch.object(
+            indexer,
+            "embed_sparse_texts",
+            return_value=[models.SparseVector(indices=[1], values=[1.0])],
+        ):
+            indexer.replace_document_chunks(
+                27,
+                [
+                    {
+                        "id": "current-point",
+                        "text": "Chunk courant.",
+                        "metadata": {"document_id": 27, "chunk_index": 0},
+                    }
+                ],
+            )
+
+        selector = self.client.delete.call_args.kwargs["points_selector"]
+        conditions = selector.filter.must
+        self.assertEqual(
+            [(condition.key, condition.match.value) for condition in conditions[:1]],
+            [("document_id", 27)],
+        )
+        self.assertEqual(conditions[1].key, "chunk_index")
+        self.assertEqual(conditions[1].range.gte, 1)
+        self.assertEqual(
+            self.client.upsert.call_args.kwargs["points"][0].id,
+            "current-point",
+        )
+        self.assertEqual(
+            self.client.delete.call_args.kwargs["collection_name"],
+            "dochub_documents_hybrid",
+        )
+
+    def test_document_deletion_does_not_modify_a_legacy_collection(self):
+        self.client.collection_exists.return_value = True
+        self.client.get_collection.return_value = SimpleNamespace(
+            payload_schema={},
+            config=SimpleNamespace(
+                params=SimpleNamespace(
+                    vectors=models.VectorParams(
+                        size=384,
+                        distance=models.Distance.COSINE,
+                    ),
+                    sparse_vectors=None,
+                )
+            ),
+        )
+        indexer = self._indexer()
+
+        with self.assertRaises(CollectionSchemaMismatch):
+            indexer.delete_document(27)
+
+        self.client.delete.assert_not_called()
+        self.client.create_payload_index.assert_not_called()
+
 
 class QdrantAdminViewTests(TestCase):
     def setUp(self):
+        collection_environment = patch.dict(
+            os.environ,
+            {"QDRANT_COLLECTION": "dochub_documents"},
+        )
+        collection_environment.start()
+        self.addCleanup(collection_environment.stop)
         self.admin = make_user(
             email=f"qdrant-admin-{uuid.uuid4().hex}@test.invalid",
             role=User.Role.ADMIN,
@@ -1338,6 +3164,45 @@ class QdrantAdminViewTests(TestCase):
         search_form = page.split(f'action="{self.detail_url}"', 1)[1].split("</form>", 1)[0]
         self.assertIn('name="csrfmiddlewaretoken"', search_form)
 
+    def test_collection_detail_search_uses_section_ranking(self):
+        self.client.force_login(self.admin)
+        collection = {
+            **self.collection,
+            "dimension_display": "384",
+            "distance_display": "Cosine",
+        }
+        raw_results = [
+            {
+                "score": 0.95,
+                "payload": {
+                    "text": "Sprint 2\n\nLes fonctions sont reportées au Sprint 3.",
+                    "section": "Sprint 2",
+                },
+            },
+            {
+                "score": 0.80,
+                "payload": {
+                    "text": "Sprint 3\n\nStories : US-31 et US-32.",
+                    "section": "Sprint 3",
+                },
+            },
+        ]
+        with patch(
+            "DocumentApp.views_qdrant.qdrant_admin.search",
+            return_value=raw_results,
+        ) as search, patch(
+            "DocumentApp.views_qdrant.qdrant_admin.collection_details",
+            return_value=collection,
+        ), patch(
+            "DocumentApp.views_qdrant.qdrant_admin.sample_points",
+            return_value={"points": [], "offset": 0, "next_offset": None},
+        ):
+            response = self.client.post(self.detail_url, {"query": "Sprint 3"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["search_results"][0]["section"], "Sprint 3")
+        self.assertEqual(search.call_args.kwargs["top_k"], 50)
+
     def test_qdrant_unavailable_shows_message_instead_of_server_error(self):
         self.client.force_login(self.admin)
         with self.assertLogs("DocumentApp.views_qdrant", level="ERROR"):
@@ -1506,8 +3371,17 @@ class QdrantAdminViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         client.create_collection.assert_called_once()
         vectors_config = client.create_collection.call_args.kwargs["vectors_config"]
-        self.assertEqual(vectors_config.size, 384)
-        self.assertEqual(vectors_config.distance, models.Distance.COSINE)
+        self.assertEqual(vectors_config["dense"].size, 384)
+        self.assertEqual(
+            vectors_config["dense"].distance,
+            models.Distance.COSINE,
+        )
+        self.assertEqual(
+            client.create_collection.call_args.kwargs["sparse_vectors_config"][
+                "sparse"
+            ].modifier,
+            models.Modifier.IDF,
+        )
         self.assertContains(response, "Collection active :")
         self.assertContains(response, "dochub_documents")
         self.assertContains(response, "présente")
@@ -1640,8 +3514,9 @@ class QdrantAdminServiceTests(TestCase):
             qdrant_admin.search("collection-1", "question", 2)
 
         client.create_collection.assert_called_once()
+        vectors_config = client.create_collection.call_args.kwargs["vectors_config"]
         self.assertEqual(
-            client.create_collection.call_args.kwargs["vectors_config"].distance,
+            vectors_config["dense"].distance,
             models.Distance.COSINE,
         )
 
@@ -1657,3 +3532,49 @@ class QdrantAdminServiceTests(TestCase):
             model_factory.assert_called_once_with(model_name="test-model")
         finally:
             embedder._cached_embedding_model.cache_clear()
+
+
+class QdrantHybridSearchTests(TestCase):
+    def test_dense_sparse_search_use_same_filter_and_fuse_with_rrf(self):
+        indexer = QdrantIndexer.__new__(QdrantIndexer)
+        indexer.collection_name = "dochub_documents_hybrid"
+        indexer.client = MagicMock()
+        indexer.client.query_points.side_effect = [
+            SimpleNamespace(
+                points=[
+                    SimpleNamespace(id="dense-only", score=0.9, payload={"text": "dense"}),
+                    SimpleNamespace(id="both", score=0.8, payload={"text": "both"}),
+                ]
+            ),
+            SimpleNamespace(
+                points=[
+                    SimpleNamespace(id="both", score=1.2, payload={"text": "both"}),
+                    SimpleNamespace(id="sparse-only", score=1.0, payload={"text": "sparse"}),
+                ]
+            ),
+        ]
+        indexer.ensure_collection = MagicMock()
+        indexer.embed_texts = MagicMock(return_value=[[0.1] * 384])
+        indexer.embed_sparse_query = MagicMock(
+            return_value=models.SparseVector(indices=[1], values=[1.0])
+        )
+        query_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="type_document",
+                    match=models.MatchValue(value="PDF"),
+                )
+            ]
+        )
+
+        results = indexer.search("Question française", top_k=2, filter=query_filter)
+
+        self.assertEqual([result["id"] for result in results], ["both", "dense-only"])
+        self.assertAlmostEqual(results[0]["rrf_score"], 1 / 62 + 1 / 61)
+        self.assertEqual(results[0]["dense_score"], 0.8)
+        self.assertEqual(results[0]["sparse_score"], 1.2)
+        dense_call, sparse_call = indexer.client.query_points.call_args_list
+        self.assertEqual(dense_call.kwargs["using"], "dense")
+        self.assertEqual(sparse_call.kwargs["using"], "sparse")
+        self.assertIs(dense_call.kwargs["query_filter"], query_filter)
+        self.assertIs(sparse_call.kwargs["query_filter"], query_filter)

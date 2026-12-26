@@ -23,12 +23,14 @@
       return element;
     }
 
-    function addAttribution(parent) {
+    function addAttribution(parent, generated) {
       addText(
         parent,
         "p",
         "dochub-assistant__attribution",
-        "Résultats trouvés automatiquement dans les documents"
+        generated
+          ? "Réponse générée automatiquement par IA"
+          : "Résultats trouvés automatiquement dans les documents"
       );
     }
 
@@ -66,15 +68,22 @@
     function addSource(parent, passage) {
       const source = document.createElement("p");
       source.className = "dochub-assistant__source";
-      const page = passage.page ? "page " + passage.page : "page non précisée";
+      const pageValue = Array.isArray(passage.page)
+        ? passage.page.join(", ")
+        : passage.page;
+      const page = pageValue ? "page " + pageValue : "page non précisée";
+      const section = passage.section
+        ? ", section " + passage.section
+        : "";
+      const number = passage.number ? "[" + passage.number + "] " : "Source : ";
       addText(
         source,
         "span",
         "",
-        "Source : " + passage.title + ", " + page + " "
+        number + passage.title + ", " + page + section + " "
       );
       const link = document.createElement("a");
-      link.href = passage.url;
+      link.href = passage.link || passage.url;
       link.textContent = "Ouvrir le document";
       source.appendChild(link);
       parent.appendChild(source);
@@ -179,10 +188,27 @@
       const reply = document.createElement("article");
       reply.className = "dochub-assistant__reply";
       addText(reply, "p", "dochub-assistant__summary", result.summary);
+      if (result.warning) {
+        addText(reply, "p", "dochub-assistant__warning", result.warning);
+      }
       const terms = common.questionTerms(question);
       const featuredKeys = new Set();
 
-      if (result.sections && result.sections.length) {
+      if (result.generated && typeof result.answer === "string") {
+        const block = document.createElement("section");
+        block.className = "dochub-assistant__answer-section";
+        addText(block, "h2", "dochub-assistant__answer-title", "Réponse");
+        addText(
+          block,
+          "p",
+          "dochub-assistant__generated-answer",
+          result.answer
+        );
+        (result.sources || []).forEach(function (source) {
+          addSource(block, source);
+        });
+        reply.appendChild(block);
+      } else if (result.sections && result.sections.length) {
         result.sections.forEach(function (section) {
           const block = document.createElement("section");
           block.className = "dochub-assistant__answer-section";
@@ -224,7 +250,7 @@
         featuredKeys,
         terms
       );
-      addAttribution(reply);
+      addAttribution(reply, result.generated === true);
       replies.appendChild(reply);
     }
 

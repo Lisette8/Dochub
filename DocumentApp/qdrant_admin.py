@@ -6,6 +6,7 @@ from qdrant_client import QdrantClient, models
 
 from rag.embedder import (
     DEFAULT_EMBEDDING_MODEL,
+    QdrantIndexer,
     create_qdrant_client,
     ensure_qdrant_collection,
     get_embedding_model,
@@ -177,6 +178,35 @@ def indexed_document_ids(name: str) -> set[Any]:
             return document_ids
 
 
+def document_chunks(document_id: int) -> list[dict[str, Any]]:
+    """Return indexed chunk payloads for one document in the active collection."""
+    name = active_collection_name()
+    _validate_collection_name(name)
+    client = _client()
+    query_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="document_id",
+                match=models.MatchValue(value=document_id),
+            )
+        ]
+    )
+    chunks: list[dict[str, Any]] = []
+    cursor: int | str | None = None
+    while True:
+        points, cursor = client.scroll(
+            collection_name=name,
+            scroll_filter=query_filter,
+            limit=SCROLL_BATCH_SIZE,
+            offset=cursor,
+            with_payload=["document_id", "chunk_index", "section", "page", "text"],
+            with_vectors=False,
+        )
+        chunks.extend(point.payload or {} for point in points)
+        if cursor is None:
+            return chunks
+
+
 def search(
     name: str,
     query: str,
@@ -228,5 +258,21 @@ def search(
     ]
 
 
+def hybrid_search(
+    name: str,
+    query: str,
+    top_k: int,
+    query_filter: models.Filter | None = None,
+) -> list[dict[str, Any]]:
+    """Search the active hybrid collection and fuse dense/sparse ranks with RRF."""
+    if name != active_collection_name():
+        raise ValueError("La recherche hybride exige la collection RAG active.")
+    return QdrantIndexer(collection_name=name).search(
+        query,
+        top_k=top_k,
+        filter=query_filter,
+    )
+
+
 def active_collection_name() -> str:
-    return os.getenv("QDRANT_COLLECTION", "dochub_documents")
+    return os.getenv("QDRANT_COLLECTION", "dochub_documents_hybrid")

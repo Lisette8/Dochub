@@ -7,6 +7,11 @@ app_name = "DocumentApp"
 urlpatterns = [
     path("assistant/", assistant_views.assistant, name="assistant"),
     path("assistant/ask/", assistant_views.assistant_ask, name="assistant_ask"),
+    path(
+        "assistant/demo/",
+        assistant_views.AssistantLLMDemoView.as_view(),
+        name="assistant_demo",
+    ),
 
     path(
         "qdrant/search/",

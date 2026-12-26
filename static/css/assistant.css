@@ -22,6 +22,8 @@
 .dochub-assistant__summary {
   margin: 0 0 14px; font: 500 .74rem/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #B9C3FF;
 }
+.dochub-assistant__warning { color: #F2D59B; font-weight: 600; }
+.dochub-assistant__generated-answer { white-space: pre-wrap; }
 .dochub-assistant__answer-section {
   border: 0;
   border-top: 3px solid var(--bleu);

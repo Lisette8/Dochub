@@ -4,9 +4,7 @@ Developer handoff for configuring, running, and maintaining DocHub's retrieval-a
 
 ## 1. What the RAG module does
 
-DocHub extracts text from uploaded documents, splits it into overlapping passages, creates embeddings locally with FastEmbed, and stores the passages and vectors in a hosted Qdrant collection. When an authenticated user asks a question in the assistant, DocHub embeds the query, retrieves relevant passages, and returns document links and excerpts.
-
-The current assistant is retrieval-based: it shows retrieved evidence and excerpts; it does not call a generative language model to write a new answer.
+DocHub extracts text from uploaded documents, splits it into passages without crossing detected section boundaries, creates dense and sparse embeddings locally with FastEmbed, and stores the passages and vectors in a hosted Qdrant collection. Searches combine the dense multilingual model and French BM25 sparse vectors, then fuse their rankings with reciprocal rank fusion (RRF). The authenticated assistant expands its best matches with contiguous chunks from the same section family and can use an OpenAI-compatible language model to write a cited answer.
 
 ### Request and indexing lifecycle
 
@@ -14,7 +12,8 @@ The current assistant is retrieval-based: it shows retrieved evidence and excerp
 2. Django saves the document. A `post_save` signal waits until the database transaction commits, then extracts and indexes the file.
 3. Supported files are parsed, chunked, embedded, and upserted into the configured Qdrant collection.
 4. When a document is deleted, its chunks are removed from Qdrant after the database transaction commits.
-5. The assistant embeds a question, searches Qdrant, applies score and identifier ranking, and links results back to current DocHub documents.
+5. The assistant embeds a question, searches Qdrant, applies score, identifier, and section ranking, loads nearby chunks for its best matches, and links sources back to current DocHub documents.
+6. If `LLM_API_KEY` is configured, the assistant sends the question and numbered source groups to the configured chat-completion API. Without a key or when the service is unavailable, it displays the existing retrieved excerpts instead.
 
 Relevant implementation: `DocumentApp/rag.py`, `DocumentApp/signals.py`, `DocumentApp/rag_search.py`, `DocumentApp/assistant_views.py`, and `rag/`.
 
@@ -55,7 +54,7 @@ Fill in the required values. Do not commit `.env`; it contains credentials and i
 | `DB_ROOT_PASSWORD` | Password for the Oracle container's administrative account. |
 | `QDRANT_URL` | HTTPS endpoint copied from the Qdrant Cloud cluster dashboard. |
 | `QDRANT_API_KEY` | API key for that cluster. Keep it private. |
-| `QDRANT_COLLECTION` | Collection name to use, e.g. `dochub_documents` (letters, numbers, `_`, `-`; max 64 characters). |
+| `QDRANT_COLLECTION` | New collection name to use, e.g. `dochub_documents_hybrid` (letters, numbers, `_`, `-`; max 64 characters). |
 
 Use the Qdrant cluster endpoint beginning with `https://`. The application requires an HTTPS hosted endpoint and an API key; a local or loopback Qdrant URL is intentionally rejected.
 
@@ -65,18 +64,41 @@ The example's database settings are `DB_HOST=db`, `DB_PORT=1521`, and `DB_NAME=F
 
 | Variable | Example value | Purpose |
 |---|---:|---|
-| `QDRANT_COLLECTION` | Set a collection name, e.g. `dochub_documents` | Active collection; created automatically when needed. |
-| `RAG_EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | FastEmbed model used for both document and query embeddings. |
-| `RAG_CHUNK_SIZE` | `500` | Maximum passage size used during document indexing. |
-| `RAG_CHUNK_OVERLAP` | `150` | Overlap between adjacent chunks; must be less than chunk size. |
+| `QDRANT_COLLECTION` | `dochub_documents_hybrid` | New active hybrid collection; created automatically when needed. |
+| `RAG_EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 384-dimensional FastEmbed dense model for both documents and queries. |
+| Sparse model | `Qdrant/bm25`, language `french` | FastEmbed lexical sparse model; Qdrant applies its IDF modifier. |
+| `RAG_CHUNK_SIZE` | `400` | Maximum passage size in characters used during document indexing. |
+| `RAG_CHUNK_OVERLAP` | `80` | Approximate overlap in characters between adjacent chunks; must be less than chunk size. |
 | `RAG_BATCH_SIZE` | `64` | Number of texts processed per embedding batch. |
 | `RAG_SEARCH_TOP_K` | `12` | Maximum search passages considered for a normal question. |
-| `RAG_MIN_SCORE` | `0.30` | Minimum cosine score retained by normal search. |
+| `RAG_MIN_SCORE` | `0.30` | Minimum dense cosine score retained by normal search. Exact requested codes, section references, years, amounts, and longer numbers remain eligible below the threshold; an isolated one- or two-digit number does not. RRF is never compared to this threshold. |
 | `RAG_SCORE_HIGH` / `RAG_SCORE_MEDIUM` | `0.60` / `0.45` | Labels a result's relevance in the assistant response. |
 | `RAG_ID_POOL` | `50` | Candidate count when a question includes sprint or story identifiers. |
 | `RAG_ID_BOOST` / `RAG_ID_PENALTY` | `0.15` / `0.15` | Identifier-based ranking adjustments. |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Base URL of an OpenAI-compatible chat-completion service. |
+| `LLM_API_KEY` | *(empty)* | Optional API key. Leave empty to use retrieval-only excerpt fallback. |
+| `LLM_MODEL` | `qwen/qwen3.8-27b` | Chat-completion model name. |
+| `LLM_TIMEOUT` | `30` | Request timeout in seconds. |
 
-The values above come from `.env.example`. The code also has fallback defaults when a setting is omitted; keep the example file as the source of the team's intended development configuration. Changing the embedding model may make an existing collection incompatible because vector dimensions must match. Use a new collection name for a model migration and reindex into it rather than changing the model against a populated collection.
+The values above come from `.env.example`. The code also has fallback defaults when a setting is omitted; keep the example file as the source of the team's intended development configuration. The hybrid schema has a named `dense` cosine vector and a named `sparse` BM25 vector with Qdrant IDF. An existing collection with the old dense-only schema is rejected without modification. Set `QDRANT_COLLECTION` to a new collection name (the example uses `dochub_documents_hybrid`) before indexing; the application does not migrate or delete an existing collection.
+
+## 3.1 Section-aware extraction and retrieval
+
+The chunker recognizes Markdown headings (`#` through `###`), numbered headings, and named headings such as chapters, articles, sections, parts, and annexes. For PDFs, standalone text larger than the page's typical font or set in a bold font is used as a heading signal. A label followed by content on the same line (for example, `Stories : US-14`) is not promoted to a heading just because it is bold. Parent/child headings are recorded as a path, such as `2.3 Sprint 3 > Livrables`. Repeated page headers, page numbers, table rows, and ordinary sequential numbered lists are not section boundaries. When the text is ambiguous, it is left unclassified.
+
+A recognized heading starts a new chunk group; overlap stays within that section. Its `section` path is stored in the point payload and remains active across following pages until another heading appears. Section context is prepended to the dense and sparse embedding input where it is not already present in the chunk. The displayed excerpt omits that duplicated heading and the assistant shows the section beside the page number.
+
+Questions containing a reference such as `Sprint 3`, `Article 5`, `section 2.4`, or `Chapitre 2` rank matching section payloads before body-text mentions and other sections of the same type. Explicit codes such as `REF-12` compare both their letter prefix and number; code ranges are expanded for ranking. Other questions receive only a small ranking preference for matching section-title words; they can still return passages from other sections. The configured dense-score threshold and filters remain in effect.
+
+## 3.2 Assistant context and generated answers
+
+For answer generation, the assistant takes at most its three best retrieval matches and loads the indexed chunks for each matching document. A source group includes only the contiguous run around a matched chunk: its document ID, section path, and `chunk_index` are used together, so separate sections with the same heading are not joined. Contiguous subsections sharing a parent are included in the same source. Chunks are restored to index order, repeated overlap text is removed, and each source is capped at approximately 3,000 characters. If a match has no section, only its immediately preceding and following chunks are considered. Source metadata includes its title, section, page list, and document link; only the number, title, section, page, and text are sent to the LLM.
+
+The LLM client sends an OpenAI-compatible `POST /chat/completions` request with a French, source-only system prompt, temperature `0.1`, and a maximum of 800 output tokens. The prompt budget reserves room for that output; if necessary, the last sources are removed until the input is within the approximate 5,000-token request budget. Groq Qwen models receive `reasoning_effort=none`; `openai/gpt-oss` models receive `reasoning_effort=low` and `include_reasoning=false`. The client does not log keys, questions, source passages, or answers.
+
+Email addresses and supported international, Tunisian, and French telephone formats are replaced with numbered placeholders and restored in the answer. Dates, amounts, IP addresses, and identifiers such as `US-24` are retained. If the provider stops at its output limit, the answer includes an incomplete-response warning. Invalid citations are removed, including invalid members of grouped citations. A missing key, refusal, timeout, network failure, non-success HTTP response, or empty completion results in a retrieval-excerpt fallback; a 429 response displays a quota warning. These conditions do not prevent Django from starting. The assistant accepts at most 10 valid questions per user per minute. An administrator-only LLM demonstration endpoint is available at `POST /documents/assistant/demo/`; it uses a fixed demonstration source and does not query Qdrant.
+
+The FastEmbed model cache is persisted in the named Docker volume `dochub_fastembed_cache`, mounted at `/var/cache/fastembed`. This assistant change does not alter the vector schema or collection. Reindex documents whose section metadata was created before the improved heading detection/hierarchy so their corrected section paths and chunk boundaries replace the old chunks; `reindex_rag` only replaces/deletes chunks for documents it successfully processes. Older points without section metadata use the adjacent-chunk fallback.
 
 ## 4. Start DocHub
 
@@ -96,7 +118,7 @@ docker compose exec web python manage.py createsuperuser
 
 Open the application at <http://localhost:8000>. Docker Compose exposes the web service on port 8000 by default; set `WEB_HOST_PORT` in `.env` if that port is already in use.
 
-The first request that uses RAG may take longer while FastEmbed downloads and initializes the configured model. Qdrant's collection is created automatically when indexing or searching, using the configured model's vector size and cosine distance.
+The first request that uses RAG may take longer while FastEmbed downloads and initializes both models. Qdrant's collection is created automatically when indexing or searching, using a 384-dimensional cosine dense vector and a sparse vector configured for BM25 IDF.
 
 ## 5. Index documents and verify search
 
@@ -114,13 +136,13 @@ PDF indexing requires extractable text. Image-only/scanned PDFs need OCR, which 
 
 ### Reindex existing DocHub records
 
-Use this after configuring RAG for the first time, changing chunking settings, or recovering an index:
+Use this after configuring RAG for the first time, changing chunking settings or heading detection, or recovering an index:
 
 ```bash
-docker compose exec web python manage.py reindex_documents
+docker compose exec web python manage.py reindex_rag
 ```
 
-The command prints a success/error summary and logs failures per document. Inspect both the command output and web logs; a completed command can still report individual failures.
+The command prints a success/error summary and logs failures per document. It can be rerun: document chunk IDs are deterministic, current chunks are upserted, and stale chunks are removed only for each successfully reindexed document. Documents not processed by this command are not deleted or rewritten in Qdrant. The collection and vector schema are unchanged. Inspect both the command output and web logs; a completed command can still report individual failures.
 
 To inspect matching passages and their scores while tuning search thresholds:
 
@@ -156,8 +178,8 @@ For local development or tests without Oracle, the project supports SQLite with 
 |---|---|
 | Startup fails because a required environment value is missing | Check `.env` is in the repository root and contains database credentials and `SECRET_KEY`. Restart the stack after editing it. |
 | Qdrant rejects the connection or authentication | Verify `QDRANT_URL` is the cluster's full HTTPS endpoint and `QDRANT_API_KEY` belongs to that cluster. Check outbound network access from Docker. |
-| Collection/model dimension mismatch | The collection was created with vectors from another model. Keep the existing model, or configure a new collection name and reindex. Do not delete a shared collection to resolve this. |
-| A document upload succeeds but no passages appear | Check `docker compose logs web`; verify the file extension is supported and the PDF contains extractable text. Run `reindex_documents` after fixing the source or configuration. |
+| Collection schema mismatch | The configured collection may use the previous dense-only schema or a different vector configuration. Choose a new `QDRANT_COLLECTION` name and run `reindex_rag`; do not delete or modify the old collection to resolve this. |
+| A document upload succeeds but no passages appear | Check `docker compose logs web`; verify the file extension is supported and the PDF contains extractable text. Run `reindex_rag` after fixing the source or configuration. |
 | Assistant reports no relevant content | Confirm the document is indexed, test a query using `rag_probe`, and review `RAG_MIN_SCORE` and the relevance thresholds. |
 | Port 8000 or 1521 is already occupied | Set `WEB_HOST_PORT` or `ORACLE_HOST_PORT` in `.env`, then recreate the affected service. |
 
@@ -165,11 +187,11 @@ For local development or tests without Oracle, the project supports SQLite with 
 
 - **Extraction and supported formats:** `rag/extractor.py`
 - **Chunking and overlap rules:** `rag/chunker.py`
-- **Embedding, Qdrant connection, and indexing:** `rag/embedder.py`
+- **Dense/sparse embeddings, Qdrant schema, and indexing:** `rag/embedder.py`
 - **DocHub document indexing/deletion:** `DocumentApp/rag.py` and `DocumentApp/signals.py`
 - **Search ranking and response formatting:** `DocumentApp/rag_search.py`
 - **Assistant request handling:** `DocumentApp/assistant_views.py`
-- **Backfill and diagnostics:** `DocumentApp/management/commands/reindex_documents.py` and `rag_probe.py`
+- **Backfill and diagnostics:** `DocumentApp/management/commands/reindex_rag.py` and `rag_probe.py`
 - **Configuration template:** `.env.example`
 
 When modifying ingestion or ranking, run `docker compose exec web python manage.py test DocumentApp` and verify a real indexed document against the configured Qdrant cluster.
