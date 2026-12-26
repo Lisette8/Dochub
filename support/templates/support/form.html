@@ -87,6 +87,10 @@
         </div>
       </div>
 
+      {% if not object %}
+      <div id="similaires" class="card" style="display:none; margin: 0 0 18px; padding: 14px 16px; border-left: 4px solid var(--warn);" aria-live="polite"></div>
+      {% endif %}
+
       {% if ia_active and not object %}
       <div id="ia-suggestion" class="cell-hint" aria-live="polite" style="margin: -6px 0 18px; font-size: 0.8rem;"></div>
       {% endif %}
@@ -162,10 +166,65 @@
   setupCounter("ticket-titre", "titre-counter", 200, 5);
   setupCounter("ticket-description", "desc-counter", 5000, 15);
 
-  {% if ia_active and not object %}
-  // US40 : l'IA propose une catégorie et une priorité quand le titre et la description sont remplis
+  {% if not object %}
   var titre = document.getElementById("ticket-titre");
   var desc = document.getElementById("ticket-description");
+
+  // US64 : avant l'envoi, signale ses tickets et les documents qui ressemblent à la demande
+  var boite = document.getElementById("similaires");
+  var dernierSim = "";
+  function section(intitule, elements, detail) {
+    if (!elements.length) return;
+    var h = document.createElement("div");
+    h.style.fontWeight = "600";
+    h.textContent = intitule;
+    boite.appendChild(h);
+    var ul = document.createElement("ul");
+    ul.style.margin = "4px 0 10px 18px";
+    elements.forEach(function(e) {
+      var li = document.createElement("li");
+      var a = document.createElement("a");
+      a.href = e.url; a.target = "_blank"; a.rel = "noopener";
+      a.textContent = e.titre;
+      li.appendChild(a);
+      li.appendChild(document.createTextNode(" — " + detail(e)));
+      ul.appendChild(li);
+    });
+    boite.appendChild(ul);
+  }
+  function chercherSimilaires() {
+    var t = titre.value.trim(), d = desc.value.trim();
+    if (t.length < 5 || d.length < 15 || t + "\n" + d === dernierSim) return;
+    dernierSim = t + "\n" + d;
+    fetch("{% url 'support:similaires' %}", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value
+      },
+      body: JSON.stringify({titre: t, description: d})
+    })
+      .then(function(r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function(s) {
+        boite.replaceChildren();
+        if (!s.tickets.length && !s.documents.length) { boite.style.display = "none"; return; }
+        var intro = document.createElement("div");
+        intro.className = "cell-hint";
+        intro.style.marginBottom = "8px";
+        intro.textContent = "Avant d'envoyer, ces éléments répondent peut-être déjà à votre demande :";
+        boite.appendChild(intro);
+        section("Vos tickets similaires", s.tickets, function(e) { return e.statut + ", similarité " + e.score + " %"; });
+        section("Documents qui peuvent vous aider", s.documents, function(e) { return "pertinence " + e.score + " %"; });
+        boite.style.display = "block";
+      })
+      .catch(function() { boite.style.display = "none"; });
+  }
+  titre.addEventListener("blur", chercherSimilaires);
+  desc.addEventListener("blur", chercherSimilaires);
+  {% endif %}
+
+  {% if ia_active and not object %}
+  // US40 : l'IA propose une catégorie et une priorité quand le titre et la description sont remplis
   var cat = document.getElementById("ticket-categorie");
   var prio = document.getElementById("ticket-priorite");
   var info = document.getElementById("ia-suggestion");

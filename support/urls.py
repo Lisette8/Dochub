@@ -8,6 +8,7 @@ urlpatterns = [
     path("", views.TicketListView.as_view(), name="liste"),
     path("nouveau/", views.TicketCreateView.as_view(), name="creer"),
     path("suggerer/", views.TicketSuggestionView.as_view(), name="suggerer"),
+    path("similaires/", views.TicketSimilairesView.as_view(), name="similaires"),
     path("<int:pk>/", views.TicketDetailView.as_view(), name="detail"),
     path("<int:pk>/modifier/", views.TicketUpdateView.as_view(), name="modifier"),
     path("<int:pk>/repondre/", views.TicketReplyView.as_view(), name="repondre"),

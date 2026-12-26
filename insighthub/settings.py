@@ -275,3 +275,4 @@ PROFIL_TESSERACT_CMD = env("PROFIL_TESSERACT_CMD", default="")
 # IA du module Support (API Groq gratuite : https://console.groq.com/keys). Sans clé, l'IA est désactivée.
 GROQ_API_KEY = env("GROQ_API_KEY", default="")
 GROQ_MODEL = env("GROQ_MODEL", default="openai/gpt-oss-20b")
+SUPPORT_SIMILARITE_SEUIL = env.float("SUPPORT_SIMILARITE_SEUIL", default=0.6)

@@ -1,4 +1,5 @@
 import json
+import logging
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -10,7 +11,7 @@ from django.views import View
 
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
-from . import ia
+from . import ia, similaires
 from .forms import (
     AdminCommentaireForm, AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm,
 )
@@ -21,6 +22,8 @@ from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Q, Val
 from users.permissions import AdminRequiredMixin
 from users.models import User
 
+
+logger = logging.getLogger(__name__)
 
 CLOS = [Ticket.Statut.RESOLU, Ticket.Statut.FERME]
 CARTES = {  # statut: (libellé, icône, fond, texte, explication)
@@ -60,23 +63,53 @@ class TicketCreateView(LoginRequiredMixin, CreateView):
         return super().get_context_data(ia_active=ia.suggestion_activee(), **kwargs)
 
 
+def _titre_et_description(request):
+    """Lit {titre, description} du corps JSON ; None si invalide ou trop court."""
+    try:
+        donnees = json.loads(request.body)
+        titre, description = donnees["titre"].strip(), donnees["description"].strip()
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return None
+    if len(titre) < 5 or len(description) < 15:
+        return None
+    return titre[:200], description[:2000]
+
+
 class TicketSuggestionView(LoginRequiredMixin, View):
     """US40 : suggère une catégorie et une priorité à partir du titre et de la description."""
 
     def post(self, request):
-        try:
-            donnees = json.loads(request.body)
-            titre, description = donnees["titre"].strip(), donnees["description"].strip()
-        except (ValueError, KeyError, AttributeError, TypeError):
+        texte = _titre_et_description(request)
+        if texte is None:
             return JsonResponse({"message": "Requête invalide."}, status=400)
         if not ia.suggestion_activee():
             return JsonResponse({"message": "Suggestion désactivée."}, status=503)
-        if len(titre) < 5 or len(description) < 15:
-            return JsonResponse({"message": "Titre ou description trop courts."}, status=400)
         try:
-            return JsonResponse(ia.suggerer_ticket(titre[:200], description[:2000]))
+            return JsonResponse(ia.suggerer_ticket(*texte))
         except ia.IAIndisponible:
             return JsonResponse({"message": "Suggestion indisponible pour le moment."}, status=503)
+
+
+class TicketSimilairesView(LoginRequiredMixin, View):
+    """US64 : ses tickets et les documents proches de la demande en cours de saisie."""
+
+    def post(self, request):
+        texte = _titre_et_description(request)
+        if texte is None:
+            return JsonResponse({"message": "Requête invalide."}, status=400)
+        requete = " ".join(texte)
+        resultat = {}
+        for cle, chercher in (
+            ("tickets", lambda: similaires.tickets_proches(request.user, requete)),
+            ("documents", lambda: similaires.documents_proches(requete)),
+        ):
+            try:
+                resultat[cle] = chercher()
+            except Exception:  # Qdrant ou modèle indisponible : on n'affiche simplement rien
+                logger.warning("Recherche de %s proches impossible", cle, exc_info=True)
+                resultat[cle] = []
+        return JsonResponse(resultat)
+
 
 class TicketDetailView(LoginRequiredMixin, DetailView):
     model = Ticket
