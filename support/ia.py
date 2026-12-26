@@ -6,7 +6,7 @@ import urllib.request
 
 from django.conf import settings
 
-from .models import Ticket
+from .models import ParametresSupport, Ticket
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,11 @@ class IAIndisponible(Exception):
 
 def active():
     return bool(settings.GROQ_API_KEY)
+
+
+def suggestion_activee():
+    """Clé API présente ET interrupteur activé par un admin."""
+    return active() and ParametresSupport.charger().suggestion_ia
 
 
 def demander(messages, *, json_mode=False, temperature=0.2):

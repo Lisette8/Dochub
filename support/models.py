@@ -168,3 +168,17 @@ class Commentaire(models.Model):
 
     def __str__(self):
         return f"Commentaire #{self.pk} sur le ticket #{self.ticket_id}"
+
+
+class ParametresSupport(models.Model):
+    """Réglages du module, modifiables par les admins (une seule ligne)."""
+
+    suggestion_ia = models.BooleanField("suggestion IA de la catégorie et de la priorité", default=True)
+
+    class Meta:
+        verbose_name = "paramètres du support"
+        verbose_name_plural = "paramètres du support"
+
+    @classmethod
+    def charger(cls):
+        return cls.objects.get_or_create(pk=1)[0]

@@ -14,7 +14,7 @@ from . import ia
 from .forms import (
     AdminCommentaireForm, AdminTicketModifierForm, CommentaireForm, TicketFiltreForm, TicketForm,
 )
-from .models import Commentaire, Ticket
+from .models import Commentaire, ParametresSupport, Ticket
 
 from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Q, Value, When
 
@@ -57,7 +57,7 @@ class TicketCreateView(LoginRequiredMixin, CreateView):
         return super().form_valid(form)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(ia_active=ia.active(), **kwargs)
+        return super().get_context_data(ia_active=ia.suggestion_activee(), **kwargs)
 
 
 class TicketSuggestionView(LoginRequiredMixin, View):
@@ -69,6 +69,8 @@ class TicketSuggestionView(LoginRequiredMixin, View):
             titre, description = donnees["titre"].strip(), donnees["description"].strip()
         except (ValueError, KeyError, AttributeError, TypeError):
             return JsonResponse({"message": "Requête invalide."}, status=400)
+        if not ia.suggestion_activee():
+            return JsonResponse({"message": "Suggestion désactivée."}, status=503)
         if len(titre) < 5 or len(description) < 15:
             return JsonResponse({"message": "Titre ou description trop courts."}, status=400)
         try:
@@ -167,24 +169,24 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
                 qs = qs.filter(priorite=d["priorite"])
             if d["categorie"]:
                 qs = qs.filter(categorie=d["categorie"])
-                if d["assigne"] == "none":
-                    qs = qs.filter(assigne_a__isnull=True)
-                elif d["assigne"]:
-                    qs = qs.filter(assigne_a_id=d["assigne"])
-                if d["depuis"]:
-                    qs = qs.filter(created_at__date__gte=d["depuis"])
-                if d["jusqua"]:
-                    qs = qs.filter(created_at__date__lte=d["jusqua"])
-                if d["sans_reponse"]:
-                    qs = qs.exclude(statut__in=CLOS).filter(SANS_REPONSE)
-                if d["tri"] == "priorite":
-                    rang = Case(
-                        *[When(priorite=p, then=Value(i)) for i, p in enumerate(Ticket.Priorite.values)],
-                        output_field=IntegerField(),
-                    )
-                    return qs.annotate(rang=rang).order_by("-rang", "-created_at")
-                if d["tri"] == "anciens":
-                    return qs.order_by("created_at")
+            if d["assigne"] == "none":
+                qs = qs.filter(assigne_a__isnull=True)
+            elif d["assigne"]:
+                qs = qs.filter(assigne_a_id=d["assigne"])
+            if d["depuis"]:
+                qs = qs.filter(created_at__date__gte=d["depuis"])
+            if d["jusqua"]:
+                qs = qs.filter(created_at__date__lte=d["jusqua"])
+            if d["sans_reponse"]:
+                qs = qs.exclude(statut__in=CLOS).filter(SANS_REPONSE)
+            if d["tri"] == "priorite":
+                rang = Case(
+                    *[When(priorite=p, then=Value(i)) for i, p in enumerate(Ticket.Priorite.values)],
+                    output_field=IntegerField(),
+                )
+                return qs.annotate(rang=rang).order_by("-rang", "-created_at")
+            if d["tri"] == "anciens":
+                return qs.order_by("created_at")
             return qs
 
     def get_context_data(self, **kwargs):
@@ -195,6 +197,8 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
         context["querystring"] = params.urlencode()  # garde les filtres d'une page à l'autre
         par_statut = dict(Ticket.objects.filter(archive=False).order_by().values_list("statut").annotate(Count("id")))
         context["compteurs"] = [(valeur, *carte, par_statut.get(valeur, 0)) for valeur, carte in CARTES.items()]
+        context["ia_cle"] = ia.active()
+        context["suggestion_ia"] = ParametresSupport.charger().suggestion_ia
         context["nb_sans_reponse"] = Ticket.objects.exclude(statut__in=CLOS).filter(SANS_REPONSE).count()
         return context
 
@@ -300,3 +304,15 @@ class AdminTicketArchiverView(AdminRequiredMixin, View):
         else:
             messages.error(request, "Seul un ticket résolu ou fermé peut être archivé.")
         return redirect("support:gestion_detail", pk=pk)
+
+
+class AdminParametresView(AdminRequiredMixin, View):
+    """Active ou désactive la suggestion IA pour tous les utilisateurs."""
+
+    def post(self, request):
+        parametres = ParametresSupport.charger()
+        parametres.suggestion_ia = not parametres.suggestion_ia
+        parametres.save(update_fields=["suggestion_ia"])
+        etat = "activée" if parametres.suggestion_ia else "désactivée"
+        messages.success(request, f"Suggestion IA {etat}.")
+        return redirect("support:gestion")
