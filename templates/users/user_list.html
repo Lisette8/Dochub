@@ -10,6 +10,7 @@
     <p>{{ total }} compte{{ total|pluralize }} · {{ roles|length }} rôles : {% for value, label in roles %}{% if not forloop.first %}{% if forloop.last %} et {% else %}, {% endif %}{% endif %}{{ label }}{% endfor %}</p>
   </div>
   <div class="head-actions">
+    <a class="btn secondary" href="{% url 'users:security_log' %}">{% include "partials/icon.html" with name="shield" %} Journal de sécurité</a>
     <a class="btn secondary" href="{% url 'admin:users_user_changelist' %}">{% include "partials/icon.html" with name="shield" %} Admin Django</a>
     <a class="btn" href="{% url 'users:user_create' %}">{% include "partials/icon.html" with name="plus" %} Ajouter un utilisateur</a>
   </div>

@@ -119,6 +119,34 @@
         </form>
       {% endif %}
     </section>
+
+    <section class="card" id="sante-securite">
+      <h2>Santé sécurité du compte
+        <span class="badge {% if score_securite.niveau == 'ok' %}ok{% elif score_securite.niveau == 'warn' %}warn{% else %}danger{% endif %}">{{ score_securite.score }} % · {{ score_securite.label }}</span>
+      </h2>
+      <p class="sub">Évaluation basée sur votre double authentification, vos codes de secours, votre profil et les tentatives de connexion récentes.</p>
+      <div style="background:var(--line, #e5e7eb); border-radius:999px; height:8px; overflow:hidden; margin-bottom:12px;">
+        <div style="width:{{ score_securite.score }}%; height:100%; background:{% if score_securite.niveau == 'ok' %}#16a34a{% elif score_securite.niveau == 'warn' %}#d97706{% else %}#dc2626{% endif %};"></div>
+      </div>
+      {% if score_securite.conseils %}
+        <ul class="cell-hint" style="margin:0; padding-left:18px;">
+          {% for conseil in score_securite.conseils %}<li>{{ conseil }}</li>{% endfor %}
+        </ul>
+      {% else %}
+        <p class="cell-hint" style="margin:0;">Votre compte suit toutes les bonnes pratiques de sécurité.</p>
+      {% endif %}
+    </section>
+
+    <section class="card" id="sessions">
+      <h2>Appareils connectés</h2>
+      <p class="sub">Autres sessions actives sur votre compte : <strong>{{ autres_sessions }}</strong>.</p>
+      <form method="post" action="{% url 'users:deconnecter_sessions' %}">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button class="btn secondary" type="submit">Déconnecter tous les autres appareils</button>
+        </div>
+      </form>
+    </section>
   </div>
 </div>
 
