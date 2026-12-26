@@ -3,8 +3,10 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.sessions.models import Session
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
@@ -13,7 +15,10 @@ from .compte_forms import (
     CODE_LONGUEUR, ActivationDoubleAuthForm, DemandeCodeForm, DesactivationDoubleAuthForm, EmailForm, MotDePasseForm,
     NouveauMotDePasseForm, ProfilForm,
 )
+from .journal import enregistrer_evenement
+from .models import JournalSecurite
 from .reinitialisation import compte_pour, envoyer_code, prevenir_changement, verifier_code
+from .securite_ia import score_securite_utilisateur
 
 SESSION_EMAIL = "reinit_email"  # adresse saisie à l'étape 1, reprise à l'étape 2
 SESSION_SECRET_2FA = "double_auth_secret"  # clé affichée en QR code, en attente du premier code
@@ -48,12 +53,26 @@ def parametres(request):
         user.email = email.cleaned_data["email"]
         user.save(update_fields=["email"])
         prevenir_changement(user, "adresse e-mail", adresse=ancienne)  # l'ancienne adresse est prévenue
+        enregistrer_evenement(
+            JournalSecurite.Action.EMAIL_MODIFIE,
+            request=request,
+            utilisateur=user,
+            auteur=user,
+            details=f"Ancienne adresse : {ancienne}",
+        )
         messages.success(request, f"Votre adresse e-mail est maintenant {user.email}.")
         return redirect("users:parametres")
     if section == "mot_de_passe" and mot_de_passe.is_valid():
         mot_de_passe.save()
         update_session_auth_hash(request, user)  # l'utilisateur reste connecté
         prevenir_changement(user, "mot de passe")
+        enregistrer_evenement(
+            JournalSecurite.Action.MOT_DE_PASSE_MODIFIE,
+            request=request,
+            utilisateur=user,
+            auteur=user,
+            details="Via paramètres du compte",
+        )
         messages.success(request, "Votre mot de passe a été modifié.")
         return redirect("users:parametres")
     if section:
@@ -61,8 +80,48 @@ def parametres(request):
 
     return render(request, "users/parametres.html", {
         "profil": profil, "email_form": email, "mot_de_passe": mot_de_passe, "section": section,
+        "score_securite": score_securite_utilisateur(user),
+        "autres_sessions": _autres_sessions_user(request, user, count_only=True),
         **_contexte_double_auth(request, section),
     })
+
+
+def _autres_sessions_user(request, user, *, count_only=False):
+    """Retourne les sessions actives de `user` autres que la session courante (ou leur nombre)."""
+    actuelle = request.session.session_key
+    actives = Session.objects.filter(expire_date__gt=timezone.now())
+    autres = []
+    for session in actives:
+        if actuelle and session.session_key == actuelle:
+            continue
+        try:
+            data = session.get_decoded()
+        except Exception:
+            continue
+        if str(data.get("_auth_user_id")) == str(user.pk):
+            autres.append(session)
+    return len(autres) if count_only else autres
+
+
+@require_POST
+@login_required
+def deconnecter_autres_sessions(request):
+    """Déconnecte tous les autres appareils/navigateurs de l'utilisateur connecté."""
+    autres = _autres_sessions_user(request, request.user)
+    pks = [s.pk for s in autres]
+    if pks:
+        Session.objects.filter(pk__in=pks).delete()
+        enregistrer_evenement(
+            JournalSecurite.Action.SESSIONS_DECONNECTEES,
+            request=request,
+            utilisateur=request.user,
+            auteur=request.user,
+            details=f"{len(pks)} autre(s) session(s) fermée(s)",
+        )
+        messages.success(request, f"{len(pks)} autre(s) session(s) déconnectée(s).")
+    else:
+        messages.info(request, "Aucune autre session active détectée.")
+    return redirect("users:parametres")
 
 
 def _retour_double_auth():
@@ -89,6 +148,12 @@ def _double_auth(request, section):
             session[SESSION_CODES_2FA] = double_auth.activer(user, secret, pas)
             del session[SESSION_SECRET_2FA]
             prevenir_changement(user, REGLAGE_2FA)
+            enregistrer_evenement(
+                JournalSecurite.Action.DOUBLE_AUTH_ACTIVEE,
+                request=request,
+                utilisateur=user,
+                auteur=user,
+            )
             messages.success(request, "La double authentification est activée.")
         else:
             return None
@@ -98,6 +163,13 @@ def _double_auth(request, section):
             return None
         double_auth.desactiver(user)
         prevenir_changement(user, REGLAGE_2FA)
+        enregistrer_evenement(
+            JournalSecurite.Action.DOUBLE_AUTH_DESACTIVEE,
+            request=request,
+            utilisateur=user,
+            auteur=user,
+            details="Désactivée par l'utilisateur",
+        )
         messages.success(request, "La double authentification est désactivée.")
     elif section == "double_auth_regenerer" and user.totp_actif:
         session[SESSION_CODES_2FA] = double_auth.nouveaux_codes_secours(user)
@@ -172,6 +244,13 @@ def code_reinitialisation(request):
             user.save()
             del request.session[SESSION_EMAIL]
             prevenir_changement(user, "mot de passe")
+            enregistrer_evenement(
+                JournalSecurite.Action.MOT_DE_PASSE_MODIFIE,
+                request=request,
+                utilisateur=user,
+                auteur=user,
+                details="Via réinitialisation par code",
+            )
             messages.success(request, "Mot de passe modifié. Vous pouvez maintenant vous connecter.")
             return redirect("users:login")
     return render(request, "users/code_reinitialisation.html", {

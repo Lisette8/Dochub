@@ -208,3 +208,53 @@ class CodeSecours(models.Model):
 
     def __str__(self):
         return f"Code de secours de {self.user.email}"
+
+
+class JournalSecurite(models.Model):
+    """US-42 : journal des connexions échouées et des actions sensibles.
+
+    Les connexions réussies sont déjà enregistrées par `statistiques.Activite`
+    (Type.CONNEXION) et sont fusionnées à l'affichage sans duplication.
+    Aucun mot de passe, code ou secret n'est jamais enregistré ici.
+    """
+
+    class Action(models.TextChoices):
+        CONNEXION_REUSSIE = "CONNEXION_REUSSIE", "Connexion réussie"
+        CONNEXION_ECHOUEE = "CONNEXION_ECHOUEE", "Connexion échouée"
+        EMAIL_MODIFIE = "EMAIL_MODIFIE", "Adresse e-mail modifiée"
+        MOT_DE_PASSE_MODIFIE = "MOT_DE_PASSE_MODIFIE", "Mot de passe modifié"
+        DOUBLE_AUTH_ACTIVEE = "DOUBLE_AUTH_ACTIVEE", "Double authentification activée"
+        DOUBLE_AUTH_DESACTIVEE = "DOUBLE_AUTH_DESACTIVEE", "Double authentification désactivée"
+        SESSIONS_DECONNECTEES = "SESSIONS_DECONNECTEES", "Déconnexion des autres appareils"
+        ACTION_ADMIN = "ACTION_ADMIN", "Action administrateur sur un compte"
+
+    action = models.CharField("action", max_length=30, choices=Action.choices, db_index=True)
+    utilisateur = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="journal_securite",
+        verbose_name="compte concerné",
+    )
+    auteur = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="actions_securite_effectuees",
+        verbose_name="effectué par",
+    )
+    email_cible = models.CharField("adresse e-mail", max_length=254, blank=True)
+    adresse_ip = models.GenericIPAddressField("adresse IP", null=True, blank=True)
+    details = models.CharField("détails", max_length=255, blank=True)
+    cree_le = models.DateTimeField("date", default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = "entrée du journal de sécurité"
+        verbose_name_plural = "journal de sécurité"
+        ordering = ["-cree_le"]
+
+    def __str__(self):
+        cible = self.email_cible or (self.utilisateur.email if self.utilisateur else "inconnu")
+        return f"{self.get_action_display()} — {cible} ({self.cree_le:%d/%m/%Y %H:%M})"

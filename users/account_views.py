@@ -5,6 +5,9 @@ Pages réservées aux Administrateurs :
 - ajout (US-05), modification, mot de passe, suppression avec confirmation.
 Chaque modification est écrite dans l'historique de Django (LogEntry), commun avec /admin/.
 """
+import csv
+from datetime import date
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
@@ -14,7 +17,9 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.paginator import Paginator
 from django.db import router, transaction
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
@@ -22,9 +27,11 @@ from profils.models import ETATS_FICHE, etat_fiche
 
 from .account_actions import ACTION_LABELS, available_actions, exclude_self, run_account_action
 from .account_forms import AccountCreateForm, AccountPasswordForm, AccountUpdateForm
-from .models import User
+from .journal import enregistrer_evenement, rechercher_journal
+from .models import JournalSecurite, User
 from .permissions import admin_required
 from .emails import ECHEC_ENVOI
+from .securite_ia import analyser_securite_ia, detecter_alertes_bruteforce, interpreter_requete_audit
 from .services import send_activation_email
 
 # paramètre « tri » de l'URL -> champs de la base (seules ces valeurs sont acceptées)
@@ -132,6 +139,12 @@ def user_create(request):
     if request.method == "POST" and form.is_valid():
         compte = form.save()
         _log(request, compte, ADDITION, form)
+        enregistrer_evenement(
+            JournalSecurite.Action.ACTION_ADMIN,
+            request=request,
+            utilisateur=compte,
+            details=f"Création du compte ({compte.get_role_display()})",
+        )
         messages.success(request, f"Le compte de {compte.get_full_name()} a été créé.")
         if form.sends_activation_email:
             if send_activation_email(request, compte):
@@ -157,6 +170,12 @@ def user_update(request, pk):
         form.save()
         if form.has_changed():
             _log(request, compte, CHANGE, form)
+            enregistrer_evenement(
+                JournalSecurite.Action.ACTION_ADMIN,
+                request=request,
+                utilisateur=compte,
+                details=f"Modification du compte ({', '.join(form.changed_data)})",
+            )
         messages.success(request, f"Le compte de {compte.get_full_name()} a été modifié.")
         return redirect("users:user_list")
     historique = LogEntry.objects.filter(
@@ -180,6 +199,13 @@ def user_password(request, pk):
     if request.method == "POST" and form.is_valid():
         form.save()
         _log(request, compte, CHANGE, form)
+        enregistrer_evenement(
+            JournalSecurite.Action.ACTION_ADMIN,
+            request=request,
+            utilisateur=compte,
+            details="Retrait du mot de passe (activation)" if form.removes_password
+            else "Modification du mot de passe par l'administrateur",
+        )
         if form.removes_password:
             if send_activation_email(request, compte):
                 messages.success(request, f"Mot de passe retiré. Un e-mail d'activation a été envoyé à {compte.email}.")
@@ -229,5 +255,128 @@ def users_delete(request):
         with transaction.atomic():
             LogEntry.objects.log_actions(request.user.pk, deleted, DELETION)
             comptes.delete()
+        for compte in deleted:
+            enregistrer_evenement(
+                JournalSecurite.Action.ACTION_ADMIN,
+                request=request,
+                email_cible=compte.email,
+                details="Suppression du compte",
+            )
         messages.success(request, f"{len(deleted)} compte(s) supprimé(s).")
     return redirect("users:user_list")
+
+
+# ---------- Journal de sécurité (US-42) ----------
+
+def _parse_date(valeur):
+    if not valeur:
+        return None
+    try:
+        return date.fromisoformat(valeur)
+    except ValueError:
+        return None
+
+
+def _security_log_params(request):
+    copilot_q = request.GET.get("copilot_q", "").replace("\x00", "").strip()[:Q_MAX]
+    copilot_explication = ""
+    if copilot_q:
+        interprete = interpreter_requete_audit(copilot_q)
+        action = interprete["action"]
+        date_debut = _parse_date(interprete["date_debut"])
+        date_fin = _parse_date(interprete["date_fin"])
+        q = interprete["q"][:Q_MAX]
+        utilisateur_id = None
+        copilot_explication = interprete["explication"]
+    else:
+        action = request.GET.get("action", "")
+        if action not in JournalSecurite.Action.values:
+            action = ""
+        utilisateur_raw = request.GET.get("utilisateur", "")
+        utilisateur_id = int(utilisateur_raw) if utilisateur_raw.isdecimal() else None
+        date_debut = _parse_date(request.GET.get("date_debut", ""))
+        date_fin = _parse_date(request.GET.get("date_fin", ""))
+        q = request.GET.get("q", "").replace("\x00", "").strip()[:Q_MAX]
+
+    return {
+        "q": q,
+        "action": action,
+        "utilisateur_id": utilisateur_id,
+        "date_debut": date_debut,
+        "date_fin": date_fin,
+        "copilot_q": copilot_q,
+        "copilot_explication": copilot_explication,
+    }
+
+
+def _csv_safe(valeur):
+    texte = str(valeur or "")
+    if texte and texte[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + texte
+    return texte
+
+
+@admin_required
+def security_log(request):
+    """US-42 : journal des connexions et des actions sensibles, réservé à l'administrateur."""
+    p = _security_log_params(request)
+    entrees = rechercher_journal(
+        utilisateur_id=p["utilisateur_id"],
+        q=p["q"],
+        action=p["action"],
+        date_debut=p["date_debut"],
+        date_fin=p["date_fin"],
+    )
+    alertes = detecter_alertes_bruteforce()
+    analyse_ia = analyser_securite_ia(entrees, alertes) if request.GET.get("analyser") == "1" else None
+    page = Paginator(entrees, settings.COMPTES_PAR_PAGE).get_page(request.GET.get("page"))
+    return render(request, "users/journal_securite.html", {
+        "page": page,
+        "actions": JournalSecurite.Action.choices,
+        "utilisateurs": User.objects.order_by("last_name", "first_name"),
+        "alertes_bruteforce": alertes,
+        "analyse_ia": analyse_ia,
+        "copilot_q": p["copilot_q"],
+        "copilot_explication": p["copilot_explication"],
+        "params": {
+            "q": p["q"],
+            "action": p["action"],
+            "utilisateur": str(p["utilisateur_id"]) if p["utilisateur_id"] else "",
+            "date_debut": p["date_debut"].isoformat() if p["date_debut"] else "",
+            "date_fin": p["date_fin"].isoformat() if p["date_fin"] else "",
+        },
+        "filtered": bool(p["q"] or p["action"] or p["utilisateur_id"] or p["date_debut"] or p["date_fin"] or p["copilot_q"]),
+        "q_max": Q_MAX,
+    })
+
+
+@admin_required
+def security_log_export(request):
+    """Exporte le journal de sécurité filtré au format CSV."""
+    p = _security_log_params(request)
+    entrees = rechercher_journal(
+        utilisateur_id=p["utilisateur_id"],
+        q=p["q"],
+        action=p["action"],
+        date_debut=p["date_debut"],
+        date_fin=p["date_fin"],
+    )
+    reponse = HttpResponse(content_type="text/csv; charset=utf-8")
+    reponse["Content-Disposition"] = 'attachment; filename="journal_securite.csv"'
+    reponse.write("\ufeff")
+    writer = csv.writer(reponse, delimiter=";")
+    writer.writerow(["Date", "Action", "Compte concerné", "E-mail", "Effectué par", "Adresse IP", "Détails"])
+    for e in entrees:
+        dt = timezone.localtime(e.cree_le).strftime("%d/%m/%Y %H:%M:%S")
+        compte_nom = e.utilisateur.get_full_name() if e.utilisateur else ""
+        auteur_nom = e.auteur.get_full_name() if e.auteur else ""
+        writer.writerow([
+            dt,
+            _csv_safe(e.action_label),
+            _csv_safe(compte_nom),
+            _csv_safe(e.email_cible or (e.utilisateur.email if e.utilisateur else "")),
+            _csv_safe(auteur_nom),
+            _csv_safe(e.adresse_ip),
+            _csv_safe(e.details),
+        ])
+    return reponse
