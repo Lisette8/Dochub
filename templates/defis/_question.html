@@ -1,0 +1,17 @@
+<fieldset class="df-question" data-df-question{% if inactif %} disabled{% endif %}>
+  <legend><small>Question {{ vue.ordre }} · {{ vue.points }} point{{ vue.points|pluralize }}</small>{{ vue.enonce|linebreaksbr }}</legend>
+  {% if vue.type == "QCM" %}
+    {% if vue.multiple %}<span class="ev-kick">Plusieurs réponses possibles</span>{% endif %}
+    <div class="df-choix">{% for c in vue.choix %}<label><input type="{% if vue.multiple %}checkbox{% else %}radio{% endif %}" name="{{ vue.nom }}" value="{{ c.id }}"{% if c.choisi %} checked{% endif %}><span>{{ c.texte }}</span></label>{% endfor %}</div>
+  {% elif vue.type == "VRAI_FAUX" %}
+    <div class="df-choix"><label><input type="radio" name="{{ vue.nom }}" value="vrai"{% if vue.vrai is True %} checked{% endif %}><span>Vrai</span></label><label><input type="radio" name="{{ vue.nom }}" value="faux"{% if vue.vrai is False %} checked{% endif %}><span>Faux</span></label></div>
+  {% elif vue.type == "ASSOCIATION" %}
+    <div class="df-paires">{% for l in vue.lignes %}<div class="df-paire"><label for="{{ vue.nom }}-{{ l.id }}">{{ l.texte }}</label><select id="{{ vue.nom }}-{{ l.id }}" name="{{ vue.nom }}-{{ l.id }}"><option value="">Choisir</option>{% for c in l.choix %}<option value="{{ c.id }}"{% if c.choisi %} selected{% endif %}>{{ c.texte }}</option>{% endfor %}</select></div>{% endfor %}</div>
+  {% elif vue.type == "CLASSEMENT" %}
+    <ol class="df-ordre" data-df-ordre>{% for e in vue.elements %}<li><span>{{ e.texte }}</span><input type="hidden" name="{{ vue.nom }}-{{ e.id }}" value="{{ forloop.counter }}"><span class="df-ordre-boutons"><button type="button" class="ev-btn icone petit monter" data-df-pas="-1" aria-label="Monter « {{ e.texte }} »">{% include "partials/icon.html" with name="chevron-right" %}</button><button type="button" class="ev-btn icone petit" data-df-pas="1" aria-label="Descendre « {{ e.texte }} »">{% include "partials/icon.html" with name="chevron-right" %}</button></span></li>{% endfor %}</ol>
+  {% elif vue.type == "COURTE" %}
+    <input type="text" name="{{ vue.nom }}" value="{{ vue.texte }}" maxlength="500" autocomplete="off" aria-label="Votre réponse">
+  {% else %}
+    <textarea name="{{ vue.nom }}" rows="7" maxlength="4000" aria-label="Votre réponse">{{ vue.texte }}</textarea>
+  {% endif %}
+</fieldset>

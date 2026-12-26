@@ -10,6 +10,7 @@ Paramètres d'URL (tous facultatifs, combinables) :
     mode      PRESENTIEL | EN_LIGNE | HYBRIDE ;
     places    dispo | presque | complet ;
     mes       1 = seulement mes événements (inscrit, liste d'attente, place proposée) ;
+    favoris   1 = seulement mes favoris ;
     statut    PUBLIE | BROUILLON | ANNULE (administrateur uniquement) ;
     tri       date | recent | populaire | places (vue Liste).
 """
@@ -21,7 +22,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import semantique
-from .models import Evenement, Participation
+from .models import Evenement, Favori, Participation
 
 NB_TEINTES_PERSO = 6       # couleurs disponibles pour les catégories personnalisées
 AUCUNE_PRECISION = "*"     # ?perso=* : catégorie « Autre » sans précision
@@ -56,7 +57,7 @@ TRIS = [
 ICONES_MODE = {"PRESENTIEL": "building", "EN_LIGNE": "monitor", "HYBRIDE": "shuffle"}
 
 # Paramètres qui composent la recherche (gardés quand on change de mois ou de vue)
-PARAMETRES = ("q", "categorie", "perso", "periode", "mode", "places", "mes", "statut", "tri")
+PARAMETRES = ("q", "categorie", "perso", "periode", "mode", "places", "mes", "favoris", "statut", "tri")
 
 S = Participation.Statut
 
@@ -112,6 +113,7 @@ class Recherche:
         self.mode = g.get("mode", "") if g.get("mode", "") in Evenement.Mode.values else ""
         self.places = _choix(g.get("places", ""), PLACES)
         self.mes = not self.est_admin and g.get("mes") == "1"
+        self.favoris = not self.est_admin and g.get("favoris") == "1"
         self.statut = _choix(g.get("statut", ""), STATUTS) if self.est_admin else ""
         self.tri = _choix(g.get("tri", ""), TRIS) or ("pertinence" if self.q else "date")
         self.scores = {}
@@ -127,7 +129,7 @@ class Recherche:
     @property
     def nb_actifs(self):
         return (bool(self.q) + len(self.categories) + len(self.perso)
-                + self.filtres_avances + bool(self.mes))
+                + self.filtres_avances + bool(self.mes) + bool(self.favoris))
 
     # ---------- Base de données ----------
     def filtrer(self, qs, user, avec_categories=True, avec_periode=True):
@@ -156,6 +158,8 @@ class Recherche:
             ids = (Participation.objects.filter(utilisateur=user)
                    .exclude(statut=S.ANNULEE).values("evenement_id"))
             qs = qs.filter(pk__in=ids)
+        if self.favoris:
+            qs = qs.filter(pk__in=Favori.objects.filter(utilisateur=user).values("evenement_id"))
         if avec_periode and self.periode:
             qs = self._filtrer_periode(qs)
         if avec_categories and (self.categories or self.perso):
@@ -370,4 +374,6 @@ def filtres_actifs(recherche, params):
             actifs.append({"libelle": dict(choix)[valeur], "url": query(params, **{cle: None})})
     if recherche.mes:
         actifs.append({"libelle": "Mes événements", "url": query(params, mes=None)})
+    if recherche.favoris:
+        actifs.append({"libelle": "Mes favoris", "url": query(params, favoris=None)})
     return actifs

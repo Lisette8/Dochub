@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load defis_extras %}
+{% block title %}Ressources — {{ evenement.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page ev-form">
+  {% include "defis/_entete_gestion.html" with page="Ressources" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        <section class="ev-carte" id="ajouter" aria-labelledby="ajouter-titre">
+          <div class="ev-carte-tete"><h2 id="ajouter-titre">Ajouter des ressources</h2></div>
+          <form method="post" enctype="multipart/form-data" class="ev-carte-corps">
+            {% csrf_token %}
+            {% include "defis/_ressources_champs.html" %}
+            <div><button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer les ressources</button></div>
+          </form>
+        </section>
+        <section class="ev-carte" aria-labelledby="liste-titre" data-df-suivi="{% url 'defis:etat' evenement.pk %}">
+          <div class="ev-carte-tete"><h2 id="liste-titre">Ressources de l'événement</h2><span class="ev-kick">{{ nb_ressources }} ressource{{ nb_ressources|pluralize }}</span></div>
+          {% if ressources %}
+          <ul class="df-ressources">
+            {% for r in ressources %}
+            <li class="df-ressource{% if not r.active %} inactive{% endif %}"{% if r.en_analyse %} data-df-en-cours{% endif %}>
+              <span class="df-ic">{% include "defis/_icone_ressource.html" with type=r.type %}</span>
+              <div class="df-ressource-corps">
+                <strong>{{ r.titre }}</strong>
+                <div class="df-meta">
+                  <span class="dt-etat {{ r|ton_analyse }}">{% if r.est_bloquee %}Analyse interrompue{% else %}{{ r.get_analyse_display }}{% endif %}</span>
+                  {% if not r.active %}<span class="dt-etat neutre">Désactivée</span>{% endif %}
+                  <span>{{ r.get_type_display }}</span>
+                  <span>{{ r.created_at|date:"d/m/Y H:i" }}{% if r.ajoutee_par %} · {{ r.ajoutee_par.get_full_name|default:r.ajoutee_par.email }}{% endif %}</span>
+                  {% if r.fichier %}<a href="{% url 'defis:ressource_fichier' r.pk %}">{{ r.nom_original }} · {{ r.taille|filesizeformat }}</a>
+                  {% else %}<a href="{{ r.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ r.url|truncatechars:70 }}</a>{% endif %}
+                </div>
+                {% if r.description %}<p class="df-note">{{ r.description|truncatechars:200 }}</p>{% endif %}
+                {% if r.message_analyse %}<p class="df-note"><b>{{ r.message_analyse }}</b></p>{% endif %}
+              </div>
+              <div class="df-actions">
+                {% if not r.en_analyse %}<form method="post" action="{% url 'defis:ressource_action' r.pk %}">{% csrf_token %}<input type="hidden" name="action" value="analyser"><button type="submit" class="ev-btn icone petit" title="Relancer l'analyse" aria-label="Relancer l'analyse de « {{ r.titre }} »">{% include "partials/icon.html" with name="rotate" %}</button></form>{% endif %}
+                <form method="post" action="{% url 'defis:ressource_action' r.pk %}">{% csrf_token %}<input type="hidden" name="action" value="{% if r.active %}desactiver{% else %}activer{% endif %}"><button type="submit" class="ev-btn secondaire petit">{% if r.active %}Désactiver{% else %}Activer{% endif %}</button></form>
+                <a class="ev-btn secondaire petit" href="{% url 'defis:ressource_modifier' r.pk %}">Modifier</a>
+                <form method="post" action="{% url 'defis:ressource_action' r.pk %}" data-confirm="L'événement et les défis déjà créés sont conservés." data-confirm-titre="Supprimer la ressource ?" data-confirm-cible="{{ r.titre }}" data-confirm-ok="Supprimer">{% csrf_token %}<input type="hidden" name="action" value="supprimer"><button type="submit" class="ev-btn icone petit" aria-label="Supprimer « {{ r.titre }} »">{% include "partials/icon.html" with name="trash" %}</button></form>
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="ev-vide">{% include "partials/icon.html" with name="file" %} Aucune ressource.</div>
+          {% endif %}
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+{% include "defis/_suivi.html" %}
+{% endblock %}

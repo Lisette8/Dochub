@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load defis_extras %}
+{% block title %}{{ ressource.titre }} — Ressources — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page ev-form">
+  {% include "defis/_entete_gestion.html" with page="Ressource" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        <section class="ev-carte" aria-labelledby="modifier-titre">
+          <div class="ev-carte-tete"><h2 id="modifier-titre">Modifier la ressource</h2><span class="dt-etat {{ ressource|ton_analyse }}">{{ ressource.get_analyse_display }}</span></div>
+          <form method="post" enctype="multipart/form-data" class="ev-carte-corps">
+            {% csrf_token %}
+            {% for champ in form %}
+              <div class="ev-champ{% if champ.errors %} has-error{% endif %}">
+                <label for="{{ champ.id_for_label }}">{{ champ.label }}</label>
+                {{ champ }}
+                {% for e in champ.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+              </div>
+            {% endfor %}
+            <div class="df-actions">
+              <a class="ev-btn secondaire" href="{% url 'defis:ressources' evenement.pk %}">Annuler</a>
+              <button type="submit" class="ev-btn">{% include "partials/icon.html" with name="check" %} Enregistrer</button>
+            </div>
+          </form>
+        </section>
+        {% if extraits %}
+        <section class="ev-carte">
+          <details class="df-repli">
+            <summary>Texte extrait · {{ total_extraits }} passage{{ total_extraits|pluralize }}</summary>
+            <ul class="df-sources">{% for e in extraits %}<li><span class="ev-kick">{{ e.repere }}</span><div class="df-note">{{ e.texte }}</div></li>{% endfor %}</ul>
+          </details>
+        </section>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

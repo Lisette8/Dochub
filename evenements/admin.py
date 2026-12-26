@@ -132,10 +132,13 @@ class EvenementAdmin(admin.ModelAdmin):
 
     @admin.action(description="Publier les brouillons sélectionnés")
     def publier_evenements(self, request, queryset):
-        nb, incomplets = 0, []
+        nb, incomplets, conflits = 0, [], []
         for evenement in queryset.filter(statut=Evenement.Statut.BROUILLON):
             if evenement.champs_manquants_publication():
                 incomplets.append(evenement.titre)
+                continue
+            if evenement.conflit_de_lieu():
+                conflits.append(evenement.titre)
                 continue
             services.publier(evenement)
             nb += 1
@@ -145,6 +148,10 @@ class EvenementAdmin(admin.ModelAdmin):
                 request,
                 "Non publiés car incomplets (tous les champs sont obligatoires) : " + ", ".join(incomplets),
                 messages.WARNING,
+            )
+        if conflits:
+            self.message_user(
+                request, "Non publiés car le lieu est déjà occupé : " + ", ".join(conflits), messages.WARNING,
             )
 
     @admin.action(description="Annuler les événements sélectionnés (inscrits prévenus)")
@@ -157,12 +164,15 @@ class EvenementAdmin(admin.ModelAdmin):
 
     @admin.action(description="Reporter les événements sélectionnés d'une semaine")
     def reporter_d_une_semaine(self, request, queryset):
-        nb = 0
-        for evenement in queryset.exclude(date_evenement__isnull=True):
+        nb, conflits = 0, []
+        for evenement in queryset.exclude(date_evenement__isnull=True).order_by("-date_evenement"):
             avant = services.capturer(evenement)
             evenement.date_evenement += timedelta(days=7)
             if evenement.date_fin:
                 evenement.date_fin += timedelta(days=7)
+            if evenement.est_publie and evenement.conflit_de_lieu():
+                conflits.append(evenement.titre)
+                continue
             evenement.save(update_fields=["date_evenement", "date_fin", "updated_at"])
             services.apres_enregistrement(avant, evenement)
             nb += 1
@@ -171,6 +181,10 @@ class EvenementAdmin(admin.ModelAdmin):
             f"{nb} événement(s) reporté(s) d'une semaine (inscrits prévenus).",
             messages.SUCCESS,
         )
+        if conflits:
+            self.message_user(
+                request, "Non reportés car le lieu est déjà occupé : " + ", ".join(conflits), messages.WARNING,
+            )
 
     # ------------------------------------------------------------------
     # DELETE : les inscrits d'un événement à venir sont prévenus

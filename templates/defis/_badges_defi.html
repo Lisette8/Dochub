@@ -1,0 +1,1 @@
+<span>{{ defi.get_type_display }}</span><span>{{ defi.get_difficulte_display }}</span><span>{{ defi.duree }} min{% if defi.duree_limitee %} max.{% endif %}</span><span>{{ defi.bareme }} pt{{ defi.bareme|pluralize }}</span>{% if gestion %}<span>{{ defi.get_moment_display }}</span><span>v{{ defi.version }}</span>{% endif %}
