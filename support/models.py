@@ -82,6 +82,14 @@ class Ticket(models.Model):
         validators=[FileExtensionValidator(["png", "jpg", "jpeg", "gif", "webp"])],
     )
 
+    document = models.ForeignKey(
+        "DocumentApp.Document",
+        verbose_name="document concerné",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tickets",
+    )
     created_at = models.DateTimeField("créé le", auto_now_add=True)
     updated_at = models.DateTimeField("modifié le", auto_now=True)
 

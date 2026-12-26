@@ -126,6 +126,20 @@
         {% endif %}
       </div>
 
+      <div class="field{% if form.document.errors %} has-error{% endif %}" style="margin-bottom: 24px;">
+        <label for="{{ form.document.id_for_label }}" style="font-weight: 600; font-size: 0.88rem; margin-bottom: 6px; display: block;">
+          Document concerné <span class="cell-hint">(facultatif)</span>
+        </label>
+        {{ form.document }}
+        {% if form.document.errors %}
+          <div class="field-error" style="color: var(--danger); font-size: 0.82rem; margin-top: 6px; font-weight: 500;">
+            {% for err in form.document.errors %}{{ err }}{% endfor %}
+          </div>
+        {% else %}
+          <div class="cell-hint" style="margin-top: 4px; font-size: 0.8rem;">Si votre demande concerne un document de la base documentaire, sélectionnez-le.</div>
+        {% endif %}
+      </div>
+
       <div style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border);">
         <a class="btn secondary" href="{% if object %}{% url 'support:detail' object.pk %}{% else %}{% url 'support:liste' %}{% endif %}">
           Annuler

@@ -182,7 +182,7 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
     paginate_by = 15
 
     def get_queryset(self):
-        qs = Ticket.objects.select_related("auteur", "assigne_a")
+        qs = Ticket.objects.select_related("auteur", "assigne_a", "document")
         self.filtre = TicketFiltreForm(self.request.GET)
         if self.filtre.is_valid():
             d = self.filtre.cleaned_data
@@ -237,7 +237,7 @@ class AdminTicketListView(AdminRequiredMixin, ListView):
 
 
 class AdminTicketDetailView(AdminRequiredMixin, DetailView):
-    queryset = Ticket.objects.select_related("auteur", "assigne_a")
+    queryset = Ticket.objects.select_related("auteur", "assigne_a", "document")
     template_name = "support/admin_detail.html"
     context_object_name = "ticket"
 
