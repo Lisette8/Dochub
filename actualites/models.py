@@ -40,6 +40,19 @@ class Actualite(models.Model):
         default=Statut.BROUILLON,
     )
     epinglee = models.BooleanField(default=False)
+    documents = models.ManyToManyField(
+        "DocumentApp.Document",
+        blank=True,
+        related_name="actualites",
+        verbose_name="Documents associés",
+    )
+    mots_cles = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name="Mots-clés",
+        help_text="Séparés par des virgules.",
+    )
+    notifiee = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -51,8 +64,13 @@ class Actualite(models.Model):
     def __str__(self):
         return self.titre
 
+    @property
+    def liste_mots_cles(self):
+        return [m.strip() for m in self.mots_cles.split(",") if m.strip()]
+
     def clean(self):
         super().clean()
+        self.mots_cles = ", ".join(m.strip() for m in self.mots_cles.split(",") if m.strip())
         erreurs = {}
 
         if self.epinglee and self.statut != self.Statut.PUBLIE:
@@ -67,3 +85,12 @@ class Actualite(models.Model):
 
         if erreurs:
             raise ValidationError(erreurs)
+
+class ActualiteEmbedding(models.Model):
+    """Vecteur calculé pour une actualité publiée (recherche par le sens)."""
+
+    actualite = models.OneToOneField(Actualite, on_delete=models.CASCADE, related_name="embedding")
+    vecteur = models.BinaryField()
+    modele = models.CharField(max_length=120)
+    empreinte = models.CharField(max_length=64)
+    updated_at = models.DateTimeField(auto_now=True)

@@ -7,6 +7,20 @@ from users.testing import make_user
 
 from .models import Actualite
 
+from DocumentApp.models import Document
+
+from unittest.mock import patch
+
+import numpy as np
+from django.test import override_settings
+
+from actualites import semantique
+from .models import ActualiteEmbedding
+
+from actualites import llm, suggestions
+
+from notifications.models import Notification
+
 DESC = "Une description suffisamment longue pour passer la validation."
 PUBLIE = Actualite.Statut.PUBLIE
 
@@ -197,3 +211,234 @@ class DroitsEtAccueilTest(TestCase):
         r = self.client.get(reverse("users:dashboard"))
         affichees = sum(1 for t in titres if t in r.content.decode())
         self.assertEqual(affichees, 3)
+
+class DocumentsAssociesTest(TestCase):
+
+    def setUp(self):
+        self.doc = Document.objects.create(titreDocument="Guide interne", descDocument="Un guide.")
+
+    def test_admin_associe_un_document_a_une_actualite(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        self.client.post(reverse("actualites:gestion_ajouter"), {
+            "titre": "Actualite avec document",
+            "description": DESC,
+            "categorie": Actualite.Categorie.ANNONCE,
+            "statut": Actualite.Statut.BROUILLON,
+            "documents": [self.doc.pk],
+        })
+        a = Actualite.objects.get(titre="Actualite avec document")
+        self.assertEqual(list(a.documents.all()), [self.doc])
+
+    def test_le_detail_affiche_les_documents_associes(self):
+        self.client.force_login(make_user())
+        a = creer("Actualite publiee", statut=PUBLIE)
+        a.documents.add(self.doc)
+        r = self.client.get(reverse("actualites:detail", args=[a.pk]))
+        self.assertContains(r, "Guide interne")
+
+    def test_sans_document_pas_de_bloc(self):
+        self.client.force_login(make_user())
+        a = creer("Actualite publiee", statut=PUBLIE)
+        r = self.client.get(reverse("actualites:detail", args=[a.pk]))
+        self.assertNotContains(r, "Documents associés")
+
+    def test_supprimer_l_actualite_garde_le_document(self):
+        a = creer("Actualite publiee", statut=PUBLIE)
+        a.documents.add(self.doc)
+        a.delete()
+        self.assertTrue(Document.objects.filter(pk=self.doc.pk).exists())
+
+def faux_encodeur(textes):
+    """Simule le modèle : « intelligence » et « robot » sont proches, le reste est ailleurs."""
+    vecteurs = []
+    for t in textes:
+        t = t.lower()
+        vecteurs.append([1.0, 0.0] if ("intelligence" in t or "robot" in t) else [0.0, 1.0])
+    return np.array(vecteurs, dtype=np.float32)
+
+
+@override_settings(EVENEMENTS_IA_ACTIVE=True)
+class RechercheSemantiqueTest(TestCase):
+
+    def setUp(self):
+        self.client.force_login(make_user())
+        self.ia = creer("Introduction a l intelligence artificielle", statut=PUBLIE)
+        self.cantine = creer("Menu de la cantine", statut=PUBLIE)
+
+    def test_une_actualite_publiee_est_indexee(self):
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            self.assertTrue(semantique.indexer_une(self.ia))
+        self.assertTrue(ActualiteEmbedding.objects.filter(actualite=self.ia).exists())
+
+    def test_un_brouillon_n_est_pas_indexe(self):
+        brouillon = creer("Brouillon secret")
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            self.assertFalse(semantique.indexer_une(brouillon))
+        self.assertFalse(ActualiteEmbedding.objects.filter(actualite=brouillon).exists())
+
+    def test_depublier_retire_le_vecteur(self):
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            semantique.indexer_une(self.ia)
+        self.ia.statut = Actualite.Statut.BROUILLON
+        self.ia.save()
+        self.assertFalse(ActualiteEmbedding.objects.filter(actualite=self.ia).exists())
+
+    def test_la_recherche_par_le_sens_trouve_sans_mot_commun(self):
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            r = self.client.get(reverse("actualites:liste"), {"q": "robots", "sens": "1"})
+        self.assertContains(r, "Introduction a l intelligence artificielle")
+        self.assertNotContains(r, "Menu de la cantine")
+
+    def test_sans_la_case_la_recherche_reste_par_mot_cle(self):
+        r = self.client.get(reverse("actualites:liste"), {"q": "robots"})
+        self.assertNotContains(r, "Introduction a l intelligence artificielle")
+
+    def test_repli_sur_les_mots_cles_si_le_modele_est_indisponible(self):
+        with patch("actualites.semantique.encoder", return_value=None):
+            r = self.client.get(reverse("actualites:liste"), {"q": "cantine", "sens": "1"})
+        self.assertContains(r, "recherche par le sens est indisponible")
+        self.assertContains(r, "Menu de la cantine")
+
+@override_settings(EVENEMENTS_IA_ACTIVE=True)
+class SuggestionMotsClesTest(TestCase):
+
+    def test_proposer_local_retourne_des_mots_cles_et_une_categorie(self):
+        faux = lambda t: np.ones((len(t), 3), dtype=np.float32) / np.sqrt(3)
+        with patch("actualites.semantique.encoder", side_effect=faux):
+            r = suggestions.proposer_local(
+                "Hackathon annuel", "Le hackathon aura lieu au departement informatique de la faculte."
+            )
+        self.assertTrue(r["mots_cles"])
+        self.assertLessEqual(len(r["mots_cles"]), 5)
+        self.assertIsNotNone(r["categorie"])
+        self.assertEqual(r["source"], "local")
+
+    def test_la_vue_est_reservee_aux_administrateurs(self):
+        self.client.force_login(make_user())
+        r = self.client.post(reverse("actualites:gestion_suggerer"), {"titre": "x" * 10, "description": "y" * 20})
+        self.assertEqual(r.status_code, 403)
+
+    def test_la_vue_renvoie_les_suggestions(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        faux = {"mots_cles": ["hackathon"], "categorie": {"code": "EVENEMENT", "libelle": "Événement"}, "source": "llm"}
+        with patch("actualites.suggestions.proposer", return_value=faux):
+            r = self.client.post(reverse("actualites:gestion_suggerer"), {"titre": "Hackathon", "description": DESC})
+        self.assertEqual(r.json()["mots_cles"], ["hackathon"])
+        self.assertTrue(r.json()["disponible"])
+
+    def test_la_vue_signale_l_indisponibilite(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        with patch("actualites.suggestions.proposer", return_value=None):
+            r = self.client.post(reverse("actualites:gestion_suggerer"), {"titre": "Hackathon", "description": DESC})
+        self.assertFalse(r.json()["disponible"])
+
+    def test_la_vue_refuse_les_requetes_get(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        self.assertEqual(self.client.get(reverse("actualites:gestion_suggerer")).status_code, 405)
+
+    def test_les_mots_cles_sont_normalises(self):
+        a = Actualite(titre="Titre valide", description=DESC, mots_cles=" ia ,  ,robots ")
+        a.full_clean()
+        self.assertEqual(a.mots_cles, "ia, robots")
+
+    def test_les_mots_cles_sont_affiches_et_recherchables(self):
+        self.client.force_login(make_user())
+        a = creer("Actualite avec mots", statut=PUBLIE, mots_cles="hackathon, equipe")
+        detail = self.client.get(reverse("actualites:detail", args=[a.pk]))
+        self.assertContains(detail, "hackathon")
+        liste = self.client.get(reverse("actualites:liste"), {"q": "equipe"})
+        self.assertContains(liste, "Actualite avec mots")
+
+
+class SuggestionLLMTest(TestCase):
+
+    def proposer(self, reponse):
+        with patch("actualites.llm.configure", return_value=True), \
+                patch("actualites.llm.demander", return_value=reponse):
+            return suggestions.proposer_llm("Hackathon annuel", DESC)
+
+    def test_reponse_valide(self):
+        r = self.proposer('{"mots_cles": ["hackathon", "équipe", "Hackathon", "inscription"], "categorie": "EVENEMENT"}')
+        self.assertEqual(r["mots_cles"], ["hackathon", "équipe", "inscription"])
+        self.assertEqual(r["categorie"]["code"], "EVENEMENT")
+        self.assertEqual(r["source"], "llm")
+
+    def test_json_entoure_de_texte_est_accepte(self):
+        r = self.proposer('<think>je réfléchis</think>Voici : {"mots_cles": ["ia"], "categorie": "ANNONCE"}')
+        self.assertEqual(r["mots_cles"], ["ia"])
+
+    def test_categorie_inconnue_est_ignoree(self):
+        r = self.proposer('{"mots_cles": ["ia"], "categorie": "AUTRE"}')
+        self.assertIsNone(r["categorie"])
+
+    def test_reponse_inexploitable(self):
+        self.assertIsNone(self.proposer("je ne sais pas"))
+
+    def test_mots_cles_qui_ne_sont_pas_une_liste(self):
+        self.assertIsNone(self.proposer('{"mots_cles": "ia", "categorie": "ANNONCE"}'))
+
+    def test_service_indisponible_puis_repli_local(self):
+        local = {"mots_cles": ["x"], "categorie": None, "source": "local"}
+        with patch("actualites.llm.configure", return_value=True), \
+                patch("actualites.llm.demander", side_effect=llm.LLMIndisponible("quota")), \
+                patch("actualites.suggestions.proposer_local", return_value=local):
+            self.assertEqual(suggestions.proposer("t", "d")["source"], "local")
+
+    def test_sans_cle_aucun_appel(self):
+        with patch("actualites.llm.configure", return_value=False), \
+                patch("actualites.llm.demander") as appel:
+            self.assertIsNone(suggestions.proposer_llm("Hackathon", DESC))
+        appel.assert_not_called()
+
+class NotificationPublicationTest(TestCase):
+
+    def setUp(self):
+        self.admin = make_user(role=User.Role.ADMIN)
+        self.lecteur = make_user()
+
+    def publier(self, actualite):
+        actualite._publie_par = self.admin
+        actualite.statut = PUBLIE
+        with self.captureOnCommitCallbacks(execute=True):
+            actualite.save()
+
+    def recues(self, utilisateur):
+        return Notification.objects.filter(utilisateur=utilisateur, titre__startswith="Nouvelle actualité")
+
+    def test_la_publication_notifie_les_utilisateurs(self):
+        a = creer("Hackathon annuel")
+        self.publier(a)
+        notif = self.recues(self.lecteur).get()
+        self.assertIn("Hackathon annuel", notif.titre)
+        self.assertEqual(notif.lien, reverse("actualites:detail", args=[a.pk]))
+        self.assertEqual(notif.niveau, Notification.Niveau.INFO)
+
+    def test_l_auteur_de_la_publication_n_est_pas_notifie(self):
+        self.publier(creer("Actualite publiee"))
+        self.assertFalse(self.recues(self.admin).exists())
+
+    def test_un_brouillon_ne_notifie_personne(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            creer("Brouillon secret")
+        self.assertFalse(self.recues(self.lecteur).exists())
+
+    def test_une_republication_ne_notifie_pas_deux_fois(self):
+        a = creer("Actualite publiee")
+        self.publier(a)
+        a.statut = Actualite.Statut.BROUILLON
+        a.save()
+        self.publier(a)
+        self.assertEqual(self.recues(self.lecteur).count(), 1)
+
+    def test_un_compte_bloque_n_est_pas_notifie(self):
+        bloque = make_user(statut=User.Statut.BLOQUE)
+        self.publier(creer("Actualite publiee"))
+        self.assertFalse(self.recues(bloque).exists())
+
+    def test_le_bouton_publier_notifie(self):
+        self.client.force_login(self.admin)
+        a = creer("Actualite a publier")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("actualites:gestion_publication", args=[a.pk]))
+        self.assertEqual(self.recues(self.lecteur).count(), 1)
+        self.assertFalse(self.recues(self.admin).exists())

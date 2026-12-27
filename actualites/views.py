@@ -14,6 +14,9 @@ from .models import Actualite
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 
+from . import semantique, suggestions
+from django.http import JsonResponse
+
 # ---------- Interface utilisateur ----------
 
 
@@ -29,16 +32,25 @@ class ActualiteListView(LoginRequiredMixin, ListView):
         ).order_by("-epinglee", "-created_at")
         q = self.request.GET.get("q", "").strip()
         categorie = self.request.GET.get("categorie", "")
-        if q:
-            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
         if categorie in Actualite.Categorie.values:
             qs = qs.filter(categorie=categorie)
+        self.sens_indisponible = False
+        if q:
+            if self.request.GET.get("sens"):
+                scores = semantique.scores(q, qs)
+                if scores is not None:
+                    ids = sorted(scores, key=scores.get, reverse=True)
+                    ordre = {pk: i for i, pk in enumerate(ids)}
+                    return sorted(qs.filter(pk__in=ids), key=lambda a: ordre[a.pk])
+                self.sens_indisponible = True  # repli sur les mots-clés
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q) | Q(mots_cles__icontains=q))
         return qs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["params"] = self.request.GET
         context["categories"] = Actualite.Categorie.choices
+        context["sens_indisponible"] = getattr(self, "sens_indisponible", False)
         return context
 
 
@@ -64,7 +76,7 @@ class GestionListView(AdminRequiredMixin, ListView):
         statut = self.request.GET.get("statut", "")
         categorie = self.request.GET.get("categorie", "")
         if q:
-            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q) | Q(mots_cles__icontains=q))
         if statut:
             qs = qs.filter(statut=statut)
         if categorie:
@@ -87,6 +99,7 @@ class GestionCreateView(AdminRequiredMixin, CreateView):
     success_url = reverse_lazy("actualites:gestion_liste")
 
     def form_valid(self, form):
+        form.instance._publie_par = self.request.user
         messages.success(self.request, "L'actualité a bien été créée.")
         return super().form_valid(form)
 
@@ -98,6 +111,7 @@ class GestionUpdateView(AdminRequiredMixin, UpdateView):
     success_url = reverse_lazy("actualites:gestion_liste")
 
     def form_valid(self, form):
+        form.instance._publie_par = self.request.user
         messages.success(self.request, "L'actualité a bien été modifiée.")
         return super().form_valid(form)
 
@@ -125,6 +139,7 @@ class GestionPublicationView(AdminRequiredMixin, View):
         else:
             actualite.statut = Actualite.Statut.PUBLIE
             messages.success(request, "L'actualité a été publiée.")
+        actualite._publie_par = request.user
         actualite.save()
         return redirect("actualites:gestion_liste")
 
@@ -146,3 +161,19 @@ class GestionEpinglageView(AdminRequiredMixin, View):
             actualite.save()
             messages.success(request, "L'actualité est épinglée sur la page d'accueil.")
         return redirect("actualites:gestion_liste")
+
+class GestionSuggestionView(AdminRequiredMixin, View):
+    """Renvoie des mots-clés et une catégorie suggérés (POST uniquement, réservé aux administrateurs)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        titre = request.POST.get("titre", "").strip()
+        description = request.POST.get("description", "").strip()
+        if len(titre) + len(description) < 20:
+            return JsonResponse({"disponible": True, "mots_cles": [], "categorie": None,
+                                 "message": "Saisissez d'abord un titre et une description."})
+        resultat = suggestions.proposer(titre, description)
+        if resultat is None:
+            return JsonResponse({"disponible": False})
+        return JsonResponse({"disponible": True, **resultat})
