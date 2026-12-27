@@ -69,7 +69,7 @@ def encoder(textes):
 
 
 def texte_actualite(actualite):
-    morceaux = [actualite.titre, actualite.get_categorie_display(), actualite.description]
+    morceaux = [actualite.titre, actualite.get_categorie_display(), actualite.mots_cles, actualite.description]
     return " . ".join(m.strip() for m in morceaux if m and m.strip())
 
 

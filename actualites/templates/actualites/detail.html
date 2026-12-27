@@ -19,6 +19,9 @@
     <span class="cell-hint">Publiée le {{ actualite.created_at|date:"d/m/Y" }}</span>
   </div>
   <div class="actu-contenu">{{ actualite.description|linebreaks }}</div>
+  {% if actualite.liste_mots_cles %}
+  <div class="actu-meta">{% for m in actualite.liste_mots_cles %}<span class="badge">{{ m }}</span>{% endfor %}</div>
+  {% endif %}
 </div>
 {% with docs=actualite.documents.all %}
 {% if docs %}

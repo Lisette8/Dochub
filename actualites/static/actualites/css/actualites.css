@@ -14,3 +14,8 @@
 .actu-article { max-width: 820px; padding: 30px 34px; border-top: 4px double var(--encre); }
 .actu-contenu { white-space: normal; line-height: 1.8; color: var(--text-2); font-size: 1.02rem; }
 .actu-contenu > p:first-child::first-letter { font: 600 3.1rem/.9 var(--serif); float: left; margin: 6px 10px 0 0; color: var(--cachet); }
+
+.suggestion-ia { margin: 12px 0 18px; }
+#suggestion-mots { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 8px; }
+#suggestion-mots .badge { cursor: pointer; transform: none; }
+#suggestion-categorie { margin-top: 10px; }

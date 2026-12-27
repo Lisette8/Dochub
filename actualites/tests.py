@@ -17,6 +17,8 @@ from django.test import override_settings
 from actualites import semantique
 from .models import ActualiteEmbedding
 
+from actualites import llm, suggestions
+
 DESC = "Une description suffisamment longue pour passer la validation."
 PUBLIE = Actualite.Statut.PUBLIE
 
@@ -294,3 +296,94 @@ class RechercheSemantiqueTest(TestCase):
             r = self.client.get(reverse("actualites:liste"), {"q": "cantine", "sens": "1"})
         self.assertContains(r, "recherche par le sens est indisponible")
         self.assertContains(r, "Menu de la cantine")
+
+@override_settings(EVENEMENTS_IA_ACTIVE=True)
+class SuggestionMotsClesTest(TestCase):
+
+    def test_proposer_local_retourne_des_mots_cles_et_une_categorie(self):
+        faux = lambda t: np.ones((len(t), 3), dtype=np.float32) / np.sqrt(3)
+        with patch("actualites.semantique.encoder", side_effect=faux):
+            r = suggestions.proposer_local(
+                "Hackathon annuel", "Le hackathon aura lieu au departement informatique de la faculte."
+            )
+        self.assertTrue(r["mots_cles"])
+        self.assertLessEqual(len(r["mots_cles"]), 5)
+        self.assertIsNotNone(r["categorie"])
+        self.assertEqual(r["source"], "local")
+
+    def test_la_vue_est_reservee_aux_administrateurs(self):
+        self.client.force_login(make_user())
+        r = self.client.post(reverse("actualites:gestion_suggerer"), {"titre": "x" * 10, "description": "y" * 20})
+        self.assertEqual(r.status_code, 403)
+
+    def test_la_vue_renvoie_les_suggestions(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        faux = {"mots_cles": ["hackathon"], "categorie": {"code": "EVENEMENT", "libelle": "Événement"}, "source": "llm"}
+        with patch("actualites.suggestions.proposer", return_value=faux):
+            r = self.client.post(reverse("actualites:gestion_suggerer"), {"titre": "Hackathon", "description": DESC})
+        self.assertEqual(r.json()["mots_cles"], ["hackathon"])
+        self.assertTrue(r.json()["disponible"])
+
+    def test_la_vue_signale_l_indisponibilite(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        with patch("actualites.suggestions.proposer", return_value=None):
+            r = self.client.post(reverse("actualites:gestion_suggerer"), {"titre": "Hackathon", "description": DESC})
+        self.assertFalse(r.json()["disponible"])
+
+    def test_la_vue_refuse_les_requetes_get(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        self.assertEqual(self.client.get(reverse("actualites:gestion_suggerer")).status_code, 405)
+
+    def test_les_mots_cles_sont_normalises(self):
+        a = Actualite(titre="Titre valide", description=DESC, mots_cles=" ia ,  ,robots ")
+        a.full_clean()
+        self.assertEqual(a.mots_cles, "ia, robots")
+
+    def test_les_mots_cles_sont_affiches_et_recherchables(self):
+        self.client.force_login(make_user())
+        a = creer("Actualite avec mots", statut=PUBLIE, mots_cles="hackathon, equipe")
+        detail = self.client.get(reverse("actualites:detail", args=[a.pk]))
+        self.assertContains(detail, "hackathon")
+        liste = self.client.get(reverse("actualites:liste"), {"q": "equipe"})
+        self.assertContains(liste, "Actualite avec mots")
+
+
+class SuggestionLLMTest(TestCase):
+
+    def proposer(self, reponse):
+        with patch("actualites.llm.configure", return_value=True), \
+                patch("actualites.llm.demander", return_value=reponse):
+            return suggestions.proposer_llm("Hackathon annuel", DESC)
+
+    def test_reponse_valide(self):
+        r = self.proposer('{"mots_cles": ["hackathon", "équipe", "Hackathon", "inscription"], "categorie": "EVENEMENT"}')
+        self.assertEqual(r["mots_cles"], ["hackathon", "équipe", "inscription"])
+        self.assertEqual(r["categorie"]["code"], "EVENEMENT")
+        self.assertEqual(r["source"], "llm")
+
+    def test_json_entoure_de_texte_est_accepte(self):
+        r = self.proposer('<think>je réfléchis</think>Voici : {"mots_cles": ["ia"], "categorie": "ANNONCE"}')
+        self.assertEqual(r["mots_cles"], ["ia"])
+
+    def test_categorie_inconnue_est_ignoree(self):
+        r = self.proposer('{"mots_cles": ["ia"], "categorie": "AUTRE"}')
+        self.assertIsNone(r["categorie"])
+
+    def test_reponse_inexploitable(self):
+        self.assertIsNone(self.proposer("je ne sais pas"))
+
+    def test_mots_cles_qui_ne_sont_pas_une_liste(self):
+        self.assertIsNone(self.proposer('{"mots_cles": "ia", "categorie": "ANNONCE"}'))
+
+    def test_service_indisponible_puis_repli_local(self):
+        local = {"mots_cles": ["x"], "categorie": None, "source": "local"}
+        with patch("actualites.llm.configure", return_value=True), \
+                patch("actualites.llm.demander", side_effect=llm.LLMIndisponible("quota")), \
+                patch("actualites.suggestions.proposer_local", return_value=local):
+            self.assertEqual(suggestions.proposer("t", "d")["source"], "local")
+
+    def test_sans_cle_aucun_appel(self):
+        with patch("actualites.llm.configure", return_value=False), \
+                patch("actualites.llm.demander") as appel:
+            self.assertIsNone(suggestions.proposer_llm("Hackathon", DESC))
+        appel.assert_not_called()

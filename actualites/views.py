@@ -14,7 +14,8 @@ from .models import Actualite
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 
-from . import semantique
+from . import semantique, suggestions
+from django.http import JsonResponse
 
 # ---------- Interface utilisateur ----------
 
@@ -42,7 +43,7 @@ class ActualiteListView(LoginRequiredMixin, ListView):
                     ordre = {pk: i for i, pk in enumerate(ids)}
                     return sorted(qs.filter(pk__in=ids), key=lambda a: ordre[a.pk])
                 self.sens_indisponible = True  # repli sur les mots-clés
-            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q) | Q(mots_cles__icontains=q))
         return qs
 
     def get_context_data(self, **kwargs):
@@ -75,7 +76,7 @@ class GestionListView(AdminRequiredMixin, ListView):
         statut = self.request.GET.get("statut", "")
         categorie = self.request.GET.get("categorie", "")
         if q:
-            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q) | Q(mots_cles__icontains=q))
         if statut:
             qs = qs.filter(statut=statut)
         if categorie:
@@ -157,3 +158,19 @@ class GestionEpinglageView(AdminRequiredMixin, View):
             actualite.save()
             messages.success(request, "L'actualité est épinglée sur la page d'accueil.")
         return redirect("actualites:gestion_liste")
+
+class GestionSuggestionView(AdminRequiredMixin, View):
+    """Renvoie des mots-clés et une catégorie suggérés (POST uniquement, réservé aux administrateurs)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        titre = request.POST.get("titre", "").strip()
+        description = request.POST.get("description", "").strip()
+        if len(titre) + len(description) < 20:
+            return JsonResponse({"disponible": True, "mots_cles": [], "categorie": None,
+                                 "message": "Saisissez d'abord un titre et une description."})
+        resultat = suggestions.proposer(titre, description)
+        if resultat is None:
+            return JsonResponse({"disponible": False})
+        return JsonResponse({"disponible": True, **resultat})

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{% if object %}Modifier l'actualité{% else %}Nouvelle actualité{% endif %} — Insight Hub{% endblock %}
 {% block nav_actualites_admin %}active{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{% static 'actualites/css/actualites.css' %}">
 <div class="page-head">
   <div>
     <h1>{% if object %}Modifier l'actualité{% else %}Nouvelle actualité{% endif %}</h1>
@@ -19,6 +21,16 @@
     </div>
     {% include "partials/field.html" with field=form.description %}
     {% include "partials/field.html" with field=form.documents %}
+    {% include "partials/field.html" with field=form.mots_cles %}
+    <div class="suggestion-ia">
+      <button type="button" class="btn secondary" id="btn-suggerer"
+              data-url="{% url 'actualites:gestion_suggerer' %}">Suggérer des mots-clés et une catégorie</button>
+      <p class="sub" id="suggestion-message" hidden></p>
+      <div id="suggestion-resultat" hidden>
+        <div id="suggestion-mots"></div>
+        <div id="suggestion-categorie"></div>
+  </div>
+</div>
     {% include "partials/field.html" with field=form.epinglee %}
     <div class="form-actions">
       <a class="btn secondary" href="{% url 'actualites:gestion_liste' %}">Annuler</a>
@@ -26,4 +38,5 @@
     </div>
   </form>
 </div>
+<script src="{% static 'actualites/js/suggestion.js' %}"></script>
 {% endblock %}

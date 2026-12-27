@@ -15,4 +15,5 @@ urlpatterns = [
     path("gestion/<int:pk>/supprimer/", views.GestionDeleteView.as_view(), name="gestion_supprimer"),
     path("gestion/<int:pk>/publication/", views.GestionPublicationView.as_view(), name="gestion_publication"),
     path("gestion/<int:pk>/epinglage/", views.GestionEpinglageView.as_view(), name="gestion_epinglage"),
+    path("gestion/suggerer/", views.GestionSuggestionView.as_view(), name="gestion_suggerer"),
 ]
