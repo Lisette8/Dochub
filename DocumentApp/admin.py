@@ -9,3 +9,7 @@ class DocumentAdmin(admin.ModelAdmin):
     list_filter = ('created_at', 'updated_at')
     readonly_fields = ('created_at', 'updated_at')
     ordering = ('-created_at',)
+
+    def save_model(self, request, obj, form, change):
+        obj.remplace_par = request.user
+        super().save_model(request, obj, form, change)

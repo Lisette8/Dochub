@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import Document
+from rag import llm
 from rag.chunker import chunk_text
 from rag.embedder import QdrantIndexer, get_chunk_settings
 from rag.extractor import extract_text
@@ -28,6 +29,29 @@ def _remove_document_chunks(document_id: int) -> None:
         )
 
 
+def _extract_document(document: Document) -> dict[str, Any]:
+    """Extract the text of the current file of a document."""
+    source_name = Path(document.fichier.name).name
+    with tempfile.TemporaryDirectory(prefix="dochub-rag-") as directory:
+        local_path = Path(directory) / source_name
+        with document.fichier.open("rb") as source, local_path.open("wb") as target:
+            shutil.copyfileobj(source, target)
+        return extract_text(local_path)
+
+
+def summarize_document(document: Document) -> str:
+    """US-39: save a summary written by the language model, "" without text."""
+    text = str(_extract_document(document)["text"]).strip()
+    if not text:
+        return ""
+    summary = llm.summarize(document.titreDocument, text)
+    # The file may have been replaced while the model was answering.
+    Document.objects.filter(pk=document.pk, fichier=document.fichier.name).update(
+        resume=summary
+    )
+    return summary
+
+
 def index_document(document: Document) -> int:
     """Extract and index a saved document, returning the number of indexed chunks."""
     if not document.pk:
@@ -37,18 +61,12 @@ def index_document(document: Document) -> int:
         return 0
 
     source_name = Path(document.fichier.name).name
-    with tempfile.TemporaryDirectory(prefix="dochub-rag-") as directory:
-        local_path = Path(directory) / source_name
-        with document.fichier.open("rb") as source, local_path.open("wb") as target:
-            shutil.copyfileobj(source, target)
-        try:
-            extracted = extract_text(local_path)
-        except Exception as exc:
-            logger.warning(
-                "Could not extract text for document %s: %s", document.pk, exc
-            )
-            _remove_document_chunks(document.pk)
-            return 0
+    try:
+        extracted = _extract_document(document)
+    except Exception as exc:
+        logger.warning("Could not extract text for document %s: %s", document.pk, exc)
+        _remove_document_chunks(document.pk)
+        return 0
 
     metadata: dict[str, Any] = extracted["metadata"]
     metadata.update(

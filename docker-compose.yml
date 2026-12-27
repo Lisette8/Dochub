@@ -7,6 +7,9 @@ services:
       - "${WEB_HOST_PORT:-8000}:8000"
     volumes:
       - .:/app
+      - fastembed_cache:/var/cache/fastembed
+    environment:
+      FASTEMBED_CACHE_PATH: /var/cache/fastembed
     env_file:
       - .env
     depends_on:
@@ -33,3 +36,5 @@ services:
 volumes:
   oracle_data:
     name: dochub_oracle_data
+  fastembed_cache:
+    name: dochub_fastembed_cache

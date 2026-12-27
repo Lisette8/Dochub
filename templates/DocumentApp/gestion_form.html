@@ -1,6 +1,9 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{% if object %}Modifier {{ object.titreDocument }}{% else %}Déposer un document{% endif %} — Insight Hub{% endblock %}
 {% block nav_documents_admin %}active{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/spinner.css' %}">{% endblock %}
 
 {% block content %}
 <div style="max-width: 860px; margin: 0 auto;">
@@ -38,6 +41,7 @@
 
   <form method="post" enctype="multipart/form-data" novalidate id="document-form">
     {% csrf_token %}
+    {% if object %}<input type="hidden" name="next" value="{{ retour }}">{% endif %}
 
     <div class="card" style="margin-bottom: 20px; padding: 24px;">
       <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
@@ -172,7 +176,7 @@
           </div>
         {% elif object %}
           <div class="cell-hint" style="margin-top: 6px; font-size: 0.8rem;">
-            Laissez ce champ vide pour conserver le fichier actuel.
+            Laissez ce champ vide pour conserver le fichier actuel. Si vous le remplacez, l'ancienne version reste dans l'historique du document.
           </div>
         {% endif %}
       </div>
@@ -208,7 +212,7 @@
     </div>
 
     <div style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 40px;">
-      <a class="btn secondary" href="{% url 'DocumentApp:gestion' %}" style="padding: 11px 22px;">
+      <a class="btn secondary" href="{% if object %}{{ retour }}{% else %}{% url 'DocumentApp:gestion' %}{% endif %}" style="padding: 11px 22px;">
         Annuler
       </a>
       <button class="btn" type="submit" style="padding: 11px 26px;">
@@ -220,6 +224,25 @@
 </div>
 
 <script>
+(function() {
+  // Un seul envoi, même en cas de double clic.
+  var form = document.getElementById("document-form");
+  var submitButton = form.querySelector('button[type="submit"]');
+  var submitContent = submitButton.innerHTML;
+  form.addEventListener("submit", function() {
+    submitButton.disabled = true;
+    var spinner = document.createElement("span");
+    spinner.className = "spinner spinner--small";
+    spinner.setAttribute("aria-hidden", "true");
+    submitButton.replaceChildren(spinner, " {% if object %}Enregistrement{% else %}Dépôt{% endif %} en cours…");
+  });
+  // Le bouton redevient utilisable si l'on revient avec « Précédent ».
+  window.addEventListener("pageshow", function() {
+    submitButton.disabled = false;
+    submitButton.innerHTML = submitContent;
+  });
+})();
+
 (function() {
   var fileInput = document.getElementById("doc-file-input") || document.querySelector('input[type="file"]');
   var dropZone = document.getElementById("drop-zone");
