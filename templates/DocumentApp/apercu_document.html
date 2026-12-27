@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Aperçu : {{ document.titreDocument }} — Insight Hub{% endblock %}
+{% block nav_documents %}active{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ document.titreDocument }}</h1>
+    <p><a href="{% url 'DocumentApp:liste' %}">← Retour aux documents</a> · {{ document.get_type_document_display }} · {{ document.taille_lisible }}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="{% url 'DocumentApp:telecharger' document.pk %}">
+      {% include "partials/icon.html" with name="download" %} Télécharger
+    </a>
+  </div>
+</div>
+
+{% if document.resume %}
+<div class="card" style="margin-bottom: 16px;">
+  <h2 style="margin-top: 0;">Résumé</h2>
+  <p>{{ document.resume }}</p>
+  <p class="cell-hint">Résumé généré automatiquement par IA</p>
+</div>
+{% endif %}
+
+<div class="card">
+  {% if is_pdf %}
+  <iframe src="{% url 'DocumentApp:apercu_pdf' document.pk %}" title="Aperçu de {{ document.titreDocument }}" style="width: 100%; height: 75vh; border: 0;"></iframe>
+  <p class="cell-hint">Si l'aperçu ne s'affiche pas dans votre navigateur, téléchargez le document.</p>
+  {% else %}
+  {% if truncated %}<p class="cell-hint">Aperçu limité au début du document. Téléchargez-le pour tout lire.</p>{% endif %}
+  <pre tabindex="0" style="margin: 0; max-height: 75vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;">{{ text }}</pre>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% if gestion %}
+<section class="ev-carte ev-carte-mini" aria-labelledby="defis-titre">
+  <h2 class="ev-kick" id="defis-titre">AI Challenge Studio</h2>
+  <div class="ev-rappel-ligne"><span>{% include "partials/icon.html" with name="file" %} Ressources</span><span class="ev-tampon n droit">{{ ressources }}</span></div>
+  <div class="ev-rappel-ligne"><span>{% include "partials/icon.html" with name="edit" %} Brouillons</span><span class="ev-tampon m droit">{{ brouillons }}</span></div>
+  <div class="ev-rappel-ligne"><span>{% include "partials/icon.html" with name="send" %} Défis publiés</span><span class="ev-tampon v droit">{{ publies }}</span></div>
+  {% if verifications %}<div class="ev-rappel-ligne"><span>{% include "partials/icon.html" with name="alert" %} À vérifier</span><a class="ev-tampon r droit" href="{% url 'defis:verifications' evenement.pk %}">{{ verifications }}</a></div>{% endif %}
+  <a class="ev-btn secondaire" href="{% url 'defis:ressources' evenement.pk %}#ajouter">{% include "partials/icon.html" with name="plus" %} Ajouter des ressources</a>
+  <a class="ev-btn" href="{% url 'defis:studio' evenement.pk %}">{% include "partials/icon.html" with name="sparkle" %} Ouvrir le studio</a>
+</section>
+{% elif total or classement %}
+<section class="ev-carte ev-carte-mini" aria-labelledby="defis-titre">
+  <h2 class="ev-kick" id="defis-titre">Défis</h2>
+  {% for l in lignes %}<div class="ev-rappel-ligne"><span>{{ l.defi.titre|truncatechars:34 }}</span><span class="ev-tampon {% if l.code == 'corrige' or l.code == 'termine' %}v{% elif l.code == 'nouveau' %}m{% else %}b{% endif %} droit">{{ l.libelle }}</span></div>{% endfor %}
+  {% if total %}<a class="ev-btn" href="{% url 'defis:evenement' evenement.pk %}">{% include "partials/icon.html" with name="star" %} {% if total > 1 %}Voir les {{ total }} défis{% else %}Voir le défi{% endif %}</a>{% endif %}
+  {% if classement %}<a class="ev-btn secondaire" href="{% url 'defis:classement' evenement.pk %}">{% include "partials/icon.html" with name="chart" %} Classement</a>{% endif %}
+</section>
+{% endif %}

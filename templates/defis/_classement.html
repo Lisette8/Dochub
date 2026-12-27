@@ -1,0 +1,7 @@
+{% load defis_extras %}
+<div class="ev-tableau-wrap">
+  <table class="ev-tableau">
+    <thead><tr><th scope="col">Rang</th><th scope="col">Participant</th><th scope="col" class="droite">Points</th><th scope="col" class="droite">Défis terminés</th>{% if avec_temps %}<th scope="col" class="droite">Temps</th>{% endif %}</tr></thead>
+    <tbody>{% for l in lignes %}<tr{% if l.moi %} class="df-moi"{% endif %}><td>{{ l.rang }}</td><td>{{ l.pseudonyme }}{% if l.moi %} <span class="ev-tampon b droit">Vous</span>{% endif %}</td><td class="droite">{{ l.points|nombre }}</td><td class="droite">{{ l.termines }}</td>{% if avec_temps %}<td class="droite">{{ l.minutes }} min {{ l.reste|stringformat:"02d" }}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table>
+</div>

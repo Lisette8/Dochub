@@ -1,0 +1,6 @@
+{% if references %}
+<section class="ev-carte" aria-label="Sources">
+  <div class="ev-carte-tete"><h2>Sources</h2></div>
+  <ul class="df-sources">{% for r in references %}<li><strong>{{ r.source }}</strong>{% if r.repere %} · {{ r.repere }}{% endif %}<q>{{ r.citation }}</q></li>{% endfor %}</ul>
+</section>
+{% endif %}

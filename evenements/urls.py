@@ -8,7 +8,10 @@ urlpatterns = [
     # Pages communes (tout utilisateur connecté)
     path("", views.liste, name="liste"),
     path("suggestions/", views.suggestions, name="suggestions"),
+    path("pour-vous/", views.pour_vous, name="pour_vous"),
     path("<int:pk>/", views.detail, name="detail"),
+    path("<int:pk>/similaires/", views.similaires, name="similaires"),
+    path("<int:pk>/favori/", views.favori, name="favori"),
     path("<int:pk>/ics/", views.ics, name="ics"),
     path("<int:pk>/inscription/", views.inscription, name="inscription"),
     path("<int:pk>/desinscription/", views.desinscription, name="desinscription"),
@@ -28,6 +31,7 @@ urlpatterns = [
     # Administration (rôle Administrateur)
     path("gestion/", views.gestion, name="gestion"),
     path("gestion/creer/", views.creer, name="creer"),
+    path("gestion/creneaux/", views.suggerer_creneaux, name="suggerer_creneaux"),
     path("gestion/visio/creer/", views.visio_creer, name="visio_creer"),
     path("gestion/<int:pk>/modifier/", views.modifier, name="modifier"),
     path("gestion/<int:pk>/supprimer/", views.supprimer, name="supprimer"),

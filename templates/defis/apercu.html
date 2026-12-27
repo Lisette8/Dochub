@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Aperçu — {{ defi.titre }} — Insight Hub{% endblock %}
+{% block extra_css %}{% include "evenements/_styles.html" %}{% include "detecteur/_styles.html" %}{% include "defis/_styles.html" %}{% endblock %}
+{% block nav_admin_evenements %}active{% endblock %}
+
+{% block content %}
+<div class="ev-page">
+  {% include "defis/_entete_gestion.html" with page="Aperçu" %}
+  <div class="ev-classeur">
+    {% include "defis/_onglets_gestion.html" %}
+    <div class="ev-feuille">
+      <div class="ev-col">
+        <div class="df-barre">
+          <div class="df-meta"><span class="dt-etat {% if defi.est_publie %}ok{% else %}neutre{% endif %}">{{ defi.get_statut_display }}</span><span class="dt-etat {% if defi.confiance >= 75 %}ok{% elif defi.confiance >= 45 %}attention{% else %}alerte{% endif %}">Confiance {{ defi.niveau_confiance }}</span>{% if defi.description_seule %}<span class="dt-etat attention">Description seule</span>{% endif %}{% include "defis/_badges_defi.html" with gestion=True %}</div>
+          <div class="df-actions">
+            {% if defi.est_brouillon %}
+              {% include "defis/_bouton_action.html" with action="refuser" libelle="Refuser" %}
+              <a class="ev-btn secondaire petit" href="{% url 'defis:defi_modifier' defi.pk %}">Modifier</a>
+              <form method="post" action="{% url 'defis:publier' evenement.pk %}">{% csrf_token %}<input type="hidden" name="defi" value="{{ defi.pk }}"><button type="submit" class="ev-btn petit">Publier</button></form>
+            {% endif %}
+          </div>
+        </div>
+        <section class="ev-carte" aria-label="Vue du participant" dir="{% if defi.langue == 'ar' %}rtl{% else %}ltr{% endif %}" lang="{{ defi.langue }}">
+          <div class="ev-carte-tete"><h2>{{ defi.titre }}</h2><span class="ev-tampon b droit">Vue du participant</span></div>
+          <div class="ev-carte-corps">
+            <div>{{ defi.consigne|linebreaks }}</div>
+            {% if defi.contexte %}<div class="df-contexte">{{ defi.contexte|linebreaks }}</div>{% endif %}
+            {% for ligne in questions %}{% include "defis/_question.html" with vue=ligne.vue inactif=True %}{% endfor %}
+          </div>
+        </section>
+        <section class="ev-carte" aria-labelledby="corrige-titre">
+          <div class="ev-carte-tete"><h2 id="corrige-titre">Corrigé</h2><span class="ev-tampon r droit">Organisateurs</span></div>
+          {% for ligne in questions %}
+          <article class="df-corrige">
+            <div class="df-corrige-tete"><h3>{{ ligne.q.ordre }}. {{ ligne.q.enonce }}</h3><span>{{ ligne.q.points }} pt{{ ligne.q.points|pluralize }}</span></div>
+            <div class="df-bloc attendu"><span class="ev-kick">Réponse attendue</span><ul>{% for t in ligne.solution %}<li>{{ t }}</li>{% endfor %}</ul></div>
+            {% if ligne.q.criteres %}<div class="df-bloc"><span class="ev-kick">Critères</span><ul>{% for c in ligne.q.criteres %}<li>{{ c.libelle }} · {{ c.points }} pt{{ c.points|pluralize }}</li>{% endfor %}</ul></div>{% endif %}
+            {% if ligne.q.explication %}<div class="df-bloc"><span class="ev-kick">Explication</span><p>{{ ligne.q.explication }}</p></div>{% endif %}
+          </article>
+          {% endfor %}
+          {% if defi.explication %}<div class="df-contexte">{{ defi.explication|linebreaks }}</div>{% endif %}
+        </section>
+        {% include "defis/_references.html" %}
+        <section class="ev-carte" aria-labelledby="journal-titre">
+          <div class="ev-carte-tete"><h2 id="journal-titre">Historique</h2></div>
+          <ul class="df-sources">{% for j in journal %}<li><strong>{{ j.action }}</strong> · {{ j.created_at|date:"d/m/Y H:i" }}{% if j.auteur %} · {{ j.auteur.get_full_name|default:j.auteur.email }}{% endif %}{% if j.detail %}<div class="df-note">{{ j.detail }}</div>{% endif %}</li>{% endfor %}
+          {% for v in versions %}<li><a href="{% url 'defis:defi_apercu' v.pk %}">Version {{ v.version }}</a> · {{ v.get_statut_display }}</li>{% endfor %}</ul>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

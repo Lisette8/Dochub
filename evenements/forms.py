@@ -1,6 +1,8 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django import forms
+from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 
@@ -43,7 +45,8 @@ class EvenementForm(forms.ModelForm):
         fields = [
             "titre", "categorie", "categorie_autre", "description", "date_evenement", "date_fin",
             "mode", "lieu", "latitude", "longitude", "plateforme_visio", "lien_visio", "capacite", "image_couverture",
-            "co_organisateurs",
+            "co_organisateurs", "domaine", "competences_visees", "niveau_requis", "public_cible",
+            "objectifs", "prerequis",
         ]
         labels = {
             "titre": "Titre",
@@ -59,6 +62,12 @@ class EvenementForm(forms.ModelForm):
             "capacite": "Capacité (places)",
             "image_couverture": "Image de couverture",
             "co_organisateurs": "Co-organisateurs",
+            "domaine": "Domaine",
+            "competences_visees": "Compétences recherchées",
+            "niveau_requis": "Niveau requis",
+            "public_cible": "Public cible",
+            "objectifs": "Objectifs",
+            "prerequis": "Prérequis",
         }
         widgets = {
             "titre": forms.TextInput(attrs={
@@ -89,6 +98,14 @@ class EvenementForm(forms.ModelForm):
             "capacite": forms.NumberInput(attrs={"min": 1, "placeholder": "Places", "inputmode": "numeric"}),
             "co_organisateurs": forms.CheckboxSelectMultiple,
             "image_couverture": forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+            "domaine": forms.TextInput(attrs={"placeholder": "Ex. : Cybersécurité", "maxlength": 120, "autocomplete": "off"}),
+            "competences_visees": forms.TextInput(attrs={
+                "placeholder": "Ex. : réseaux, Linux, analyse de vulnérabilités", "maxlength": 500, "autocomplete": "off",
+            }),
+            "niveau_requis": forms.Select,
+            "public_cible": forms.TextInput(attrs={"placeholder": "Ex. : étudiants, développeurs, curieux", "maxlength": 255}),
+            "objectifs": forms.Textarea(attrs={"rows": 3, "placeholder": "Ex. : sécuriser une application web en équipe"}),
+            "prerequis": forms.Textarea(attrs={"rows": 2, "placeholder": "Ex. : un ordinateur portable"}),
         }
 
     def __init__(self, *args, utilisateur=None, **kwargs):
@@ -109,8 +126,10 @@ class EvenementForm(forms.ModelForm):
         # Rien n'est obligatoire au niveau du formulaire, sauf le titre et les choix :
         # les champs obligatoires pour PUBLIER sont vérifiés par le modèle.
         for nom in ("categorie_autre", "description", "date_evenement", "date_fin",
-                    "lieu", "plateforme_visio", "lien_visio", "capacite"):
+                    "lieu", "plateforme_visio", "lien_visio", "capacite", "domaine", "competences_visees",
+                    "niveau_requis", "public_cible", "objectifs", "prerequis"):
             self.fields[nom].required = False
+        self.fields["niveau_requis"].choices = [("", "Non précisé")] + list(Evenement.Niveau.choices)
         self.fields["plateforme_visio"].choices = [("", "Plateforme")] + list(Evenement.PlateformeVisio.choices)
 
         # Événement existant publié / annulé sans capacité = capacité illimitée
@@ -225,6 +244,62 @@ class EvenementForm(forms.ModelForm):
             cleaned["latitude"] = Decimal(str(round(latitude, 6)))
             cleaned["longitude"] = Decimal(str(round(longitude, 6)))
         return cleaned
+
+
+DUREES_CRENEAU = [
+    (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h"), (240, "4 h"), (480, "8 h"),
+    (1920, "2 jours"), (3360, "3 jours"),
+]
+PERIODE_MAX_CRENEAU = 90
+
+
+class CreneauForm(forms.ModelForm):
+    duree = forms.TypedChoiceField(label="Durée", choices=DUREES_CRENEAU, coerce=int)
+    du = forms.DateField(label="À partir du", input_formats=["%Y-%m-%d"])
+    au = forms.DateField(label="Jusqu'au", input_formats=["%Y-%m-%d"])
+
+    class Meta:
+        model = Evenement
+        fields = [
+            "titre", "description", "categorie", "categorie_autre", "mode", "lieu",
+            "domaine", "competences_visees", "objectifs", "public_cible",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["description"].required = True
+        for champ in self.fields.values():
+            champ.error_messages["required"] = "À compléter."
+
+    @staticmethod
+    def periode_initiale():
+        debut = timezone.localdate() + timedelta(days=settings.EVENEMENTS_CRENEAUX["delai_jours"])
+        return debut, debut + timedelta(days=settings.EVENEMENTS_CRENEAUX["periode_jours"])
+
+    def clean_du(self):
+        return max(self.cleaned_data["du"], timezone.localdate())
+
+    def clean(self):
+        donnees = super().clean()
+        mode = donnees.get("mode")
+        if donnees.get("categorie") == Evenement.Categorie.AUTRE and not donnees.get("categorie_autre"):
+            self.add_error("categorie_autre", "À compléter.")
+        if mode and mode != Evenement.Mode.EN_LIGNE and not donnees.get("lieu"):
+            self.add_error("lieu", "À compléter.")
+        if mode == Evenement.Mode.HYBRIDE and donnees.get("duree") and donnees["duree"] < 1440:
+            self.add_error("duree", "Un événement hybride dure au moins 2 jours.")
+        du, au = donnees.get("du"), donnees.get("au")
+        if du and au:
+            if au < du:
+                self.add_error("au", "La fin de la période doit suivre le début.")
+            elif (au - du).days > PERIODE_MAX_CRENEAU:
+                self.add_error("au", f"La période ne peut pas dépasser {PERIODE_MAX_CRENEAU} jours.")
+        return donnees
+
+    def _post_clean(self):
+        for champ in self.Meta.fields:
+            if champ in self.cleaned_data:
+                setattr(self.instance, champ, self.cleaned_data[champ])
 
 
 class AnnulationForm(forms.Form):

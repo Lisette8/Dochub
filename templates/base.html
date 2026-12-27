@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/insighthub.css' %}?v=8">
+  <link rel="stylesheet" href="{% static 'css/insighthub.css' %}?v=9">
   {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -73,7 +73,7 @@
       </label>
       <span class="spacer"></span>
       <span class="topbar-date">{% now "l j F Y" %}</span>
-      <span class="icon-btn bell" title="Notifications">{% include "partials/icon.html" with name="bell" %}</span>
+      {% include "notifications/_cloche.html" %}
 
       <details class="user-menu" id="user-menu">
         <summary aria-label="Menu du compte" title="Mon compte">{% include "partials/avatar.html" with u=user %}</summary>

@@ -2,7 +2,8 @@ import os
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
-from django.db import models
+from django.db import models, transaction
+from django.utils import timezone
 
 
 def document_upload_to(instance, filename):
@@ -56,6 +57,11 @@ class Document(models.Model):
     taille_fichier = models.PositiveIntegerField(
         default=0,
         verbose_name="Taille en octets",
+    )
+    resume = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="Résumé généré par IA",
     )
     auteur = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -160,4 +166,83 @@ class Document(models.Model):
                 self.taille_fichier = self.fichier.size
         except Exception:
             pass
-        super().save(*args, **kwargs)
+
+        # US-24 : si le fichier est remplacé, l'ancien reste dans l'historique.
+        ancien = Document.objects.filter(pk=self.pk).first() if self.pk else None
+        champs = kwargs.get("update_fields")
+        if ancien is not None and ancien.fichier.name != self.fichier.name:
+            # US-39 : l'ancien résumé ne décrit plus le fichier.
+            self.resume = ""
+            if champs is not None and "fichier" in champs:
+                champs = kwargs["update_fields"] = {*champs, "resume"}
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if ancien is not None and (champs is None or "fichier" in champs):
+                self._historiser_remplacement(ancien)
+
+    # Utilisateur qui remplace le fichier, renseigné par les vues avant save()
+    remplace_par = None
+
+    def _historiser_remplacement(self, ancien):
+        """Ajoute le nouveau fichier à l'historique, après l'original si besoin."""
+        if not ancien.fichier or ancien.fichier.name == self.fichier.name:
+            return
+        derniere = self.versions.first()
+        if derniere is None:
+            derniere = self.versions.create(
+                numero=1,
+                fichier=ancien.fichier.name,
+                taille_fichier=ancien.taille_fichier,
+                auteur=ancien.auteur,
+                created_at=ancien.created_at,
+            )
+        if self.fichier:
+            self.versions.create(
+                numero=derniere.numero + 1,
+                fichier=self.fichier.name,
+                taille_fichier=self.taille_fichier,
+                auteur=self.remplace_par,
+            )
+
+
+class DocumentVersion(models.Model):
+    """Fichier d'un document à un moment donné ; créé au premier remplacement."""
+
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.CASCADE,
+        related_name="versions",
+        verbose_name="Document",
+    )
+    numero = models.PositiveIntegerField(verbose_name="Numéro de version")
+    fichier = models.FileField(upload_to=document_upload_to, verbose_name="Fichier")
+    taille_fichier = models.PositiveIntegerField(
+        default=0,
+        verbose_name="Taille en octets",
+    )
+    auteur = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Déposée par",
+    )
+    created_at = models.DateTimeField(default=timezone.now, verbose_name="Déposée le")
+
+    class Meta:
+        ordering = ["-numero"]
+        verbose_name = "Version de document"
+        verbose_name_plural = "Versions de documents"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["document", "numero"], name="document_version_unique"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.document} (version {self.numero})"
+
+    @property
+    def nom_fichier(self):
+        return os.path.basename(self.fichier.name)

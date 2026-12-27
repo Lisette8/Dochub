@@ -29,6 +29,9 @@ media/
 staticfiles/
 
 .modeles_ia/
+*/migrations/
+stockage_prive/
+
 
 migrations/
 oracle_data.tgz
