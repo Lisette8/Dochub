@@ -22,9 +22,14 @@
       {% for value, label in categories %}<option value="{{ value }}"{% if value == params.categorie %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
+  <label class="filter">
+    <input type="checkbox" name="sens" value="1"{% if params.sens %} checked{% endif %}> Recherche par le sens
+  </label>
   <button class="btn secondary" type="submit">Filtrer</button>
-  {% if params.q or params.categorie %}<a class="reset" href="{% url 'actualites:liste' %}">Effacer</a>{% endif %}
+  {% if params.q or params.categorie or params.sens %}<a class="reset" href="{% url 'actualites:liste' %}">Effacer</a>{% endif %}
 </form>
+
+{% if sens_indisponible %}<p class="sub">La recherche par le sens est indisponible : résultats par mot-clé.</p>{% endif %}
 
 {% if actualites %}
 <div class="grid actu-grille">
@@ -50,6 +55,6 @@
 {% endif %}
 
 {% else %}
-<div class="card"><p class="empty">{% if params.q or params.categorie %}Aucune actualité ne correspond à cette recherche.{% else %}Aucune actualité publiée pour le moment.{% endif %}</p></div>
+<div class="card"><p class="empty">{% if params.q or params.categorie or params.sens or params.sens %}Aucune actualité ne correspond à cette recherche.{% else %}Aucune actualité publiée pour le moment.{% endif %}</p></div>
 {% endif %}
 {% endblock %}

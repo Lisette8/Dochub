@@ -73,3 +73,12 @@ class Actualite(models.Model):
 
         if erreurs:
             raise ValidationError(erreurs)
+
+class ActualiteEmbedding(models.Model):
+    """Vecteur calculé pour une actualité publiée (recherche par le sens)."""
+
+    actualite = models.OneToOneField(Actualite, on_delete=models.CASCADE, related_name="embedding")
+    vecteur = models.BinaryField()
+    modele = models.CharField(max_length=120)
+    empreinte = models.CharField(max_length=64)
+    updated_at = models.DateTimeField(auto_now=True)

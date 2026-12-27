@@ -14,6 +14,8 @@ from .models import Actualite
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 
+from . import semantique
+
 # ---------- Interface utilisateur ----------
 
 
@@ -29,16 +31,25 @@ class ActualiteListView(LoginRequiredMixin, ListView):
         ).order_by("-epinglee", "-created_at")
         q = self.request.GET.get("q", "").strip()
         categorie = self.request.GET.get("categorie", "")
-        if q:
-            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
         if categorie in Actualite.Categorie.values:
             qs = qs.filter(categorie=categorie)
+        self.sens_indisponible = False
+        if q:
+            if self.request.GET.get("sens"):
+                scores = semantique.scores(q, qs)
+                if scores is not None:
+                    ids = sorted(scores, key=scores.get, reverse=True)
+                    ordre = {pk: i for i, pk in enumerate(ids)}
+                    return sorted(qs.filter(pk__in=ids), key=lambda a: ordre[a.pk])
+                self.sens_indisponible = True  # repli sur les mots-clés
+            qs = qs.filter(Q(titre__icontains=q) | Q(description__icontains=q))
         return qs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["params"] = self.request.GET
         context["categories"] = Actualite.Categorie.choices
+        context["sens_indisponible"] = getattr(self, "sens_indisponible", False)
         return context
 
 

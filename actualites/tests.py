@@ -9,6 +9,14 @@ from .models import Actualite
 
 from DocumentApp.models import Document
 
+from unittest.mock import patch
+
+import numpy as np
+from django.test import override_settings
+
+from actualites import semantique
+from .models import ActualiteEmbedding
+
 DESC = "Une description suffisamment longue pour passer la validation."
 PUBLIE = Actualite.Statut.PUBLIE
 
@@ -235,3 +243,54 @@ class DocumentsAssociesTest(TestCase):
         a.documents.add(self.doc)
         a.delete()
         self.assertTrue(Document.objects.filter(pk=self.doc.pk).exists())
+
+def faux_encodeur(textes):
+    """Simule le modèle : « intelligence » et « robot » sont proches, le reste est ailleurs."""
+    vecteurs = []
+    for t in textes:
+        t = t.lower()
+        vecteurs.append([1.0, 0.0] if ("intelligence" in t or "robot" in t) else [0.0, 1.0])
+    return np.array(vecteurs, dtype=np.float32)
+
+
+@override_settings(EVENEMENTS_IA_ACTIVE=True)
+class RechercheSemantiqueTest(TestCase):
+
+    def setUp(self):
+        self.client.force_login(make_user())
+        self.ia = creer("Introduction a l intelligence artificielle", statut=PUBLIE)
+        self.cantine = creer("Menu de la cantine", statut=PUBLIE)
+
+    def test_une_actualite_publiee_est_indexee(self):
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            self.assertTrue(semantique.indexer_une(self.ia))
+        self.assertTrue(ActualiteEmbedding.objects.filter(actualite=self.ia).exists())
+
+    def test_un_brouillon_n_est_pas_indexe(self):
+        brouillon = creer("Brouillon secret")
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            self.assertFalse(semantique.indexer_une(brouillon))
+        self.assertFalse(ActualiteEmbedding.objects.filter(actualite=brouillon).exists())
+
+    def test_depublier_retire_le_vecteur(self):
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            semantique.indexer_une(self.ia)
+        self.ia.statut = Actualite.Statut.BROUILLON
+        self.ia.save()
+        self.assertFalse(ActualiteEmbedding.objects.filter(actualite=self.ia).exists())
+
+    def test_la_recherche_par_le_sens_trouve_sans_mot_commun(self):
+        with patch("actualites.semantique.encoder", side_effect=faux_encodeur):
+            r = self.client.get(reverse("actualites:liste"), {"q": "robots", "sens": "1"})
+        self.assertContains(r, "Introduction a l intelligence artificielle")
+        self.assertNotContains(r, "Menu de la cantine")
+
+    def test_sans_la_case_la_recherche_reste_par_mot_cle(self):
+        r = self.client.get(reverse("actualites:liste"), {"q": "robots"})
+        self.assertNotContains(r, "Introduction a l intelligence artificielle")
+
+    def test_repli_sur_les_mots_cles_si_le_modele_est_indisponible(self):
+        with patch("actualites.semantique.encoder", return_value=None):
+            r = self.client.get(reverse("actualites:liste"), {"q": "cantine", "sens": "1"})
+        self.assertContains(r, "recherche par le sens est indisponible")
+        self.assertContains(r, "Menu de la cantine")
