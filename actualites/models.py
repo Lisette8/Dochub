@@ -40,6 +40,12 @@ class Actualite(models.Model):
         default=Statut.BROUILLON,
     )
     epinglee = models.BooleanField(default=False)
+    documents = models.ManyToManyField(
+        "DocumentApp.Document",
+        blank=True,
+        related_name="actualites",
+        verbose_name="Documents associés",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

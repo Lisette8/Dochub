@@ -7,6 +7,8 @@ from users.testing import make_user
 
 from .models import Actualite
 
+from DocumentApp.models import Document
+
 DESC = "Une description suffisamment longue pour passer la validation."
 PUBLIE = Actualite.Statut.PUBLIE
 
@@ -197,3 +199,39 @@ class DroitsEtAccueilTest(TestCase):
         r = self.client.get(reverse("users:dashboard"))
         affichees = sum(1 for t in titres if t in r.content.decode())
         self.assertEqual(affichees, 3)
+
+class DocumentsAssociesTest(TestCase):
+
+    def setUp(self):
+        self.doc = Document.objects.create(titreDocument="Guide interne", descDocument="Un guide.")
+
+    def test_admin_associe_un_document_a_une_actualite(self):
+        self.client.force_login(make_user(role=User.Role.ADMIN))
+        self.client.post(reverse("actualites:gestion_ajouter"), {
+            "titre": "Actualite avec document",
+            "description": DESC,
+            "categorie": Actualite.Categorie.ANNONCE,
+            "statut": Actualite.Statut.BROUILLON,
+            "documents": [self.doc.pk],
+        })
+        a = Actualite.objects.get(titre="Actualite avec document")
+        self.assertEqual(list(a.documents.all()), [self.doc])
+
+    def test_le_detail_affiche_les_documents_associes(self):
+        self.client.force_login(make_user())
+        a = creer("Actualite publiee", statut=PUBLIE)
+        a.documents.add(self.doc)
+        r = self.client.get(reverse("actualites:detail", args=[a.pk]))
+        self.assertContains(r, "Guide interne")
+
+    def test_sans_document_pas_de_bloc(self):
+        self.client.force_login(make_user())
+        a = creer("Actualite publiee", statut=PUBLIE)
+        r = self.client.get(reverse("actualites:detail", args=[a.pk]))
+        self.assertNotContains(r, "Documents associés")
+
+    def test_supprimer_l_actualite_garde_le_document(self):
+        a = creer("Actualite publiee", statut=PUBLIE)
+        a.documents.add(self.doc)
+        a.delete()
+        self.assertTrue(Document.objects.filter(pk=self.doc.pk).exists())

@@ -18,6 +18,7 @@
       {% include "partials/field.html" with field=form.statut %}
     </div>
     {% include "partials/field.html" with field=form.description %}
+    {% include "partials/field.html" with field=form.documents %}
     {% include "partials/field.html" with field=form.epinglee %}
     <div class="form-actions">
       <a class="btn secondary" href="{% url 'actualites:gestion_liste' %}">Annuler</a>
