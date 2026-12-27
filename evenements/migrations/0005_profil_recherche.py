@@ -4,7 +4,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("evenements", "0004_evenement_co_organisateurs"),
+        ("evenements", "0002_initial"),
     ]
 
     operations = [
