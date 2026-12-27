@@ -99,6 +99,7 @@ class GestionCreateView(AdminRequiredMixin, CreateView):
     success_url = reverse_lazy("actualites:gestion_liste")
 
     def form_valid(self, form):
+        form.instance._publie_par = self.request.user
         messages.success(self.request, "L'actualité a bien été créée.")
         return super().form_valid(form)
 
@@ -110,6 +111,7 @@ class GestionUpdateView(AdminRequiredMixin, UpdateView):
     success_url = reverse_lazy("actualites:gestion_liste")
 
     def form_valid(self, form):
+        form.instance._publie_par = self.request.user
         messages.success(self.request, "L'actualité a bien été modifiée.")
         return super().form_valid(form)
 
@@ -137,6 +139,7 @@ class GestionPublicationView(AdminRequiredMixin, View):
         else:
             actualite.statut = Actualite.Statut.PUBLIE
             messages.success(request, "L'actualité a été publiée.")
+        actualite._publie_par = request.user
         actualite.save()
         return redirect("actualites:gestion_liste")
 

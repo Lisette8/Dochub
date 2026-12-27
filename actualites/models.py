@@ -52,6 +52,7 @@ class Actualite(models.Model):
         verbose_name="Mots-clés",
         help_text="Séparés par des virgules.",
     )
+    notifiee = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

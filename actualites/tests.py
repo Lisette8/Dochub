@@ -19,6 +19,8 @@ from .models import ActualiteEmbedding
 
 from actualites import llm, suggestions
 
+from notifications.models import Notification
+
 DESC = "Une description suffisamment longue pour passer la validation."
 PUBLIE = Actualite.Statut.PUBLIE
 
@@ -387,3 +389,56 @@ class SuggestionLLMTest(TestCase):
                 patch("actualites.llm.demander") as appel:
             self.assertIsNone(suggestions.proposer_llm("Hackathon", DESC))
         appel.assert_not_called()
+
+class NotificationPublicationTest(TestCase):
+
+    def setUp(self):
+        self.admin = make_user(role=User.Role.ADMIN)
+        self.lecteur = make_user()
+
+    def publier(self, actualite):
+        actualite._publie_par = self.admin
+        actualite.statut = PUBLIE
+        with self.captureOnCommitCallbacks(execute=True):
+            actualite.save()
+
+    def recues(self, utilisateur):
+        return Notification.objects.filter(utilisateur=utilisateur, titre__startswith="Nouvelle actualité")
+
+    def test_la_publication_notifie_les_utilisateurs(self):
+        a = creer("Hackathon annuel")
+        self.publier(a)
+        notif = self.recues(self.lecteur).get()
+        self.assertIn("Hackathon annuel", notif.titre)
+        self.assertEqual(notif.lien, reverse("actualites:detail", args=[a.pk]))
+        self.assertEqual(notif.niveau, Notification.Niveau.INFO)
+
+    def test_l_auteur_de_la_publication_n_est_pas_notifie(self):
+        self.publier(creer("Actualite publiee"))
+        self.assertFalse(self.recues(self.admin).exists())
+
+    def test_un_brouillon_ne_notifie_personne(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            creer("Brouillon secret")
+        self.assertFalse(self.recues(self.lecteur).exists())
+
+    def test_une_republication_ne_notifie_pas_deux_fois(self):
+        a = creer("Actualite publiee")
+        self.publier(a)
+        a.statut = Actualite.Statut.BROUILLON
+        a.save()
+        self.publier(a)
+        self.assertEqual(self.recues(self.lecteur).count(), 1)
+
+    def test_un_compte_bloque_n_est_pas_notifie(self):
+        bloque = make_user(statut=User.Statut.BLOQUE)
+        self.publier(creer("Actualite publiee"))
+        self.assertFalse(self.recues(bloque).exists())
+
+    def test_le_bouton_publier_notifie(self):
+        self.client.force_login(self.admin)
+        a = creer("Actualite a publier")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("actualites:gestion_publication", args=[a.pk]))
+        self.assertEqual(self.recues(self.lecteur).count(), 1)
+        self.assertFalse(self.recues(self.admin).exists())
