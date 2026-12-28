@@ -1,6 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ rapport.titre }} — Insight Hub{% endblock %}
 {% block nav_stats %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/spinner.css' %}">
+<link rel="stylesheet" href="{% static 'statistiques/rapport.css' %}?v=3">
+{% endblock %}
 
 {% block content %}
 {% include "statistiques/_styles.html" %}
@@ -15,16 +21,19 @@
       {% else %}
         <span class="badge" style="background:#E6E9F7; color:#1A2A85; font-weight:600;">Nouveau</span>
       {% endif %}
-      <span class="badge" style="background:#EFE8DA; color:#3E4A51; font-weight:600;">{{ rapport.format }}</span>
       {% if rapport.archive %}
         <span class="badge" style="background:#E5DED0; color:#3E4A51;">Archivé</span>
       {% endif %}
     </div>
-    <p>Généré le {{ rapport.created_at|date:"d/m/Y à H:i" }}</p>
+    <p>Du {{ rapport.date_debut|date:"d/m/Y" }} au {{ rapport.date_fin|date:"d/m/Y" }} · Généré le {{ rapport.created_at|date:"d/m/Y à H:i" }}</p>
   </div>
-  <div style="display:flex; gap:10px;">
-    <a href="{% url 'statistiques:rapport_modifier' rapport.pk %}" class="btn">
-      Modifier le rapport
+  <div class="head-actions">
+    {% if d %}
+    <a href="{% url 'statistiques:rapport_pdf' rapport.pk %}" class="btn">{% include "partials/icon.html" with name="download" %} Télécharger en PDF</a>
+    <a href="{% url 'statistiques:rapport_csv' rapport.pk %}" class="btn secondary">{% include "partials/icon.html" with name="download" %} Télécharger en CSV</a>
+    {% endif %}
+    <a href="{% url 'statistiques:rapport_modifier' rapport.pk %}" class="btn secondary">
+      Modifier
     </a>
     <a href="{% url 'statistiques:rapport_list' %}" class="btn secondary">
       ← Retour aux rapports
@@ -32,33 +41,144 @@
   </div>
 </div>
 
-<div class="grid grid-2">
+<div class="grid grid-2 rap-page">
   <div>
-    <div class="card" style="margin-bottom:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; flex-wrap:wrap; gap:8px;">
-        <h2 style="margin:0;">Contenu officiel du rapport</h2>
-        <span class="badge" style="background:var(--indigo-soft); color:var(--indigo); font-weight:600; padding:4px 10px;">
-          📄 Document généré ({{ rapport.format }})
-        </span>
-      </div>
-      <p class="sub" style="margin-bottom:16px;">Synthèse des indicateurs d'activité calculée du {{ rapport.date_debut|date:"d/m/Y" }} au {{ rapport.date_fin|date:"d/m/Y" }}</p>
+    {% if rapport.description %}
+    <p class="rap-description">{{ rapport.description }}</p>
+    {% endif %}
 
-      {% if rapport.description %}
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:0.92rem; color:var(--text-2);">
-        <strong style="color:var(--text);">Description fournie :</strong> {{ rapport.description }}
+    {% if d %}
+    <section class="card rap-bloc">
+      <h2>Chiffres clés de la plateforme</h2>
+      <p class="sub">Totaux au {{ rapport.calcule_le|date:"d/m/Y à H:i" }}, avec les mêmes règles que le tableau de bord. Ils ne changent plus.</p>
+      <div class="rap-compteurs">
+        {% for c in d.compteurs %}<div class="rap-compteur {{ c.cle }}"><strong>{{ c.valeur }}</strong><span>{{ c.libelle }}</span></div>{% endfor %}
       </div>
+    </section>
+
+    <section class="card rap-bloc">
+      <h2>Évolution sur la période</h2>
+      <p class="sub">{{ comparaison.phrase }}</p>
+      {% if comparaison.incomplete %}<p class="rap-alerte" role="note">{{ comparaison.incomplete }}</p>{% endif %}
+      <div class="table-wrap">
+        <table class="rap-table">
+          <thead><tr><th scope="col">Indicateur</th><th scope="col">Période actuelle<small>{{ comparaison.periode }}</small></th><th scope="col">Période précédente<small>{{ comparaison.avant }}</small></th><th scope="col">Évolution</th></tr></thead>
+          <tbody>
+            {% for i in d.indicateurs %}
+            <tr>
+              <th scope="row">{{ i.libelle }}</th>
+              <td><strong>{{ i.valeur }}{% if i.cle == "tickets_traites" and d.taux_traitement is not None %} ({{ d.taux_traitement }} %){% endif %}</strong></td>
+              <td>{{ i.precedent|default_if_none:"—" }}</td>
+              <td>{% if i.variation is None %}<span class="rap-neutre">{% if i.precedent == 0 %}partait de 0{% else %}non comparé{% endif %}</span>{% else %}<strong>{% if i.variation > 0 %}+{% endif %}{{ i.variation }} %</strong>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="rap-note">Tickets à traiter : {{ tickets.periode }} créé{{ tickets.periode|pluralize }} sur la période, {{ tickets.total }} au total.</p>
+      {% if not journal %}<p class="rap-note">Aucune activité n'a encore été enregistrée.</p>
+      {% elif journal > rapport.date_debut %}<p class="rap-note">L'activité n'est mesurée que depuis le {{ journal|date:"d/m/Y" }}.</p>{% endif %}
+    </section>
+
+    <section class="card rap-bloc rap-resume" id="resume">
+      <div class="rap-tete">
+        <h2>Résumé</h2>
+        {% if rapport.resume_ia %}<span class="rap-etat propose">Proposition de l'IA, non validée</span>
+        {% elif rapport.resume_a_revoir %}<span class="rap-etat revoir">Validé, à revoir</span>
+        {% elif rapport.resume %}<span class="rap-etat valide">Validé le {{ rapport.resume_valide_le|date:"d/m/Y" }}</span>{% endif %}
+      </div>
+
+      {% if rapport.resume_a_revoir %}<p class="rap-alerte" role="status">Les chiffres ont été recalculés après la validation. Demande une nouvelle proposition pour le mettre à jour.</p>{% endif %}
+      {% if mots_en_trop %}<p class="rap-alerte" role="status">À raccourcir : {{ mots_en_trop }} mots, pour {{ mots_max }} au maximum.</p>{% endif %}
+      {% if nombres_inconnus %}<p class="rap-alerte" role="status">À vérifier : {{ nombres_inconnus|join:", " }} ne figure{{ nombres_inconnus|length|pluralize:"nt" }} pas dans les chiffres du rapport.</p>{% endif %}
+
+      {% if rapport.resume_ia and rapport.resume %}
+      <p class="rap-note">Résumé validé actuel, remplacé seulement si tu valides la proposition :</p>
+      <blockquote class="rap-ancien">{{ rapport.resume|linebreaksbr }}</blockquote>
       {% endif %}
 
-      <div style="background:#F6F1E6; border:1px solid #E5DED0; border-radius:12px; overflow:hidden;">
-        <div style="background:#EFE8DA; padding:8px 16px; border-bottom:1px solid #E5DED0; display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">
-          <span>Aperçu du contenu du rapport</span>
-          <span>{{ rapport.format }}</span>
-        </div>
-        <div style="padding:18px 20px;">
-          <pre style="margin:0; font-family:'Courier New', Courier, monospace, sans-serif; white-space:pre-wrap; color:#1E1B16; font-size:0.92rem; line-height:1.7;">{{ rapport.contenu }}</pre>
-        </div>
+      {% if rapport.resume and not rapport.resume_ia %}
+      {% if not rapport.resume_a_revoir %}<p class="rap-rien" role="status"><strong>✓ Résumé validé et enregistré</strong> le {{ rapport.resume_valide_le|date:"d/m/Y à H:i" }}. Il apparaît dans le PDF.</p>{% endif %}
+      <p class="rap-texte">{{ rapport.resume|linebreaksbr }}</p>
+      {% elif rapport.resume_ia %}
+      <form method="post" action="{% url 'statistiques:rapport_resume' rapport.pk %}">
+        {% csrf_token %}
+        <label class="rap-note" for="resume-texte">Texte modifiable avant validation. Une fois validé, il ne peut plus être modifié.</label>
+        <textarea id="resume-texte" name="resume" rows="9" maxlength="2000" required>{{ rapport.resume_ia }}</textarea>
+        <div class="rap-boutons"><button class="btn" name="action" value="valider">Valider et enregistrer</button></div>
+      </form>
+      {% else %}
+      <p class="sub">L'IA rédige une proposition à partir des chiffres ci-dessus, sans aucune donnée personnelle. Tu la relis avant de la valider.</p>
+      {% endif %}
+      {% if rapport.resume_ia or rapport.resume %}<p class="rap-note">Rédigé avec l'aide de l'IA. Seul le texte validé apparaît dans le PDF.</p>{% endif %}
+
+      <div class="rap-boutons">
+        <form method="post" action="{% url 'statistiques:rapport_resume' rapport.pk %}" data-attente="Rédaction en cours…">
+          {% csrf_token %}<input type="hidden" name="action" value="generer">
+          <button class="btn secondary"{% if not ia_active %} disabled{% endif %}>{% if rapport.resume_ia %}Régénérer{% elif rapport.resume %}Nouvelle proposition{% else %}Rédiger le résumé{% endif %}</button>
+        </form>
+        {% if rapport.resume_ia %}
+        <form method="post" action="{% url 'statistiques:rapport_resume' rapport.pk %}">
+          {% csrf_token %}<button class="btn secondary" name="action" value="retirer">Retirer la proposition</button>
+        </form>
+        {% endif %}
       </div>
-    </div>
+      {% if not ia_active %}<p class="rap-note">L'IA n'est pas configurée (GROQ_API_KEY absente). Le rapport reste complet sans résumé.</p>{% endif %}
+    </section>
+
+    <section class="card rap-bloc" id="actions">
+      <div class="rap-tete">
+        <h2>Actions recommandées</h2>
+        {% if rapport.priorites %}<span class="rap-etat propose">Priorités suggérées par l'IA</span>{% endif %}
+      </div>
+      {% if actions %}
+      <p class="sub">Détectées par le calcul au {{ rapport.calcule_le|date:"d/m/Y" }}.{% if rapport.priorites %} L'IA suggère seulement l'ordre et la priorité.{% else %} Priorité élevée si un utilisateur attend, moyenne si une date approche, faible sinon.{% endif %}</p>
+      <ol class="rap-actions">
+        {% for a in actions %}
+        <li>
+          <span class="rap-num" aria-hidden="true">{{ forloop.counter }}</span>
+          <div>
+            <strong>{{ a.titre }}</strong> <span class="rap-priorite {{ a.priorite|slugify }}">Priorité {{ a.priorite|lower }}</span>
+            <dl class="rap-fiche">
+              <dt>Constat</dt><dd>{{ a.constat }}</dd>
+              <dt>Action</dt><dd>{{ a.action }}</dd>
+              <dt>Objectif</dt><dd>{{ a.objectif }}</dd>
+              {% if a.elements %}<dt>Concernés</dt><dd class="rap-elements">{% for e in a.elements %}<a href="{{ e.url }}">{{ e.titre }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% if a.nombre > a.elements|length %}…{% endif %}</dd>{% endif %}
+            </dl>
+          </div>
+          <a class="btn secondary sm" href="{{ a.url }}">{{ a.lien }}</a>
+        </li>
+        {% endfor %}
+      </ol>
+      <div class="rap-boutons">
+        <form method="post" action="{% url 'statistiques:rapport_priorites' rapport.pk %}" data-attente="Analyse en cours…">
+          {% csrf_token %}<input type="hidden" name="action" value="suggerer">
+          <button class="btn secondary"{% if not ia_active %} disabled{% endif %}>{% if rapport.priorites %}Suggérer à nouveau{% else %}Suggérer des priorités{% endif %}</button>
+        </form>
+        {% if rapport.priorites %}
+        <form method="post" action="{% url 'statistiques:rapport_priorites' rapport.pk %}">
+          {% csrf_token %}<button class="btn secondary" name="action" value="retirer">Revenir à l'ordre normal</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="rap-rien">Aucune action nécessaire : rien à signaler sur cette période.</p>
+      {% endif %}
+    </section>
+    {% else %}
+    <section class="card rap-bloc">
+      <h2>Chiffres à calculer</h2>
+      <p class="sub">Ce rapport date d'avant les chiffres figés. Son texte d'origine est conservé ci-dessous. Les compteurs ajoutés seront ceux d'aujourd'hui.</p>
+      <form method="post" action="{% url 'statistiques:rapport_calculer' rapport.pk %}">{% csrf_token %}<button class="btn">Calculer les chiffres</button></form>
+    </section>
+    {% endif %}
+
+    {% if rapport.contenu %}
+    <details class="card rap-bloc"{% if not d %} open{% endif %}>
+      <summary>Texte d'origine du rapport</summary>
+      <pre class="rap-origine">{{ rapport.contenu }}</pre>
+    </details>
+    {% endif %}
   </div>
 
   <div>
@@ -116,4 +236,5 @@
     </div>
   </div>
 </div>
+<script src="{% static 'statistiques/rapport.js' %}?v=1"></script>
 {% endblock %}

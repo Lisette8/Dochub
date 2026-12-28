@@ -8,10 +8,11 @@ class RapportAdmin(admin.ModelAdmin):
     list_display = ("titre", "date_debut", "date_fin", "statut", "archive", "created_at")
     list_filter = ("statut", "archive", "date_debut")
     search_fields = ("titre", "description", "note")
-    
+    readonly_fields = ("donnees", "resume_ia", "resume_valide_le", "priorites")
+
     def save_model(self, request, obj, form, change):
-        if not obj.contenu:
-            obj.contenu = obj.generer_contenu()
+        if not obj.donnees and not obj.contenu:
+            obj.figer()
         super().save_model(request, obj, form, change)
 
 

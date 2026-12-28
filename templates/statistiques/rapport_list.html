@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Rapports — Insight Hub{% endblock %}
 {% block nav_stats %}active{% endblock %}
 
@@ -12,9 +13,12 @@
     <a href="{% url 'statistiques:compteurs' %}" class="btn secondary">
       {% include "partials/icon.html" with name="chart" %} Compteurs globaux
     </a>
-    <a href="{% url 'statistiques:rapport_generer' %}" class="btn">
+    <a href="{% url 'statistiques:rapport_generer' %}" class="btn secondary">
       {% include "partials/icon.html" with name="plus" %} Nouveau rapport
     </a>
+    <form method="post" action="{% url 'statistiques:rapport_du_mois' %}" data-attente="Rapport en préparation…">
+      {% csrf_token %}<button class="btn">{% include "partials/icon.html" with name="chart" %} Générer le rapport du mois</button>
+    </form>
   </div>
 </div>
 
@@ -60,7 +64,7 @@
         <tr>
           <th>Titre</th>
           <th>Période</th>
-          <th>Format</th>
+          <th>Exporter</th>
           <th>Statut</th>
           <th>Créé le</th>
           <th class="right">Actions</th>
@@ -78,8 +82,13 @@
           <td class="nowrap cell-hint">
             {{ r.date_debut|date:"d/m/Y" }} → {{ r.date_fin|date:"d/m/Y" }}
           </td>
-          <td>
-            <span class="badge">{{ r.format }}</span>
+          <td class="nowrap">
+            {% if r.donnees %}
+              <a href="{% url 'statistiques:rapport_pdf' r.pk %}" aria-label="Télécharger {{ r.titre }} en PDF">PDF</a> ·
+              <a href="{% url 'statistiques:rapport_csv' r.pk %}" aria-label="Télécharger {{ r.titre }} en CSV">CSV</a>
+            {% else %}
+              <span class="cell-hint">À calculer</span>
+            {% endif %}
           </td>
           <td>
             {% if r.statut == 'TRAITE' %}
@@ -132,4 +141,5 @@
   </div>
   {% endif %}
 </div>
+<script src="{% static 'statistiques/rapport.js' %}?v=1"></script>
 {% endblock %}

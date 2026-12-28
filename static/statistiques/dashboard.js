@@ -10,7 +10,7 @@
     series: {
       "Connexions": "#2338A8",
       "Lectures d'actualités": "#B9781A",
-      "Téléchargements": "#8A6A3B",
+      "Téléchargements": "#1F7A78",
       "Tickets créés": "#2338A8",
       "Dont traités à ce jour": "#2F6B3A"
     },
@@ -25,7 +25,7 @@
 
   Chart.defaults.font.family = "Inter, system-ui, sans-serif";
   Chart.defaults.borderColor = "#E5DED0";
-  Chart.defaults.font.size = 12;
+  Chart.defaults.font.size = 13;
   Chart.defaults.color = THEME.muet;
   Chart.defaults.maintainAspectRatio = false;
   Chart.defaults.plugins.legend.display = false;
@@ -75,13 +75,19 @@
 
   var zonesPartielles = {
     id: "zonesPartielles",
+    beforeDraw: function (chart) {
+      chart.ctx.save();
+      chart.ctx.fillStyle = "#FBF8F1";
+      chart.ctx.fillRect(0, 0, chart.width, chart.height);
+      chart.ctx.restore();
+    },
     beforeDatasetsDraw: function (chart, args, opts) {
       var x = chart.scales.x, zone = chart.chartArea, n = chart.data.labels.length;
       if (!opts.indices || !x || !n) { return; }
       var demi = n > 1 ? Math.abs(x.getPixelForValue(1) - x.getPixelForValue(0)) / 2 : zone.width / 2;
       var ctx = chart.ctx;
       ctx.save();
-      ctx.fillStyle = "rgba(129, 140, 248, 0.13)";
+      ctx.fillStyle = "rgba(217, 195, 160, 0.24)";
       opts.indices.forEach(function (i) {
         var cx = x.getPixelForValue(i);
         var g = Math.max(zone.left, cx - demi), d = Math.min(zone.right, cx + demi);
@@ -99,10 +105,10 @@
     options = options || {};
     return {
       x: { grid: { display: false }, border: { color: THEME.axe },
-           ticks: { maxRotation: 0, autoSkip: false, color: THEME.muet, callback: etiquetteX } },
+           ticks: { maxRotation: 0, autoSkip: false, color: THEME.texte, callback: etiquetteX } },
       y: { beginAtZero: true, min: 0, grid: { color: THEME.grille }, border: { display: false },
-           title: { display: !!titreY, text: titreY, color: THEME.muet, font: { size: 10 } },
-           ticks: { precision: 0, maxTicksLimit: options.ticks || 5, color: THEME.muet } }
+           title: { display: !!titreY, text: titreY, color: THEME.texte, font: { size: 12 } },
+           ticks: { precision: 0, maxTicksLimit: options.ticks || 5, color: THEME.texte } }
     };
   }
 
@@ -133,9 +139,9 @@
       var c = THEME.series[s[0]];
       return {
         label: s[0], data: s[1], borderColor: c, pointBackgroundColor: c,
-        borderWidth: 3, cubicInterpolationMode: "monotone",
-        pointRadius: data.labels.length <= 16 ? 3 : 0, pointBorderColor: "#fff", pointBorderWidth: 1.5,
-        pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: "#fff", spanGaps: false,
+        borderWidth: 3,
+        pointRadius: data.labels.length <= 16 ? 3 : 0, pointBorderColor: "#FBF8F1", pointBorderWidth: 1.5,
+        pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: "#FBF8F1", spanGaps: false,
         fill: i === 0 ? "origin" : false, order: i,
         backgroundColor: i === 0 ? function (ctx) {
           var a = ctx.chart.chartArea;
@@ -150,7 +156,7 @@
     if (data.moyenne_mobile) {
       datasets.push({
         label: "Moyenne des connexions sur 7 jours", data: data.moyenne_mobile, borderColor: THEME.tendance,
-        backgroundColor: THEME.tendance, borderWidth: 1.5, cubicInterpolationMode: "monotone",
+        backgroundColor: THEME.tendance, borderWidth: 1.5,
         pointRadius: 0, pointHoverRadius: 0, fill: false, order: 9
       });
     }

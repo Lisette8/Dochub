@@ -1,7 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinLengthValidator
 from django.db import models
@@ -28,7 +27,7 @@ class Rapport(models.Model):
         blank=True,
         validators=[MaxLengthValidator(1000, "La description ne doit pas dépasser 1000 caractères.")],
     )
-    contenu = models.TextField(blank=True)  # généré automatiquement
+    contenu = models.TextField(blank=True)  # texte des rapports créés avant le sprint 3, conservé tel quel
     format = models.CharField(max_length=4, choices=Format.choices, default=Format.PDF)
     date_debut = models.DateField()
     date_fin = models.DateField()
@@ -39,6 +38,11 @@ class Rapport(models.Model):
         validators=[MaxLengthValidator(500, "La note ne doit pas dépasser 500 caractères.")],
     )
     archive = models.BooleanField(default=False)
+    donnees = models.JSONField(null=True, blank=True)  # instantané des chiffres et des actions (US-15, US-50)
+    resume_ia = models.TextField(blank=True, default="")  # proposition de l'IA, non validée (US-98)
+    resume = models.TextField(blank=True, default="")  # résumé validé par un administrateur (US-98)
+    resume_valide_le = models.DateTimeField(null=True, blank=True)
+    priorites = models.JSONField(null=True, blank=True)  # ordre et priorités suggérés par l'IA (US-99)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -77,63 +81,34 @@ class Rapport(models.Model):
         if erreurs:
             raise ValidationError(erreurs)
 
-    def generer_contenu(self):
-        """Synthèse des indicateurs de la période (US-32).
-        Tolère l'absence des autres modules avec django.apps.apps.get_model.
-        """
-        from django.apps import apps
+    def figer(self):
+        """US-15 / US-50 : calcule et fige les chiffres de la période. Les suggestions de l'IA portaient sur les
+        anciens chiffres : elles sont retirées. Le résumé validé, lui, n'est jamais effacé (voir resume_a_revoir)."""
+        from .services import instantane
 
-        User = get_user_model()
-        total_utilisateurs = User.objects.count()
-        nouveaux = User.objects.filter(
-            date_joined__date__range=(self.date_debut, self.date_fin)
-        ).count()
+        self.donnees = instantane(self.date_debut, self.date_fin)
+        self.resume_ia = ""
+        self.priorites = None
 
-        def _get_model(app_labels, model_name):
-            for app_label in app_labels:
-                try:
-                    return apps.get_model(app_label, model_name)
-                except LookupError:
-                    continue
-            return None
+    @property
+    def calcule_le(self):
+        return timezone.localtime(datetime.fromisoformat(self.donnees["calcule_le"])) if self.donnees else None
 
-        def _compter(model, **filtres):
-            if model is None:
-                return 0
-            try:
-                qs = model.objects.all()
-                if filtres:
-                    qs = qs.filter(**filtres)
-                return qs.count()
-            except Exception:
-                return 0
+    @property
+    def resume_a_revoir(self):
+        """Vrai si les chiffres ont été recalculés après la validation du résumé."""
+        return bool(self.resume and self.donnees and self.resume_valide_le and self.resume_valide_le < self.calcule_le)
 
-        total_documents = _compter(_get_model(["DocumentApp", "documents"], "Document"))
-        total_actualites = _compter(_get_model(["actualites"], "Actualite"))
-        total_evenements = _compter(_get_model(["evenements"], "Evenement"))
-        tickets_ouverts = _compter(_get_model(["support", "tickets"], "Ticket"), statut="OUVERT")
+    @property
+    def actions(self):
+        """Actions du rapport avec leurs textes, dans l'ordre et les priorités suggérés par l'IA s'ils existent (US-99)."""
+        from .services import fiche_action
 
-        d_deb = self.date_debut.strftime("%d/%m/%Y")
-        d_fin = self.date_fin.strftime("%d/%m/%Y")
-
-        return (
-            f"====================================================\n"
-            f"         RAPPORT STATISTIQUE D'ACTIVITÉ INSIGHT HUB \n"
-            f"====================================================\n"
-            f"Titre du rapport   : {self.titre}\n"
-            f"Synthèse du {d_deb} au {d_fin}\n"
-            f"Format du document : {self.format}\n"
-            f"----------------------------------------------------\n"
-            f"DONNÉES CHIFFRÉES SUR LA PÉRIODE :\n"
-            f"  • Utilisateurs au total                : {total_utilisateurs}\n"
-            f"  • Nouveaux utilisateurs sur la période : {nouveaux}\n"
-            f"  • Documents partagés                   : {total_documents}\n"
-            f"  • Actualités publiées                  : {total_actualites}\n"
-            f"  • Événements enregistrés               : {total_evenements}\n"
-            f"  • Tickets de support ouverts           : {tickets_ouverts}\n"
-            f"----------------------------------------------------\n"
-            f"Génération automatique Insight Hub — Module Statistiques."
-        )
+        fiches = [fiche_action(a, self.donnees) for a in (self.donnees or {}).get("actions", [])]
+        if not self.priorites:
+            return fiches
+        par_cle = {f["cle"]: f for f in fiches}
+        return [{**par_cle[p["cle"]], "priorite": p["priorite"]} for p in self.priorites if p["cle"] in par_cle]
 
 
 class Activite(models.Model):

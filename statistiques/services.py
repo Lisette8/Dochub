@@ -12,7 +12,7 @@ Règles métier (reprises dans les définitions du rapport PDF) :
 """
 import logging
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -320,6 +320,53 @@ def _comptes(debut, fin):
     return {"comptes": total, "actifs": n, "admins": admins, "pct": round(n * 100 / total) if total else None}
 
 
+def _kpis(debut, fin, journal):
+    """KPI de la période comparés à la période précédente de même durée : partagés par le tableau de bord et les rapports."""
+    Ticket = _modele(("support", "Ticket"), ("tickets", "Ticket"))
+    duree = (fin - debut).days + 1
+    debut_prec, fin_prec = debut - timedelta(days=duree), debut - timedelta(days=1)
+    actuel = _indicateurs(debut, fin, Ticket)
+    precedent = _indicateurs(debut_prec, fin_prec, Ticket)
+    # L'activité n'est comparable que si le journal couvrait toute la période précédente
+    activite_comparable = journal is not None and journal <= debut_prec
+    kpis = {}
+    for cle, v in actuel.items():
+        comparable = activite_comparable or cle not in CLES_ACTIVITE
+        kpis[cle] = {"valeur": v, "precedent": precedent[cle] if comparable else None,
+                     "variation": variation(v, precedent[cle]) if comparable else None,
+                     "comparable": comparable}
+    kpis["taux_traitement"] = {
+        "valeur": round(actuel["tickets_traites"] * 100 / actuel["tickets_crees"]) if actuel["tickets_crees"] else None}
+    return kpis, debut_prec, fin_prec, activite_comparable
+
+
+def compteurs_globaux():
+    """US-15 : totaux à ce jour, partagés par le tableau de bord et les rapports (mêmes règles, mêmes chiffres)."""
+    User = get_user_model()
+    Document = _modele(("DocumentApp", "Document"), ("documents", "Document"))
+    Actualite = _modele(("actualites", "Actualite"))
+    Evenement = _modele(("evenements", "Evenement"))
+    Ticket = _modele(("support", "Ticket"), ("tickets", "Ticket"))
+
+    def compter(modele, **filtres):
+        try:
+            return modele.objects.filter(**filtres).count() if modele else 0
+        except Exception:
+            logger.exception("Statistiques : comptage impossible de %s", modele.__name__)
+            return 0
+
+    return {
+        "utilisateurs": User.objects.count(),
+        "admins": User.objects.filter(role="ADMIN").count(),
+        "documents": compter(Document),
+        "actualites": compter(Actualite, statut="PUBLIE"),
+        "actualites_brouillons": compter(Actualite, statut="BROUILLON"),
+        "evenements": compter(Evenement, statut="PUBLIE"),
+        "evenements_annules": compter(Evenement, statut="ANNULE"),
+        "tickets_a_traiter": compter(Ticket, statut__in=STATUTS_A_TRAITER),
+    }
+
+
 def tableau_de_bord(debut, fin, granularite=None):
     """Toutes les données du tableau de bord pour la période [debut, fin]."""
     granularite = granularite or granularite_depuis_requete({}, debut, fin, "perso")
@@ -366,7 +413,7 @@ def tableau_de_bord(debut, fin, granularite=None):
     totaux = {nom: sum(v or 0 for v in valeurs) for groupe in series.values() for nom, valeurs in groupe}
     # Couleurs des modules, comme leurs icônes dans la maquette (p. 4)
     # mêmes couleurs que les KPI et l'activité : comptes = Indigo, documents = sarcelle, actualités = ambre
-    couleurs_modules = ["#4F46E5", "#0D9488", "#D97706", "#9333EA"]
+    couleurs_modules = ["#2338A8", "#1F7A78", "#B9781A", "#5B3B8C"]
     unites = [("compte", "comptes"), ("document", "documents"), ("actualité", "actualités"), ("événement", "événements")]
     publications = [{"nom": nom, "total": sum(v), "max": max(v, default=0), "couleur": c, "unite": u}
                     for (nom, v), c, u in zip(series["publications"], couleurs_modules, unites)]
@@ -379,21 +426,8 @@ def tableau_de_bord(debut, fin, granularite=None):
                    for h, v in zip(historique, _compter(jours, historique, JOUR))]
         moyenne = moyenne_mobile(valeurs)
 
-    # KPI : période choisie vs période précédente de même durée
     duree = (fin - debut).days + 1
-    debut_prec, fin_prec = debut - timedelta(days=duree), debut - timedelta(days=1)
-    actuel = _indicateurs(debut, fin, Ticket)
-    precedent = _indicateurs(debut_prec, fin_prec, Ticket)
-    # L'activité n'est comparable que si le journal couvrait toute la période précédente
-    activite_comparable = journal is not None and journal <= debut_prec
-    kpis = {}
-    for cle, v in actuel.items():
-        comparable = activite_comparable or cle not in CLES_ACTIVITE
-        kpis[cle] = {"valeur": v, "precedent": precedent[cle] if comparable else None,
-                     "variation": variation(v, precedent[cle]) if comparable else None,
-                     "comparable": comparable}
-    kpis["taux_traitement"] = {
-        "valeur": round(actuel["tickets_traites"] * 100 / actuel["tickets_crees"]) if actuel["tickets_crees"] else None}
+    kpis, debut_prec, fin_prec, activite_comparable = _kpis(debut, fin, journal)
 
     tickets_statut = (_repartition(Ticket, "statut", Ticket.Statut.choices, created_at__date__range=(debut, fin))
                       if Ticket else [])
@@ -478,7 +512,7 @@ def constats(d):
                               f"{'est' if traites <= 1 else 'sont'} aujourd'hui traité{'s' if traites > 1 else ''} "
                               f"(résolu{'s' if traites > 1 else ''} ou fermé{'s' if traites > 1 else ''}), "
                               f"soit {k['taux_traitement']['valeur']} %. "
-                              + (f"{reste} {'reste' if reste == 1 else 'restent'} à traiter." if reste else "Tous ont été traités."))
+                              + (f"{reste} {'reste' if reste == 1 else 'restent'} à traiter parmi ceux-ci." if reste else "Tous ont été traités."))
     else:
         phrases["tickets"] = "Aucun ticket créé sur cette période."
 
@@ -513,3 +547,167 @@ def constats(d):
     else:
         phrases["participations"] = "Aucun événement publié dont la date tombe dans cette période."
     return phrases
+
+
+# ---------------------------------------------------------------- rapports (US-15, US-50)
+
+# En dessous de la moitié, un événement a plus de places libres que d'inscrits : il est « peu rempli ».
+SEUIL_REMPLISSAGE = 50  # %
+ELEMENTS_MAX = 5        # éléments cités par action ; le nombre, lui, est toujours complet
+
+COMPTEURS_RAPPORT = [("utilisateurs", "Utilisateurs"), ("documents", "Documents"),
+                     ("actualites", "Actualités publiées"), ("evenements", "Événements publiés"),
+                     ("tickets_a_traiter", "Tickets à traiter")]
+INDICATEURS_RAPPORT = [("actifs", "Utilisateurs actifs"), ("connexions", "Connexions"),
+                       ("telechargements", "Téléchargements de documents"), ("lectures", "Lectures d'actualités"),
+                       ("tickets_crees", "Tickets créés"), ("tickets_traites", "Tickets traités, parmi les créés")]
+
+
+# Textes des actions, par type : (un seul élément, plusieurs). Le constat reprend la règle de détection, l'objectif est un but,
+# jamais un effet promis. Priorité par défaut : quelqu'un attend, une date approche, ou rien ne presse.
+FICHES = {
+    "tickets": {
+        "priorite": "Élevée",
+        "titre": ("{n} ticket sans réponse", "{n} tickets sans réponse"),
+        "constat": ("Créé sur la période, il n'avait reçu aucune réponse au moment du calcul.",
+                    "Créés sur la période, ils n'avaient reçu aucune réponse au moment du calcul."),
+        "action": ("Envoyer une première réponse à l'utilisateur.",
+                   "Envoyer une première réponse, en commençant par les tickets les plus anciens."),
+        "objectif": ("Réduire l'attente de l'utilisateur.", "Réduire l'attente des utilisateurs."),
+        "resume": ("Répondre au ticket sans réponse.", "Répondre aux {n} tickets sans réponse."),
+    },
+    "evenements": {
+        "priorite": "Moyenne",
+        "titre": ("{n} événement à venir peu rempli", "{n} événements à venir peu remplis"),
+        "constat": (f"Moins de {SEUIL_REMPLISSAGE} % de ses places étaient confirmées au moment du calcul.",
+                    f"Moins de {SEUIL_REMPLISSAGE} % de leurs places étaient confirmées au moment du calcul."),
+        "action": ("Relancer les inscriptions avant la date de l'événement.",
+                   "Relancer les inscriptions avant la date de chaque événement."),
+        "objectif": ("Augmenter le nombre de participants.",) * 2,
+        "resume": ("Relancer les inscriptions à l'événement peu rempli.", "Relancer les inscriptions aux {n} événements peu remplis."),
+    },
+    "documents": {
+        "priorite": "Faible",
+        "titre": ("{n} document sans téléchargement enregistré", "{n} documents sans téléchargement enregistré"),
+        "constat": ("Aucun téléchargement depuis le début du suivi, le {suivi}.",) * 2,
+        "action": ("Vérifier son titre et sa thématique, ou le présenter dans une actualité.",
+                   "Vérifier leur titre et leur thématique, ou les présenter dans une actualité."),
+        "objectif": ("Rendre ce document plus facile à trouver.", "Rendre ces documents plus faciles à trouver."),
+        "resume": ("Mettre en avant le document sans téléchargement enregistré.",
+                   "Mettre en avant les {n} documents sans téléchargement enregistré."),
+    },
+    "actualites": {
+        "priorite": "Faible",
+        "titre": ("{n} actualité sans lecture enregistrée", "{n} actualités sans lecture enregistrée"),
+        "constat": ("Aucune lecture depuis le début du suivi, le {suivi}.",) * 2,
+        "action": ("Revoir son titre ou l'épingler en haut de la liste.", "Revoir leur titre ou les épingler en haut de la liste."),
+        "objectif": ("Faire connaître cette information.", "Faire connaître ces informations."),
+        "resume": ("Mettre en avant l'actualité sans lecture enregistrée.",
+                   "Mettre en avant les {n} actualités sans lecture enregistrée."),
+    },
+}
+
+
+def fiche_action(action, donnees):
+    """Action d'un instantané (type, nombre, éléments) avec ses textes. Sert aussi aux rapports déjà enregistrés."""
+    fiche = FICHES[action["cle"]]
+    suivi = donnees["debut_journal"] and f"{date.fromisoformat(donnees['debut_journal']):%d/%m/%Y}"
+    return {"cle": action["cle"], "nombre": action["nombre"], "elements": action["elements"], "priorite": fiche["priorite"],
+            **{champ: fiche[champ][action["nombre"] > 1].format(n=action["nombre"], suivi=suivi)
+               for champ in ("titre", "constat", "action", "objectif", "resume")}}
+
+
+def _action(cle, nombre, elements=()):
+    return {"cle": cle, "nombre": nombre, "elements": [{"pk": pk, "titre": titre} for pk, titre in elements]}
+
+
+def _tickets_sans_reponse(debut, fin):
+    # Règle du module Support, importée telle quelle : le nombre est celui de la liste ouverte par le lien.
+    from support.views import CLOS, SANS_REPONSE
+    Ticket = _modele(("support", "Ticket"))
+    n = Ticket.objects.filter(created_at__date__range=(debut, fin)).exclude(statut__in=CLOS).filter(SANS_REPONSE).count()
+    return _action("tickets", n)
+
+
+def _jamais_utilises(qs, type_, champ_titre, fin):
+    """(nombre, premiers éléments) des objets présents à la fin de la période et sans aucune activité de ce type
+    depuis le début du journal : « jamais », et non « pas pendant la période »."""
+    utilises = Activite.objects.filter(type=type_, objet_id__isnull=False).order_by().values("objet_id")
+    qs = qs.filter(created_at__date__lte=fin).exclude(pk__in=utilises)
+    return qs.count(), qs.order_by("-created_at").values_list("pk", champ_titre)[:ELEMENTS_MAX]
+
+
+def _evenements_peu_remplis():
+    """Événements publiés, à venir et à places limitées, remplis à moins de SEUIL_REMPLISSAGE %."""
+    Evenement = _modele(("evenements", "Evenement"))
+    Participation = Evenement._meta.get_field("participations").related_model
+    a_venir = list(Evenement.objects.filter(statut="PUBLIE", date_evenement__gt=timezone.now(), capacite__gt=0)
+                   .order_by("date_evenement").values_list("pk", "titre", "capacite"))
+    confirmees = dict(Participation.objects.filter(evenement__statut="PUBLIE", evenement__date_evenement__gt=timezone.now(),
+                                                   statut="CONFIRMEE")
+                      .order_by().values_list("evenement_id").annotate(n=Count("pk")))
+    return [(pk, titre) for pk, titre, capacite in a_venir
+            if confirmees.get(pk, 0) * 100 < SEUIL_REMPLISSAGE * capacite]
+
+
+def actions_recommandees(debut, fin, journal):
+    """US-50 : problèmes détectés par le calcul, jamais par l'IA. Seules les actions utiles (nombre > 0) sont renvoyées."""
+    actions = [_tickets_sans_reponse(debut, fin)]
+    peu_remplis = _evenements_peu_remplis()
+    actions.append(_action("evenements", len(peu_remplis), peu_remplis[:ELEMENTS_MAX]))
+    if journal:  # journal vide : rien n'a jamais été mesuré, « sans téléchargement » serait une invention
+        Document = _modele(("DocumentApp", "Document"))
+        actions.append(_action("documents", *_jamais_utilises(
+            Document.objects.all(), Activite.Type.TELECHARGEMENT, "titreDocument", fin)))
+        Actualite = _modele(("actualites", "Actualite"))
+        actions.append(_action("actualites", *_jamais_utilises(
+            Actualite.objects.filter(statut="PUBLIE"), Activite.Type.CONSULTATION_ACTUALITE, "titre", fin)))
+    return [a for a in actions if a["nombre"]]
+
+
+def tickets_a_traiter(donnees):
+    """Tickets à traiter d'un instantané : ceux créés sur la période et le total, à ne pas confondre."""
+    valeurs = {i["cle"]: i["valeur"] for i in donnees["compteurs"] + donnees["indicateurs"]}
+    return {"periode": valeurs["tickets_crees"] - valeurs["tickets_traites"], "total": valeurs["tickets_a_traiter"]}
+
+
+def comparaison(donnees):
+    """Dates des deux périodes comparées d'un instantané, phrase d'explication et dernière journée incomplète."""
+    debut, fin, avant_debut, avant_fin = (
+        date.fromisoformat(donnees[cle]) for cle in ("debut", "fin", "debut_precedent", "fin_precedent"))
+
+    def court(d, f):
+        if d == f:
+            return f"{f:%d/%m}"
+        return f"{d:%d} au {f:%d/%m}" if (d.year, d.month) == (f.year, f.month) else f"{d:%d/%m} au {f:%d/%m}"
+
+    jours = (fin - debut).days + 1
+    phrase = (f"Cette période comparée aux {jours} jours juste avant, du {avant_debut:%d/%m/%Y} au {avant_fin:%d/%m/%Y}."
+              if jours > 1 else f"Cette journée comparée à la veille, le {avant_fin:%d/%m/%Y}.")
+    calcul = timezone.localtime(datetime.fromisoformat(donnees["calcule_le"]))
+    incomplete = (f"La journée du {fin:%d/%m/%Y} est incomplète : les chiffres s'arrêtent à {calcul:%H:%M}."
+                  if calcul.date() == fin else "")
+    return {"periode": court(debut, fin), "avant": court(avant_debut, avant_fin), "phrase": phrase, "incomplete": incomplete}
+
+
+def instantane(debut, fin):
+    """Chiffres d'un rapport, figés au moment du calcul (enregistrés en JSON dans Rapport.donnees)."""
+    journal = debut_journal()
+    compteurs = compteurs_globaux()
+    kpis, debut_prec, fin_prec, _ = _kpis(debut, fin, journal)
+    return {
+        "calcule_le": timezone.now().isoformat(),
+        "debut": debut.isoformat(),
+        "fin": fin.isoformat(),
+        "debut_precedent": debut_prec.isoformat(),
+        "fin_precedent": fin_prec.isoformat(),
+        "debut_journal": journal.isoformat() if journal else None,
+        "compteurs": [{"cle": cle, "libelle": libelle, "valeur": compteurs[cle]} for cle, libelle in COMPTEURS_RAPPORT],
+        "indicateurs": [{"cle": cle, "libelle": libelle, "valeur": kpis[cle]["valeur"],
+                         # tickets traités : pas de comparaison (biais d'ancienneté), comme sur le tableau de bord
+                         "precedent": None if cle == "tickets_traites" else kpis[cle]["precedent"],
+                         "variation": None if cle == "tickets_traites" else kpis[cle]["variation"]}
+                        for cle, libelle in INDICATEURS_RAPPORT],
+        "taux_traitement": kpis["taux_traitement"]["valeur"],
+        "actions": actions_recommandees(debut, fin, journal),
+    }
