@@ -31,8 +31,6 @@
       {% include "partials/field.html" with field=form.date_fin %}
     </div>
 
-    {% include "partials/field.html" with field=form.format %}
-
     {% include "partials/field.html" with field=form.description %}
 
     <div class="field-row">
@@ -45,7 +43,7 @@
     <div style="background:var(--indigo-soft); border:1px solid var(--brume); border-radius:10px; padding:14px 18px; margin:20px 0; font-size:0.9rem; color:var(--indigo); display:flex; gap:12px; align-items:flex-start;">
       <span style="font-size:1.2rem; line-height:1;">ℹ️</span>
       <div>
-        <strong>Calcul automatique :</strong> À la validation, le système extrait les compteurs réels (utilisateurs, documents, actualités, événements, tickets) sur la période choisie pour constituer la synthèse.
+        <strong>Calcul automatique :</strong> À la validation, le système extrait les compteurs réels (utilisateurs, documents, actualités, événements, tickets) sur la période choisie et repère les actions recommandées. Ces chiffres sont figés dans le rapport : ils ne changeront plus.
       </div>
     </div>
 

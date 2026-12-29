@@ -3,7 +3,7 @@
 {% block title %}Statistiques — Insight Hub{% endblock %}
 {% block nav_stats %}active{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'statistiques/dashboard.css' %}?v=8">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'statistiques/dashboard.css' %}?v=11">{% endblock %}
 
 {% block content %}
 {% include "statistiques/_styles.html" %}
@@ -56,7 +56,7 @@
     <div class="stats-kpi-val">{{ k.actifs.valeur }} {% include "statistiques/_variation.html" with kpi=k.actifs %}</div>
     <p>{% if d.comptes.pct is not None %}{{ d.comptes.pct }} % des comptes · {% endif %}dont {{ d.comptes.admins }} admin{{ d.comptes.admins|pluralize }}</p>
   </article>
-  <article class="card stats-kpi" style="--c:#8A6A3B; --c-soft:#EFE8DA">
+  <article class="card stats-kpi" style="--c:#1F7A78; --c-soft:#DFEDEB">
     <header title="Fichiers de documents envoyés avec succès ; chaque téléchargement est compté.">Téléchargements <span class="stats-aide no-print">ⓘ</span><span class="stats-ico">{% include "partials/icon.html" with name="download" %}</span></header>
     <div class="stats-kpi-val">{{ k.telechargements.valeur }} {% include "statistiques/_variation.html" with kpi=k.telechargements %}</div>
     <p>fichiers de documents</p>
@@ -80,7 +80,7 @@
   <span><b>{{ stats.documents }}</b> documents</span>
   <span><b>{{ stats.actualites }}</b> actualités publiées{% if stats.actualites_brouillons %} <small>+ {{ stats.actualites_brouillons }} brouillon{{ stats.actualites_brouillons|pluralize }}</small>{% endif %}</span>
   <span><b>{{ stats.evenements }}</b> événements publiés{% if stats.evenements_annules %} <small>+ {{ stats.evenements_annules }} annulé{{ stats.evenements_annules|pluralize }}</small>{% endif %}</span>
-  <span title="Statut Ouvert, En cours ou En attente de l'utilisateur"><b>{{ stats.tickets_a_traiter }}</b> tickets à traiter</span>
+  <span title="Statut Ouvert, En cours ou En attente de l'utilisateur"><b>{{ stats.tickets_a_traiter }}</b> tickets à traiter <small>toutes dates, dont {{ stats.tickets_a_traiter_periode }} créé{{ stats.tickets_a_traiter_periode|pluralize }} sur la période</small></span>
 </div>
 
 <h2 class="stats-section">Engagement des utilisateurs</h2>
@@ -94,7 +94,7 @@
       <ul class="stats-legend">
         <li><i class="trait" style="--c:#2338A8"></i>Connexions <b>{{ k.connexions.valeur }}</b></li>
         <li><i class="trait" style="--c:#B9781A"></i>Lectures d'actualités <b>{{ k.lectures.valeur }}</b></li>
-        <li><i class="trait" style="--c:#8A6A3B"></i>Téléchargements <b>{{ k.telechargements.valeur }}</b></li>
+        <li><i class="trait" style="--c:#1F7A78"></i>Téléchargements <b>{{ k.telechargements.valeur }}</b></li>
         {% if d.moyenne_mobile %}<li><i class="trait fin" style="--c:#9A9081"></i>Moyenne des connexions sur 7 jours</li>{% endif %}
       </ul>
       <nav class="stats-gran no-print" aria-label="Regrouper par">
@@ -163,7 +163,7 @@
 <h2 class="stats-section">Documents et événements</h2>
 <div class="stats-grid stats-grid-1-1">
   <section class="card stats-card">
-    <div class="stats-card-head"><div><h3>Documents par thématique</h3><p class="sub">Tous les documents, quelle que soit la période</p></div></div>
+    <div class="stats-card-head"><div><h3>Documents par thématique</h3><p class="sub">Tous les documents, quelle que soit la période</p></div><span class="stats-perimetre">Toutes périodes</span></div>
     {% if d.repartitions.documents %}
     <ul class="stats-hbars">
       {% for r in d.repartitions.documents %}
@@ -250,13 +250,12 @@
   {% if derniers_rapports %}
   <div class="stats-table-wrap">
     <table class="stats-table">
-      <thead><tr><th>Rapport</th><th>Période</th><th>Format</th><th>Statut</th><th>Créé le</th><th class="no-print">Actions</th></tr></thead>
+      <thead><tr><th>Rapport</th><th>Période</th><th>Statut</th><th>Créé le</th><th class="no-print">Actions</th></tr></thead>
       <tbody>
         {% for r in derniers_rapports %}
         <tr>
           <td><a href="{% url 'statistiques:rapport_detail' r.pk %}">{{ r.titre }}</a></td>
           <td class="muet">{{ r.date_debut|date:"d/m/Y" }} → {{ r.date_fin|date:"d/m/Y" }}</td>
-          <td><span class="stats-format">{{ r.format }}</span></td>
           <td>{% if r.statut == 'TRAITE' %}<span class="stats-pastille statut-resolu">Traité</span>{% elif r.statut == 'EN_COURS' %}<span class="stats-pastille statut-en_cours">En cours</span>{% else %}<span class="stats-pastille statut-ouvert">Nouveau</span>{% endif %}</td>
           <td class="muet">{{ r.created_at|date:"d/m/Y" }}</td>
           <td class="stats-actions-ligne no-print">
@@ -277,5 +276,5 @@
 </div>
 {{ chart_data|json_script:"stats-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-<script src="{% static 'statistiques/dashboard.js' %}?v=9"></script>
+<script src="{% static 'statistiques/dashboard.js' %}?v=12"></script>
 {% endblock %}

@@ -76,7 +76,7 @@
 .stats-canvas.large { height: 320px; }
 .stats-canvas.compact { height: 240px; }
 .stats-canvas.mini { height: 64px; margin-top: 10px; }
-.stats-canvas-vide { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: var(--muted); font-size: .88rem; background: rgba(255, 255, 255, .8); pointer-events: none; }
+.stats-canvas-vide { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: var(--muted); font-size: .88rem; background: rgba(251, 248, 241, .85); pointer-events: none; }
 
 .statut-ouvert { --s: #2338A8; --s-fond: #E6E9F7; --s-texte: #1A2A85; }
 .statut-en_cours { --s: #B9781A; --s-fond: #F6EBD3; --s-texte: #8A5A12; }
@@ -102,7 +102,7 @@
 .stats-hbars { margin: 0; padding: 0; list-style: none; }
 .stats-hbars li { display: grid; grid-template-columns: 150px 1fr 36px; align-items: center; gap: 12px; padding: 7px 0; font-size: .88rem; color: var(--text-2); }
 .stats-hbar { height: 10px; background: #ECE5D6; border-radius: 99px; overflow: hidden; }
-.stats-hbar i { display: block; height: 100%; border-radius: 99px; background: #8A6A3B; }
+.stats-hbar i { display: block; height: 100%; border-radius: 99px; background: #1F7A78; }
 .stats-hbars b { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stats-hbars.evenements li { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 64px; }
 .stats-hbars b small { font-weight: 500; color: var(--muted); }
@@ -221,3 +221,15 @@
 .stats-totaux-titre, .stats-table th { font-family: var(--mono); font-weight: 500; letter-spacing: .14em; }
 .stats-kpi { border-top: 3px solid var(--c, var(--encre)); }
 .stats-delta-ref { font-family: "Inter", system-ui, sans-serif; font-weight: 500; }
+.stats-ico { border-radius: 50%; border: 1px solid var(--ligne2); }
+.stats-kpi .stats-delta-ref { flex-basis: 100%; }
+.stats-mini > b, .stats-chiffres dd { font-family: var(--serif); font-weight: 600; letter-spacing: -.02em; }
+.stats-hbar, .stats-pop, .stats-jauge { height: 8px; }
+.stats-perimetre { padding: 3px 10px; border: 1px solid var(--ligne2); border-radius: 3px; background: #EFE8DA; color: var(--text-2); font: 500 .72rem var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.stats .sub, .stats-explication, .stats-partiel, .stats-kpi p, .stats-totaux small, .stats-delta-ref, .stats-chiffres dt, .stats-chiffres-forts small, .stats-mini-max, .stats-mini-axe, .stats-statuts small, .stats-ev-titre small { color: var(--text-2); }
+@media screen {
+  .stats .sub, .stats-kpi p, .stats-totaux { font-size: .92rem; }
+  .stats-explication { font-size: .95rem; }
+  .stats-totaux small, .stats-delta-ref, .stats-chiffres dt, .stats-chiffres-forts small, .stats-mini-max { font-size: .84rem; }
+  .stats-mini-axe { font-size: .8rem; }
+}

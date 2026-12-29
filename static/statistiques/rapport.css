@@ -1,0 +1,50 @@
+/* Fiche d'un rapport (sprint 3) : mêmes couleurs que le tableau de bord. */
+.rap-page > div { min-width: 0; }
+.rap-bloc { margin-bottom: 18px; scroll-margin-top: 90px; }  /* sinon l'en-tête fixe cache le haut du bloc */
+.rap-bloc h2 { margin: 0; }
+.rap-bloc .sub { margin: 4px 0 14px; }
+.rap-description { margin: 0 0 18px; color: var(--text-2); }
+.rap-compteurs { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px; }
+.rap-compteur { border: 1px solid var(--ligne); border-top: 3px solid var(--bleu); border-radius: 8px; padding: 12px; }
+.rap-compteur strong { display: block; font: 600 1.7rem/1.15 var(--serif); }
+.rap-compteur span { font-size: .82rem; color: var(--text-2); }
+.rap-compteur.documents { border-top-color: #1F7A78; }
+.rap-compteur.actualites { border-top-color: #B9781A; }
+.rap-compteur.evenements { border-top-color: #5B3B8C; }
+.rap-compteur.tickets_a_traiter { border-top-color: var(--cachet); }
+.rap-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.rap-table th, .rap-table td { padding: 9px 8px; border-bottom: 1px solid var(--ligne); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rap-table th:first-child { text-align: left; white-space: normal; }
+.rap-table thead th { font-size: .78rem; font-weight: 600; color: var(--text-2); }
+.rap-table th small { display: block; font-weight: 400; }
+.rap-neutre, .rap-note, .rap-bloc .sub { color: var(--text-2); }
+.rap-note { display: block; margin: 10px 0 6px; font-size: .84rem; }
+.rap-resume { border-left: 4px solid var(--bleu); }
+.rap-tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rap-etat, .rap-priorite { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .76rem; font-weight: 600; }
+.rap-etat.propose { background: var(--indigo-soft); color: var(--indigo-hover); }
+.rap-etat.valide { background: var(--success-soft); color: #24532D; }
+.rap-etat.revoir, .rap-priorite.moyenne { background: var(--warn-soft); color: var(--warn); }
+.rap-priorite.elevee { background: var(--danger-soft); color: var(--danger); }
+.rap-priorite.faible { background: #EFE8DA; color: #3E4A51; }
+.rap-alerte { margin: 12px 0; padding: 10px 14px; border: 1px solid #E8D3A6; border-radius: 8px; background: var(--warn-soft); color: #6E480E; font-size: .9rem; }
+.rap-ancien { margin: 0 0 14px; padding-left: 14px; border-left: 2px solid var(--ligne2); color: var(--text-2); }
+.rap-resume textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--ligne2); border-radius: 7px; background: #fff; color: var(--encre); font: inherit; line-height: 1.6; }
+.rap-texte { margin: 14px 0; line-height: 1.65; overflow-wrap: anywhere; }
+.rap-boutons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.rap-boutons .btn:disabled { opacity: .6; cursor: not-allowed; }
+.rap-actions { list-style: none; margin: 0; padding: 0; }
+.rap-actions li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 15px 0; border-bottom: 1px solid var(--ligne); }
+.rap-fiche { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 3px 10px; margin: 8px 0 0; font-size: .89rem; color: var(--text-2); }
+.rap-fiche dt { font-weight: 600; color: var(--encre); }
+.rap-fiche dd { margin: 0; }
+.rap-elements { overflow-wrap: anywhere; }
+.rap-num { display: grid; place-items: center; width: 30px; height: 30px; border: 1.5px solid var(--encre); border-radius: 50%; font: 600 .8rem var(--mono); }
+.rap-rien { margin: 12px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--success-soft); color: #24532D; }
+.rap-origine { white-space: pre-wrap; overflow-wrap: anywhere; font: .86rem/1.6 var(--mono); }
+@media (max-width: 640px) {
+  .rap-table thead th { white-space: normal; }
+  .rap-table th, .rap-table td { padding: 9px 5px; }
+  .rap-actions li { grid-template-columns: 32px minmax(0, 1fr); }
+  .rap-actions .btn { grid-column: 2; justify-self: start; }
+}

@@ -92,17 +92,15 @@ class RapportGenererForm(forms.ModelForm):
 
     class Meta:
         model = Rapport
-        fields = ["titre", "date_debut", "date_fin", "format", "description", "statut", "note"]
+        fields = ["titre", "date_debut", "date_fin", "description", "statut", "note"]
         widgets = {
             "titre": forms.TextInput(attrs={"placeholder": "Ex: Bilan mensuel Novembre 2026"}),
             "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Description ou contexte du rapport (facultatif)"}),
-            "format": forms.Select(),
             "statut": forms.Select(),
             "note": forms.Textarea(attrs={"rows": 3, "placeholder": "Note interne de suivi (facultatif)"}),
         }
         labels = {
             "titre": "Titre du rapport",
-            "format": "Format du document",
             "description": "Description",
             "statut": "Statut de traitement",
             "note": "Note interne",
@@ -180,17 +178,15 @@ class RapportModifierForm(forms.ModelForm):
 
     class Meta:
         model = Rapport
-        fields = ["titre", "date_debut", "date_fin", "format", "description", "statut", "note"]
+        fields = ["titre", "date_debut", "date_fin", "description", "statut", "note"]
         widgets = {
             "titre": forms.TextInput(attrs={"placeholder": "Titre du rapport"}),
             "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Description (facultatif)"}),
-            "format": forms.Select(),
             "statut": forms.Select(),
             "note": forms.Textarea(attrs={"rows": 4, "placeholder": "Note interne de suivi (facultatif)"}),
         }
         labels = {
             "titre": "Titre du rapport",
-            "format": "Format du document",
             "description": "Description",
             "statut": "Statut de traitement",
             "note": "Note interne",
@@ -293,3 +289,12 @@ class RapportFiltreForm(forms.Form):
         label="État",
         widget=forms.Select(),
     )
+
+
+class ResumeForm(forms.Form):
+    """US-98 : texte relu par l'administrateur avant validation."""
+
+    resume = forms.CharField(max_length=2000, error_messages={
+        "required": "Le résumé est vide : écris un texte ou retire la proposition.",
+        "max_length": "Le résumé ne doit pas dépasser 2000 caractères.",
+    })

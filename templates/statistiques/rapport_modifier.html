@@ -31,8 +31,6 @@
       {% include "partials/field.html" with field=form.date_fin %}
     </div>
 
-    {% include "partials/field.html" with field=form.format %}
-
     {% include "partials/field.html" with field=form.description %}
 
     <div class="field-row">
@@ -45,7 +43,7 @@
     <div style="background:var(--indigo-soft); border:1px solid var(--brume); border-radius:10px; padding:14px 18px; margin:20px 0; font-size:0.9rem; color:var(--indigo); display:flex; gap:12px; align-items:flex-start;">
       <span style="font-size:1.2rem; line-height:1;">ℹ️</span>
       <div>
-        <strong>Recalcul automatique :</strong> Si vous modifiez les dates de début ou de fin, la synthèse chiffrée sera automatiquement recalculée lors de l'enregistrement.
+        <strong>Recalcul automatique :</strong> Si vous modifiez les dates de début ou de fin, les chiffres et les actions sont recalculés à l'enregistrement. Le résumé validé est conservé, mais signalé à revoir.
       </div>
     </div>
 
