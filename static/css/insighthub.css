@@ -511,10 +511,12 @@ html.ih-anime .auth-hero-oeil .lg-etoile { animation: ih-scintille 3.2s ease-in-
 html.ih-anime .auth-hero-oeil .lg-point { animation: ih-point 2.6s ease-in-out infinite; }
 html.ih-anime .auth-hero-oeil .lg-regard {
   transform: translate(var(--ih-rx, 0px), var(--ih-ry, 0px));
-  transition: transform .35s cubic-bezier(.2, .7, .3, 1);
 }
+html.ih-anime .auth-hero-oeil .lg-centre { transform: translate(calc(var(--ih-rx, 0px) * 1.4), calc(var(--ih-ry, 0px) * 7)); }
 html.ih-anime .auth.ih-lit .auth-hero-oeil .lg-regard { transform: translate(10px, 2px); }
 html.ih-anime .auth-hero-oeil :is(.lg-centre, .lg-diaphragme, .lg-etoile) { transition: transform .4s cubic-bezier(.4, 0, .2, 1), opacity .3s ease; }
+html.ih-anime .auth-hero-oeil :is(.lg-regard, .lg-centre) { transition: transform .06s linear; }
+html.ih-anime .auth:is(.ih-lit, .ih-secret) .auth-hero-oeil :is(.lg-regard, .lg-centre) { transition: transform .4s cubic-bezier(.4, 0, .2, 1); }
 html.ih-anime .auth.ih-secret .auth-hero-oeil .lg-regard { transform: translate(-10px, -1px); }
 html.ih-anime .auth.ih-secret .auth-hero-oeil .lg-centre { transform: scale(.55); }
 html.ih-anime .auth.ih-secret .auth-hero-oeil .lg-etoile { opacity: 0; }

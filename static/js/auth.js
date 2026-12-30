@@ -23,6 +23,7 @@
     document.addEventListener("pointermove", function (e) {
       px = e.clientX;
       py = e.clientY;
+      auth.classList.remove("ih-lit");
       if (!prevu) { prevu = true; window.requestAnimationFrame(suivre); }
     });
     racine.addEventListener("mouseleave", function () {
