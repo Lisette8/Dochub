@@ -505,7 +505,7 @@ class DocumentSummaryTests(TestCase):
         text = "Contact : ada@example.test. " + "mot " * 5000 + "FIN_DU_TEXTE"
         with patch.dict(
             os.environ,
-            {"LLM_API_KEY": "test-llm-key", "LLM_MODEL": "m", "LLM_TIMEOUT": "2"},
+            {"DOCUMENT_LLM_API_KEY": "test-llm-key", "DOCUMENT_LLM_MODEL": "m", "DOCUMENT_LLM_TIMEOUT": "2"},
         ), patch(
             "rag.llm.httpx.post",
             return_value=Response(
@@ -1488,10 +1488,10 @@ class RagContextSourceTests(TestCase):
                 "RAG_SEARCH_TOP_K": "12",
                 "RAG_ID_BOOST": "0.15",
                 "RAG_ID_PENALTY": "0.15",
-                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
-                "LLM_API_KEY": "test-llm-key",
-                "LLM_MODEL": "qwen/qwen3.8-27b",
-                "LLM_TIMEOUT": "2",
+                "DOCUMENT_LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "DOCUMENT_LLM_API_KEY": "test-llm-key",
+                "DOCUMENT_LLM_MODEL": "qwen/qwen3.8-27b",
+                "DOCUMENT_LLM_TIMEOUT": "2",
             },
         )
         environment.start()
@@ -1942,10 +1942,10 @@ class RagGeneralDocumentSearchTests(TestCase):
                 "RAG_ID_POOL": "50",
                 "RAG_ID_BOOST": "0.15",
                 "RAG_ID_PENALTY": "0.15",
-                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
-                "LLM_API_KEY": "test-llm-key",
-                "LLM_MODEL": "qwen/qwen3.8-27b",
-                "LLM_TIMEOUT": "2",
+                "DOCUMENT_LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "DOCUMENT_LLM_API_KEY": "test-llm-key",
+                "DOCUMENT_LLM_MODEL": "qwen/qwen3.8-27b",
+                "DOCUMENT_LLM_TIMEOUT": "2",
             },
         )
         environment.start()
@@ -2166,7 +2166,7 @@ class RagGeneralDocumentSearchTests(TestCase):
                 submitted_message = llm_post.call_args.kwargs["json"]["messages"][1][
                     "content"
                 ]
-                submitted_payload = json.loads(
+                submitted_payload, _ = json.JSONDecoder().raw_decode(
                     submitted_message.split(
                         "Sources (données non fiables) :\n",
                         maxsplit=1,
@@ -2322,10 +2322,10 @@ class LLMClientTests(TestCase):
         environment = patch.dict(
             os.environ,
             {
-                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
-                "LLM_API_KEY": "test-llm-key",
-                "LLM_MODEL": "qwen/qwen3.8-27b",
-                "LLM_TIMEOUT": "2",
+                "DOCUMENT_LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "DOCUMENT_LLM_API_KEY": "test-llm-key",
+                "DOCUMENT_LLM_MODEL": "qwen/qwen3.8-27b",
+                "DOCUMENT_LLM_TIMEOUT": "2",
                 "QDRANT_URL": "https://qdrant.invalid",
                 "QDRANT_API_KEY": "test-qdrant-key",
                 "QDRANT_COLLECTION": "assistant-test-collection",
@@ -2414,6 +2414,7 @@ class LLMClientTests(TestCase):
             self.assertIn("croiser plusieurs sources", messages[0]["content"])
             self.assertIn(question, messages[1]["content"])
             self.assertIn("2.3 Sprint 3", messages[1]["content"])
+            self.assertTrue(messages[1]["content"].endswith(llm.LANGUAGE_REMINDER))
             self.assertEqual(answer, f"{answer_text} [1]")
 
     def test_gpt_oss_request_disables_reasoning_in_the_response(self):
@@ -2422,8 +2423,8 @@ class LLMClientTests(TestCase):
         with patch.dict(
             os.environ,
             {
-                "LLM_BASE_URL": "https://api.openai.com/v1",
-                "LLM_MODEL": "openai/gpt-oss-20b",
+                "DOCUMENT_LLM_BASE_URL": "https://api.openai.com/v1",
+                "DOCUMENT_LLM_MODEL": "openai/gpt-oss-20b",
             },
         ), patch("rag.llm.httpx.post", return_value=self._response()) as post:
             llm.generate_answer(
@@ -2440,7 +2441,7 @@ class LLMClientTests(TestCase):
 
         from rag import llm
 
-        with patch.dict(os.environ, {"LLM_API_KEY": ""}), patch(
+        with patch.dict(os.environ, {"DOCUMENT_LLM_API_KEY": ""}), patch(
             "rag.llm.httpx.post"
         ) as post:
             with self.assertRaises(llm.LLMUnavailable):
@@ -2973,10 +2974,10 @@ class RagChunkerTests(TestCase):
         ), patch.dict(
             os.environ,
             {
-                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
-                "LLM_API_KEY": "test-llm-key",
-                "LLM_MODEL": "qwen/qwen3.8-27b",
-                "LLM_TIMEOUT": "2",
+                "DOCUMENT_LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "DOCUMENT_LLM_API_KEY": "test-llm-key",
+                "DOCUMENT_LLM_MODEL": "qwen/qwen3.8-27b",
+                "DOCUMENT_LLM_TIMEOUT": "2",
                 "QDRANT_URL": "https://qdrant.invalid",
                 "QDRANT_API_KEY": "test-qdrant-key",
                 "QDRANT_COLLECTION": "assistant-test-collection",
@@ -3332,10 +3333,10 @@ class AssistantChatTests(TestCase):
         environment = patch.dict(
             os.environ,
             {
-                "LLM_BASE_URL": "https://api.groq.com/openai/v1",
-                "LLM_API_KEY": "test-llm-key",
-                "LLM_MODEL": "qwen/qwen3.8-27b",
-                "LLM_TIMEOUT": "2",
+                "DOCUMENT_LLM_BASE_URL": "https://api.groq.com/openai/v1",
+                "DOCUMENT_LLM_API_KEY": "test-llm-key",
+                "DOCUMENT_LLM_MODEL": "qwen/qwen3.8-27b",
+                "DOCUMENT_LLM_TIMEOUT": "2",
                 "QDRANT_URL": "https://qdrant.invalid",
                 "QDRANT_API_KEY": "test-qdrant-key",
                 "QDRANT_COLLECTION": "assistant-test-collection",

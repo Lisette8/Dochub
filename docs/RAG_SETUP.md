@@ -14,7 +14,7 @@ DocHub extracts text from uploaded documents, splits it into passages without cr
 4. When a file is added or replaced, `summarize_document` saves a short summary written by the LLM from the first 6,000 characters. A failure is logged and an administrator can retry from the document page.
 5. When a document is deleted, its chunks are removed from Qdrant after the database transaction commits.
 6. The assistant embeds a question, searches Qdrant, applies score, identifier, and section ranking, loads nearby chunks for its best matches, and links sources back to current DocHub documents.
-7. If `LLM_API_KEY` is configured, the assistant sends the question and numbered source groups to the configured chat-completion API. Without a key or when the service is unavailable, it displays the existing retrieved excerpts instead.
+7. If `DOCUMENT_LLM_API_KEY` is configured, the assistant sends the question and numbered source groups to the configured chat-completion API. Without a key or when the service is unavailable, it displays the existing retrieved excerpts instead.
 
 Relevant implementation: `DocumentApp/rag.py`, `DocumentApp/signals.py`, `DocumentApp/rag_search.py`, `DocumentApp/assistant_views.py`, and `rag/`.
 
@@ -76,10 +76,10 @@ The example's database settings are `DB_HOST=db`, `DB_PORT=1521`, and `DB_NAME=F
 | `RAG_SCORE_HIGH` / `RAG_SCORE_MEDIUM` | `0.60` / `0.45` | Labels a result's relevance in the assistant response. |
 | `RAG_ID_POOL` | `50` | Candidate count when a question includes sprint or story identifiers. |
 | `RAG_ID_BOOST` / `RAG_ID_PENALTY` | `0.15` / `0.15` | Identifier-based ranking adjustments. |
-| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Base URL of an OpenAI-compatible chat-completion service. |
-| `LLM_API_KEY` | *(empty)* | Optional API key. Leave empty to use retrieval-only excerpt fallback. |
-| `LLM_MODEL` | `qwen/qwen3.8-27b` | Chat-completion model name. |
-| `LLM_TIMEOUT` | `30` | Request timeout in seconds. |
+| `DOCUMENT_LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Base URL of an OpenAI-compatible chat-completion service. |
+| `DOCUMENT_LLM_API_KEY` | *(empty)* | Optional API key. Leave empty to use retrieval-only excerpt fallback. |
+| `DOCUMENT_LLM_MODEL` | `qwen/qwen3.8-27b` | Chat-completion model name. |
+| `DOCUMENT_LLM_TIMEOUT` | `30` | Request timeout in seconds. |
 | `USER_SHOW_DOCUMENT_LIST` | `false` | Shows the document list to users below the assistant. The code defaults to `true` when the variable is absent. |
 
 The values above come from `.env.example`. The code also has fallback defaults when a setting is omitted; keep the example file as the source of the team's intended development configuration. The hybrid schema has a named `dense` cosine vector and a named `sparse` BM25 vector with Qdrant IDF. An existing collection with the old dense-only schema is rejected without modification. Set `QDRANT_COLLECTION` to a new collection name (the example uses `dochub_documents_hybrid`) before indexing; the application does not migrate or delete an existing collection.

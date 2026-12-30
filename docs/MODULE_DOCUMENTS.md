@@ -39,7 +39,7 @@ Suivez d'abord le `README.md` du projet pour installer Docker et créer le fichi
 | `QDRANT_URL` | Adresse `https://…` de votre cluster Qdrant Cloud | Oui, pour la recherche |
 | `QDRANT_API_KEY` | Clé de ce cluster | Oui, pour la recherche |
 | `QDRANT_COLLECTION` | Un nom **propre à chaque développeur**, par exemple `dochub_prenom` | Oui, pour la recherche |
-| `LLM_API_KEY` | Clé Groq | Non. Sans clé, l'assistant affiche les extraits trouvés et il n'y a pas de résumé |
+| `DOCUMENT_LLM_API_KEY` | Clé Groq | Non. Sans clé, l'assistant affiche les extraits trouvés et il n'y a pas de résumé |
 | `USER_SHOW_DOCUMENT_LIST` | `true` pour afficher la liste des documents aux utilisateurs | Non. Attention : `.env.example` contient `false` |
 
 Ne partagez jamais votre `.env` et ne l'ajoutez jamais à Git.
@@ -181,7 +181,7 @@ docker compose exec web python manage.py rag_probe "votre question"
 | `ORA-00942` ou `ORA-00904` sur une table du module | Migration manquante : `docker compose exec web python manage.py migrate DocumentApp` |
 | La liste des documents n'apparaît pas | Mettez `USER_SHOW_DOCUMENT_LIST=true` dans `.env`, puis recréez le conteneur `web` |
 | « Quota atteint, réessayez dans une minute » | Limite gratuite de Groq : attendez une minute |
-| « La génération IA est indisponible » | Vérifiez `LLM_API_KEY` dans `.env`, puis les logs |
+| « La génération IA est indisponible » | Vérifiez `DOCUMENT_LLM_API_KEY` dans `.env`, puis les logs |
 | Un document n'est pas trouvé par l'assistant | Lancez `reindex_rag` et lisez son bilan. Un PDF scanné, sans texte, ne peut pas être indexé |
 | `The read operation timed out` pendant `reindex_rag` | Relancez avec des lots plus petits : `docker compose exec -e RAG_BATCH_SIZE=16 web python manage.py reindex_rag` |
 | « Traitement en cours… » a disparu, mais le document n'est pas trouvé | Le traitement a échoué ou le serveur a redémarré : lisez les logs, puis lancez `reindex_rag` |
